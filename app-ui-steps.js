@@ -972,7 +972,7 @@ window.renderRosterCheck = function() {
             rh += `<div class="mt-2">아래 줄은 명단에 들어가지 않았습니다. 파일을 고쳐 다시 올리거나, 왼쪽 [개별 학생 등록]으로 추가하세요.</div>
                 <div class="table-responsive mt-1" style="max-height:180px; overflow-y:auto;"><table class="table table-sm table-bordered bg-white mb-0 text-center align-middle" style="white-space:nowrap;">
                 <thead class="table-light"><tr><th>시트</th><th>줄</th><th>이름</th><th>강좌명</th><th class="text-start">이유</th></tr></thead><tbody>`
-                + rp.skipped.map(s => `<tr><td>${esc(s.sheet)}</td><td>${s.row}</td><td>${esc(s.name) || '-'}</td><td>${esc(s.course) || '-'}</td><td class="text-start text-danger">${esc(s.reason)}</td></tr>`).join('')
+                + rp.skipped.map(s => `<tr><td>${esc(s.sheet)}</td><td>${s.row}</td><td>${esc(s.name) || '-'}</td><td>${esc(s.course) || '-'}</td><td class="text-start" style="white-space:normal; min-width:220px;"><span class="text-danger">${esc(s.reason)}</span>${s.hint ? ` <span class="text-primary fw-bold">— ${esc(s.hint)}</span>` : ''}</td></tr>`).join('')
                 + '</tbody></table></div>';
         }
         rh += '</div>';
@@ -1135,7 +1135,18 @@ window.upEnroll = async function() {
                     const c = isUnified ? String(r['강좌명']||'').trim() : sn.trim();
                     const at = { sheet: sn, row: i + 2, name: nm, course: c };
                     if (!nm) { skippedRows.push({ ...at, reason: '이름이 비어 있음' }); return; }
-                    if (!window.C[c]) { skippedRows.push({ ...at, reason: isUnified ? (c ? '강좌명이 1스텝에 없음' : '강좌명이 비어 있음') : '시트 이름(강좌명)이 1스텝에 없음' }); return; }
+                    if (!window.C[c]) {
+                        const sug = c ? window.suggestCourses(c, q) : [];
+                        skippedRows.push({ ...at, reason: isUnified ? (c ? '강좌명이 1스텝에 없음' : '강좌명이 비어 있음') : '시트 이름(강좌명)이 1스텝에 없음', hint: sug.length ? `혹시: ${sug.join(', ')}` : '' });
+                        return;
+                    }
+                    // 💡 [2026-11-27] 그 분기에 운영하지 않는 강좌(1스텝에 그 분기 설정이 없거나 폐강)는 건너뛴다.
+                    //    예전에는 통과해서 원가·지원·자부담이 모두 0원인 줄이 조용히 생겼다(요금 정보가 없으므로).
+                    if (!window.isCourseOpen(c, q)) {
+                        const qs = [1, 2, 3, 4].filter(x => window.isCourseOpen(c, x));
+                        skippedRows.push({ ...at, reason: `강좌가 ${q}분기에 운영되지 않음`, hint: qs.length ? `1스텝 운영 분기: ${qs.join('·')}분기` : '1스텝에서 모든 분기 폐강' });
+                        return;
+                    }
                     const g=window.num(r['학년']), b=window.num(r['반']), n=window.num(r['번호']); window.pendingEnrollData.push({ q, g, b, n, name: nm, course: c, ...window.readContactCols(r) });
                 });
             });
@@ -1191,6 +1202,9 @@ window.addEnroll = function() {
     if (!window.val('e_c')) { window.showAlert('⚠ 강좌를 선택해 주세요.'); if (window.$('e_c')) window.$('e_c').focus(); return; }
     if (!window.val('e_nm')) { window.showAlert('⚠ 이름을 입력해 주세요.'); if (window.$('e_nm')) window.$('e_nm').focus(); return; }
     const q = window.num(window.val('e_q')); if (window.isQuarterLocked(q)) return window.showAlert('🔒 마감 분기입니다.');
+    // 💡 [2026-11-27] 강좌 목록은 위쪽 분기 기준인데 등록 분기는 따로 고를 수 있다 — 그 분기에 운영하지 않는 강좌면 막는다
+    //    (요금 정보가 없어 0원 줄이 조용히 생긴다).
+    if (!window.isCourseOpen(window.val('e_c'), q)) return window.showAlert(`⚠ '${window.val('e_c')}' 강좌는 ${q}분기에 운영되지 않습니다.\n1스텝에서 ${q}분기 운영 여부를 확인하거나 등록 분기를 바꿔 주세요.`);
     const nm = window.val('e_nm');
     window.commitState(() => {
         window.E.push({ q, g: window.num(window.val('e_g')), b: window.num(window.val('e_b')), n: window.num(window.val('e_n')), name: nm, course: window.val('e_c'), cT: null, cB: null, rT: 0, rB: 0, mm: '', tMemo:'', bMemo:'', refunds: [], adjusts: [], auditLog: '엔진자동' });

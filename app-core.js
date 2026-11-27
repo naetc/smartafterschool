@@ -26,6 +26,40 @@ window.normPhone = function(v) {
     };
     return fmt(d) || (d[0] !== '0' && fmt('0' + d)) || s;
 };
+
+// 💡 [2026-11-27] 강좌가 그 분기에 운영되는가: 1스텝에 그 분기 설정이 있고 폐강(isActive:false)이 아니어야 한다.
+//    2스텝 [개별 학생 등록]의 강좌 목록과 같은 기준. 운영하지 않는 분기에 등록하면 요금 정보가 없어
+//    원가·지원·자부담이 모두 0원인 줄이 조용히 생긴다(엔진 base 폴백) — 업로드·개별 등록에서 막는다.
+window.isCourseOpen = (c, q) => { const x = window.C && window.C[c] && window.C[c][q]; return !!x && x.isActive !== false; };
+
+// 💡 [2026-11-27] 업로드에서 강좌명이 안 맞을 때 비슷한 강좌명 제안(그 분기 운영 강좌 중). 제안만 하고 고쳐 넣지는 않는다.
+//    띄어쓰기·대소문자 무시 → 같은 이름, 반 표시((A) 등)를 뗀 이름이 같음, 한쪽이 다른 쪽을 포함, 글자 1~2개 차이 순.
+window.suggestCourses = function(name, q, max = 3) {
+    const norm = s => String(s || '').replace(/\s+/g, '').toLowerCase();
+    const stem = s => norm(s).replace(/\([a-z0-9]\)$/, '');
+    const x = norm(name);
+    if (!x) return [];
+    const dist = (a, b) => {
+        const m = a.length, n = b.length;
+        let prev = Array.from({ length: n + 1 }, (_, j) => j);
+        for (let i = 1; i <= m; i++) {
+            const cur = [i];
+            for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+            prev = cur;
+        }
+        return prev[n];
+    };
+    const scored = Object.keys(window.C || {}).filter(c => window.isCourseOpen(c, q)).map(c => {
+        const y = norm(c);
+        let s = null;
+        if (y === x) s = 0;
+        else if (stem(c) === stem(name)) s = 1;
+        else if (x.length >= 2 && (y.includes(x) || x.includes(stem(c)))) s = 2;
+        else { const d = dist(stem(name), stem(c)); if (d <= (Math.max(stem(name).length, stem(c).length) >= 5 ? 2 : 1)) s = 2 + d; }
+        return s == null ? null : { c, s };
+    }).filter(Boolean);
+    return scored.sort((a, b) => a.s - b.s || a.c.localeCompare(b.c)).slice(0, max).map(o => o.c);
+};
 window.APP_VERSION = (function() {
     const script = document.querySelector('script[src*="app-core.js"]');
     if (script && script.src.includes('?v=')) return script.src.split('?v=')[1].split('&')[0];

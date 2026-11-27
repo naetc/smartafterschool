@@ -400,22 +400,33 @@ const ENROLL_REQUIRED = ['강좌명', '학년', '반', '번호', '이름'];
 const guideSheet = (first) => ({ name: '작성안내', rows: [first, ...ENROLL_GUIDE].filter(Boolean).concat([
     { '열': '(공통)', '구분': '안내', '설명': '1행 머리글 이름은 바꾸지 마세요. 열 순서는 바뀌어도 됩니다. 선택 열은 비우거나 지워도 됩니다. 이 [작성안내] 시트는 지우지 않아도 업로드 때 건너뜁니다' },
 ]), widths: { '열': 10, '구분': 8, '설명': 90 } });
+// 💡 [2026-11-27] 양식은 2스텝 [적용분기]에 운영하는 강좌 기준으로 만든다(isCourseOpen).
+//    통합 양식에는 맨 끝에 [강좌목록] 시트(그 분기 강좌명·부서)를 붙여 강좌명을 복사해 쓰게 한다.
+//    입력 제한(드롭다운)은 넣지 않았다 — 실무는 주로 붙여넣기라 쓰이지 않는다(사용자 결정 2026-11-27).
+//    [강좌목록]에도 '이름' 열이 없어 업로드 때 건너뛴다.
+const enrollTemplateQ = () => window.num(window.val ? window.val('exEnQ') : '') || window.gQ || 1;
+const openCourses = q => Object.keys(window.C || {}).filter(c => window.isCourseOpen(c, q)).sort((a, b) => a.localeCompare(b));
 window.dlSampleUnified = function() {
+    const q = enrollTemplateQ(), courses = openCourses(q);
+    const list = courses.length ? [{ name: '강좌목록', rows: courses.map(c => ({ '강좌명': c, '부서': window.invoiceDept ? window.invoiceDept(c) : '' })), widths: { '강좌명': 24, '부서': 16 } }] : [];
     return window.dlTemplate([
-        guideSheet({ '열': '강좌명', '구분': '필수', '설명': '1스텝에 등록된 강좌명과 글자까지 똑같이 (예: 로봇과학(A))' }),
+        guideSheet({ '열': '강좌명', '구분': '필수', '설명': courses.length
+            ? `1스텝에 등록된 ${q}분기 강좌명과 글자까지 똑같이 (예: ${courses[0]}). 맨 끝 [강좌목록] 시트에서 복사해 쓰세요`
+            : '1스텝에 등록된 강좌명과 글자까지 똑같이 (예: 로봇과학(A))' }),
         { name: '통합업로드양식', required: ENROLL_REQUIRED, rows: [{'강좌명': '로봇과학', '학년': 1, '반': 1, '번호': 1, '이름': '홍길동', '연락처': '010-1234-5678', '귀가방법': '돌봄'}] },
-    ], '수강생명단_통합양식.xlsx');
+        ...list,
+    ], courses.length ? `수강생명단_통합양식_${q}분기.xlsx` : '수강생명단_통합양식.xlsx');
 };
 window.dlSampleSeparate = function() {
-    const courses = Object.keys(window.C);
+    const q = enrollTemplateQ(), courses = openCourses(q);
     const separateSample = [{'학년': 1, '반': 1, '번호': 1, '이름': '김철수', '연락처': '010-1234-5678', '귀가방법': '돌봄'}];
     const sheets = courses.length === 0
         ? [{ name: '강좌명(수정요망)', required: ENROLL_REQUIRED, rows: separateSample }]
         : courses.map(c => ({ name: c.substring(0, 31).replace(/[\[\]*?:\/\\]/g, ''), required: ENROLL_REQUIRED, rows: separateSample }));
     return window.dlTemplate([
-        guideSheet({ '열': '(시트 이름)', '구분': '필수', '설명': '시트 이름 = 강좌명. 1스텝에 등록된 강좌명과 글자까지 똑같아야 그 강좌로 들어갑니다' }),
+        guideSheet({ '열': '(시트 이름)', '구분': '필수', '설명': `시트 이름 = 강좌명. 1스텝에 등록된 ${courses.length ? q + '분기 ' : ''}강좌명과 글자까지 똑같아야 그 강좌로 들어갑니다` }),
         ...sheets,
-    ], '수강생명단_강좌별시트양식.xlsx');
+    ], courses.length ? `수강생명단_강좌별시트양식_${q}분기.xlsx` : '수강생명단_강좌별시트양식.xlsx');
 };
 
 
