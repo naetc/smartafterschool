@@ -418,7 +418,7 @@
 <body>
 <div class="page">
 
-  <p class="doc-eyebrow">방과후 스마트 정산 시스템 · 온보딩 시나리오 · 최종 업데이트 2026-10-12</p>
+  <p class="doc-eyebrow">방과후 스마트 정산 시스템 · 온보딩 시나리오 · 최종 업데이트 2026-11-30</p>
   <h1 class="doc-title">처음 쓰는 담당자가 1분기를 끝까지 마감하기까지</h1>
   <p class="doc-sub">
     사용설명서가 화면별 기능을 사전처럼 설명한다면, 이 문서는 실제로 손을 움직이는 순서입니다.
@@ -491,8 +491,8 @@
           <div class="track-label">⚙ 시스템이 하는 일</div>
           <ul>
             <li>브라우저 저장소(IndexedDB)에 저장된 데이터가 있는지 확인</li>
-            <li>저장된 데이터가 <b class="val">없으면</b> → 웰컴 화면(1단계) 자동 표시</li>
-            <li>저장된 데이터가 <b class="val">있으면</b> → 웰컴 화면을 건너뛰고 마지막으로 보던 화면으로 진입</li>
+            <li>언제나 <b class="val">[홈] 탭</b>에서 시작 — 새 소식, 장부 현황, 마지막 백업 날짜, 도움말(튜토리얼·설명서)</li>
+            <li>저장된 데이터가 <b class="val">없으면</b> → 홈에 "우리 학교 장부 시작하기" 안내(1단계)가 보임</li>
           </ul>
         </div>
       </div>
@@ -503,31 +503,31 @@
     <section class="phase" id="p1">
       <div class="phase-node">1</div>
       <div class="phase-head">
-        <span class="phase-screen">웰컴 화면</span>
+        <span class="phase-screen">홈 → ⚙️ 환경설정</span>
         <h3>회계 유형 선택</h3>
       </div>
-      <p class="phase-lede">시스템 전체의 데이터 구조를 정하는, 되돌릴 수 없는 단 한 번의 선택.</p>
+      <p class="phase-lede">시스템 전체의 데이터 구조를 정하는 선택. 첫 부서를 등록하기 전까지만 바꿀 수 있습니다.</p>
       <div class="track-grid">
         <div class="track user">
           <div class="track-label">🙋 선생님이 하는 일</div>
           <ul>
-            <li>재료비를 따로 청구하는 학교인지 확인 → <b class="val">교재통합형</b> 또는 <b class="val">교재분리형</b> 카드 선택</li>
-            <li>이 예시는 <code>교재통합형</code>으로 진행 → "교재통합형으로 실무 장부 만들기" 클릭</li>
-            <li>(연습이 먼저 필요하면 "튜토리얼 체험하기"로 가상 데이터부터 눌러볼 수 있음)</li>
-            <li>장부가 만들어지면 우측 상단 <b>⚙️ 환경설정 → 지원금 금액 설정</b>에서 올해 <b>초3 지원금 대상 학년</b>과 <b>초3 연간 총액·상반기 한도, 자유수강권 연간 총액</b>이 정책과 맞는지 확인</li>
+            <li>재료비를 따로 청구하는 학교인지 확인 → 우측 상단 <b>⚙️ 환경설정 → 0. 회계 유형</b>에서 <b class="val">교재통합형</b> 또는 <b class="val">교재분리형</b> 선택 (기본값은 교재통합형)</li>
+            <li>이 예시는 <code>교재통합형</code>으로 진행 → 홈의 "1스텝으로 가기"</li>
+            <li>(연습이 먼저 필요하면 홈의 "튜토리얼 체험하기" — 가상 데이터는 따로 저장되고, 마치면 실무 장부로 돌아옴)</li>
+            <li>같은 <b>⚙️ 환경설정 → 지원금 금액 설정</b>에서 올해 <b>초3 지원금 대상 학년</b>과 <b>초3 연간 총액·상반기 한도, 자유수강권 연간 총액</b>이 정책과 맞는지 확인</li>
           </ul>
         </div>
         <div class="track system">
           <div class="track-label">⚙ 시스템이 하는 일</div>
           <ul>
-            <li>회계 유형(<code>accType</code>)과 공제 우선순위 기본값을 확정해 저장</li>
-            <li>1~4분기 빈 장부를 생성하고 <b class="val">1스텝 · 1분기</b> 화면으로 이동</li>
-            <li>이후 이 선택은 화면 안에서 다시 바꿀 수 없도록 잠금</li>
+            <li>회계 유형(<code>accType</code>)에 맞춰 재료비 사용 여부와 공제 우선순위 기본값을 함께 맞춤</li>
+            <li>빈 장부에 <b class="val">첫 부서를 등록하는 순간</b> "이 유형으로 장부를 시작합니다"라고 한 번 확인</li>
+            <li>부서가 생기면 회계 유형을 잠금(환경설정에서 회색으로 표시)</li>
             <li>지원금 금액 설정은 기본값(초3 대상 3학년 · 연 <code>500,000</code> · 상반기 <code>250,000</code>, 자유수강권 연 <code>600,000</code>)으로 시작하며, 바꾸면 장부 전체를 즉시 재연산 (이미 마감된 차수 금액은 그대로)</li>
           </ul>
         </div>
       </div>
-      <div class="check"><span class="mark">주의</span><span>바꾸려면 <b>환경설정 → 시스템 초기화</b>로 지금까지 쌓인 기록을 지우고 처음부터 다시 시작해야 합니다.</span></div>
+      <div class="check"><span class="mark">주의</span><span>부서를 등록한 뒤 바꾸려면 <b>[백업]</b>을 받고 <b>환경설정 → 시스템 초기화</b>로 지금까지 쌓인 기록을 지운 다음, 첫 부서를 등록하기 전에 다시 골라야 합니다.</span></div>
     </section>
 
     <!-- PHASE 2 -->

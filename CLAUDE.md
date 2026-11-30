@@ -88,4 +88,4 @@ git show <수정전커밋>:app-engine.js > /tmp/before/app-engine.js   # 소스�
 버전과 공지는 **배포하는 커밋에서** 올린다.
 
 - 앱 코드(`app-*.js`, `index.html`, `style.css`, `updates.js`)가 바뀌었으면 [index.html](index.html)의 `?v=`를 배포하는 날짜로 올린다(형식 `YYMMDD` + 리비전 문자). 캐시 때문에 안 올리면 사용자가 옛 파일을 계속 받는다. 테스트·문서만 바뀌었으면 올리지 않는다.
-- 사용자가 체감하는 변경이면 [updates.js](updates.js)에 공지를 추가한다. 사용자가 시작 모달에서 본다. 미리 써 둔 공지가 있으면 `date`/`until`을 배포하는 날로 고친다.
+- 사용자가 체감하는 변경이면 [updates.js](updates.js)에 공지를 추가한다. 사용자는 [홈] 탭의 새 소식에서 본다(금액이 바뀐 업데이트만 팝업). 미리 써 둔 공지가 있으면 `date`/`until`을 배포하는 날로 고친다.

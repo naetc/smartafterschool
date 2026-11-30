@@ -63,6 +63,7 @@ window.dbDelete = async function(key) {
 window.sandboxKey = () => window.KEY + '_sandbox';
 window.modeKey = () => window.KEY + '_mode';
 window.slotKeyFor = sysSet => (sysSet && sysSet.isSandbox) ? window.sandboxKey() : window.KEY;
+window.backupAtKey = () => window.KEY + '_lastBackup';   // 실무 장부의 마지막 [백업] 시각(홈 알림용)
 
 window.dbClear = async function() {
     const db = await window.initDB();
@@ -108,10 +109,13 @@ window.loadData = async function() {
         window.loadedComputed = window.lastComputed;
 
         if (migrated) { await window.save(); localStorage.removeItem(window.KEY); }
+        // [홈] 마지막 백업 알림(2026-11-30). 장부와 따로 둔다 — 장부(SysSet)에 넣으면 백업 파일·되돌리기에 섞인다.
+        try { window.lastBackupAt = (await window.dbGet(window.backupAtKey())) || null; } catch (e) { window.lastBackupAt = null; }
         return true;
     } catch(e) {
         console.error('영속 파일 데이터 직렬화 로딩 오류:', e);
-        return false;
+        // 💡 [2026-11-30] '장부 없음'(false)과 구분한다. 부팅은 이때 아무것도 저장하지 않는다(app-core.js).
+        return 'ERROR';
     }
 };
 
@@ -171,6 +175,9 @@ window.applyLoadedData = function(d) {
 };
 
 window.save = async function() {
+    // 💡 [2026-11-30] 부팅 때 장부를 읽지 못했으면 저장하지 않는다 — 지금 메모리는 빈 장부라, 저장하면
+    //    읽지 못했을 뿐 남아 있는 실무 장부를 덮어쓴다. [복구]만 이 상태를 푼다.
+    if (window.loadFailed) { window.markSaveState(false, '장부 불러오기 실패 — [복구]로 백업 파일을 불러와 주세요'); return; }
     try {
         const now = Date.now();
         // 💡 lastComputed: "사용자가 마지막으로 본 계산 결과"의 지문. 다음에 앱을 열 때
@@ -239,6 +246,11 @@ window.sysBackup = async function() {
     a.download = `방과후정산_백업_${new Date().toISOString().slice(0,10)}.json`; a.click();
     // 이 시점의 파일이 최신이므로 종료 경고를 끈다. 이후 편집이 생기면 commitState가 다시 켠다.
     window.dirtySinceBackup = false;
+    // [홈] 마지막 백업 알림용 시각(튜토리얼 백업은 기록하지 않는다). 저장 실패는 백업 자체와 무관하니 조용히 넘긴다.
+    if (!(window.SysSet && window.SysSet.isSandbox)) {
+        window.lastBackupAt = Date.now();
+        try { window.dbSet(window.backupAtKey(), window.lastBackupAt).catch(() => {}); } catch (e) { /* 저장소 없음 */ }
+    }
 };
 
 // 6. 페이지 이탈 감지 및 휘발방지 얼럿 가드

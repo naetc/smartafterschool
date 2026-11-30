@@ -216,7 +216,7 @@ async function simulateReload(raw, extraFiles = []) {
     w.dbSet = async () => {};
     w.dbDelete = async () => {};
     const ok = await w.loadData();
-    if (!ok) throw new Error('loadData가 장부를 불러오지 못함');
+    if (ok !== true) throw new Error(`loadData가 장부를 불러오지 못함(${ok})`);   // 오류면 'ERROR'(참 값)를 돌려준다
     w.recomputeAll();
     return w;
 }

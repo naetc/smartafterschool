@@ -786,9 +786,14 @@ window.checkCalcResultChanged = function() {
     window.pendingCalcChanges = { saved, current, changes };
 
     if (changes.length === 0) {
-        // 업데이트는 됐지만 금액은 그대로 — 소식만 전하고 기준을 최신으로 갱신한다.
+        // 업데이트는 됐지만 금액은 그대로 — 기준을 최신으로 갱신하고, 소식은 [홈] 새 소식 카드 위에 띄운다.
+        // 💡 [2026-11-30] 예전에는 이때도 팝업을 띄웠다. 앱이 늘 [홈]에서 시작하니 거기서 보여 준다.
+        //    금액이 바뀐 경우(아래)는 지금처럼 팝업 — 홈을 안 보고 지나가도 놓치면 안 된다.
         window.lastComputed = current;
         if (typeof window.save === 'function') window.save();
+        window.homeUpdatedFrom = saved.ver || '';
+        if (typeof window.renderHome === 'function') window.renderHome();
+        return;
     }
     window.renderCalcChangeModal();
 };

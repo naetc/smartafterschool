@@ -159,7 +159,7 @@ window.s4_chkRef = false; window.s4_chkDed = false; window.sortState = { col: 'D
 
 // 4. 모달 인스턴스 핸들러
 window.mdlConsole = null; window.mdlCrsSummary = null; window.mdlFreeStart = null;
-window.mdlUpload = null; window.mdlCourseUpload = null; window.mdlWelcome = null; window.mdlSettings = null; window.mdlToast = null;
+window.mdlUpload = null; window.mdlCourseUpload = null; window.mdlSettings = null; window.mdlToast = null;
 
 // 5. 거래 키 및 변수 관리
 window.KEY = 'bgh_260628';
@@ -317,6 +317,7 @@ window.renderAll = function(customData = null) {
     if (typeof window.renderSetTabs === 'function') window.renderSetTabs();
     if (window.mdlConsole && window.mdlConsole._isShown && typeof window.renderConsole === 'function') window.renderConsole();
     if (window.mdlCrsSummary && window.mdlCrsSummary._isShown && typeof window.renderCourseModalBody === 'function') window.renderCourseModalBody(customData?.savedUids || []);
+    if (typeof window.renderHome === 'function') window.renderHome();   // [홈] 장부 현황·백업 알림(2026-11-30)
 };
 
 // 8. 분기 탭 제어 시스템
@@ -334,20 +335,6 @@ window.setQTab = function(q) {
 
 // 9. 환경설정 및 회계 유형 제어
 window.tempAccType = 'INTEGRATED';
-
-window.previewAccType = function(type) {
-    window.tempAccType = type;
-    const cardInt = window.$('card_acc_int'); const cardSep = window.$('card_acc_sep'); const confirmBtn = window.$('btn_confirm_acc_type');
-    if (type === 'INTEGRATED') {
-        cardInt.classList.add('border-primary', 'acc-type-selected'); cardInt.querySelector('.card-title').classList.replace('text-secondary', 'text-primary');
-        cardSep.classList.remove('border-primary', 'acc-type-selected'); cardSep.querySelector('.card-title').classList.replace('text-primary', 'text-secondary');
-        confirmBtn.className = 'btn btn-primary btn-lg px-5 fw-bold shadow-sm'; confirmBtn.innerHTML = `<i class="bi bi-check-circle"></i> "교재통합형(2단)"으로 실무 시작하기`;
-    } else {
-        cardSep.classList.add('border-primary', 'acc-type-selected'); cardSep.querySelector('.card-title').classList.replace('text-secondary', 'text-primary');
-        cardInt.classList.remove('border-primary', 'acc-type-selected'); cardInt.querySelector('.card-title').classList.replace('text-primary', 'text-secondary');
-        confirmBtn.className = 'btn btn-dark btn-lg px-5 fw-bold shadow-sm'; confirmBtn.innerHTML = `<i class="bi bi-check-circle"></i> "교재분리형(3단)"으로 실무 시작하기`;
-    }
-};
 
 // 💡 [2026-11-30] 회계 유형은 환경설정에서 고른다(예전에는 첫 실행 웰컴 창에서만).
 //    부서·강좌·수강생이 하나라도 있으면 바꿀 수 없다 — 교재비·재료비를 나누는 방식이라 금액에 영향을 준다.
@@ -520,31 +507,14 @@ window.leaveSandbox = async function() {
 };
 
 // 💡 2-3. 게이트웨이 로직 수정 (라우팅 및 위젯 호출)
+// 💡 [2026-11-30] 예전 웰컴 창의 [실무 장부 만들기](REAL)는 없앴다 — 빈 장부는 홈에서 바로 시작하고 회계 유형은 환경설정.
+//    지금은 튜토리얼(SANDBOX)만 이 함수로 시작한다(홈 startTutorial).
 window.startGateway = async function(mode) {
-    if(window.mdlWelcome) window.mdlWelcome.hide();
-    
     const is3D = window.tempAccType === 'SEPARATED';
     const cho3Pri = is3D ? 'T,B,M' : 'T,B';
     const freePri = is3D ? 'T,B,M' : 'T,B';
 
-    if (mode === 'REAL') { 
-        window.C = {}; window.M = {}; window.F = []; window.E = []; 
-        window.SysSet = {
-            closedSess: {},
-            accType: window.tempAccType,
-            useMaterialFee: is3D,
-            cho3Priority: cho3Pri,
-            freePriority: freePri,
-            deductMode: 'ITEM_FIRST',
-            cho3Annual: window.BUDGET.CHO3_ANNUAL,
-            cho3H1Cap: window.BUDGET.CHO3_H1_CAP,
-            freeAnnual: window.BUDGET.FREE_ANNUAL,
-            cho3Grades: [3],
-            isSandbox: false // 💡 실무 모드 각인
-        };
-        if (typeof window.save === 'function') await window.save(); 
-        window.startupRoutines(); 
-    } else { 
+    if (mode === 'SANDBOX') {
         // SANDBOX 모드 실행 — 튜토리얼 칸으로 옮겨 간다. 실무 칸은 그대로 둔다(app-db.js slotKeyFor).
         if (typeof window.generateDummyData === 'function') {
             // 실무 장부에서 하던 작업의 되돌리기가 튜토리얼 안에서 눌리면 실무 데이터가 튜토리얼로 들어온다 — 비운다.
@@ -588,7 +558,6 @@ window.addEventListener('DOMContentLoaded', () => {
     if(window.$('mdlFreeStart') && typeof bootstrap !== 'undefined') window.mdlFreeStart = new bootstrap.Modal(window.$('mdlFreeStart'));
     if(window.$('mdlEnrollUpload') && typeof bootstrap !== 'undefined') window.mdlUpload = new bootstrap.Modal(window.$('mdlEnrollUpload'));
     if(window.$('mdlCourseUpload') && typeof bootstrap !== 'undefined') window.mdlCourseUpload = new bootstrap.Modal(window.$('mdlCourseUpload'));
-    if(window.$('mdlWelcome') && typeof bootstrap !== 'undefined') window.mdlWelcome = new bootstrap.Modal(window.$('mdlWelcome'));
     if(window.$('mdlSettings') && typeof bootstrap !== 'undefined') window.mdlSettings = new bootstrap.Modal(window.$('mdlSettings'));
     if(window.$('mdlDialog') && typeof bootstrap !== 'undefined') window.mdlDialog = new bootstrap.Modal(window.$('mdlDialog'));
     if(window.$('appToast') && typeof bootstrap !== 'undefined') window.mdlToast = new bootstrap.Toast(window.$('appToast'), { delay: 4000 });
@@ -604,8 +573,18 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     if (typeof window.loadData === 'function') {
         window.loadData().then(hasData => {
+            // 💡 [2026-11-30] 브라우저 저장소의 장부를 읽다 오류가 났으면 아무것도 저장하지 않는다.
+            //    예전에는 '장부 없음'과 똑같이 웰컴 창을 띄워, 거기서 시작하면 읽지 못한 실무 장부를 빈 장부로 덮어썼다.
+            if (hasData === 'ERROR') {
+                window.loadFailed = true;
+                if (typeof window.markSaveState === 'function') window.markSaveState(false, '장부 불러오기 실패');
+                window.showAlert('❌ 이 브라우저에 저장된 장부를 읽지 못했습니다.\n\n장부를 지키기 위해 지금은 아무것도 저장하지 않습니다.\n오른쪽 위 [복구]로 최근 백업 파일을 불러와 주세요.');
+                if (typeof window.renderHome === 'function') window.renderHome();
+                return;
+            }
             if (!hasData || (Object.keys(window.M).length === 0 && window.F.length === 0 && window.E.length === 0)) {
-                window.mdlWelcome.show(); if (typeof window.updateStorageUsage === 'function') window.updateStorageUsage('');
+                // 빈 장부: 바로 시작한다. 시작 안내(회계 유형·튜토리얼)는 [홈] 탭이 보여 준다(예전 웰컴 창).
+                window.startupRoutines(); if (typeof window.updateStorageUsage === 'function') window.updateStorageUsage('');
                 if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
             } else {
                 window.startupRoutines(); if (typeof window.updateStorageUsage === 'function') window.updateStorageUsage(JSON.stringify({C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet}));
@@ -678,6 +657,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 window.undoSnapshot = null; window.undoLabel = '';
                 if (window.SysSet.isSandbox) await window.dbSet(window.modeKey(), 'SANDBOX');
                 else { await window.dbDelete(window.sandboxKey()); await window.dbDelete(window.modeKey()); }
+                window.loadFailed = false;   // 부팅 때 장부를 못 읽었어도 [복구]는 저장해야 한다(app-db.js save 주석)
                 if (typeof window.save === 'function') await window.save();
                 window.showAlert('✅ 백업 데이터 복구가 성공적으로 완료되었습니다.'); location.reload();
             } catch(err) { window.showAlert('❌ 백업 파일이 손상되었거나 형식이 올바르지 않습니다.'); console.error(err); } finally { this.value = ''; }
