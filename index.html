@@ -147,7 +147,7 @@
             <div class="ms-3 text-end" style="font-size: 0.75rem;">
                 <div id="storageUsage" class="text-muted mb-1">💾 브라우저에 저장됨: 불러오는 중..., 0KB</div>
                 <div>
-                    <button id="btnUndo" class="btn btn-sm btn-outline-warning py-0 fw-bold opacity-50" onclick="undoLastAction()" title="바로 직전 작업을 되돌립니다"><i class="bi bi-arrow-counterclockwise"></i> 되돌리기</button>
+                    <button id="btnUndo" class="btn btn-sm btn-outline-warning py-0 fw-bold opacity-50" onclick="openHistory()" title="작업 이력을 열어 돌아갈 시점을 고릅니다"><i class="bi bi-clock-history"></i> 되돌리기</button>
                     <button class="btn btn-sm btn-dark py-0" onclick="sysBackup()"><i class="bi bi-download"></i> 백업</button>
                     <label class="btn btn-sm btn-outline-dark py-0 mb-0"><i class="bi bi-upload"></i> 복구 <input type="file" id="restoreFile" accept=".json" hidden></label>
                 </div>
@@ -184,6 +184,9 @@
                         <div class="card-body" id="homeStatus"></div></div>
                     <div class="card mb-3"><div class="card-header bg-white fw-bold"><i class="bi bi-shield-check text-success"></i> 백업</div>
                         <div class="card-body" id="homeBackup"></div></div>
+                    <div class="card mb-3"><div class="card-header bg-white fw-bold d-flex align-items-center"><span><i class="bi bi-clock-history text-warning"></i> 최근 작업</span>
+                        <button class="btn btn-sm btn-outline-warning py-0 ms-auto fw-bold" onclick="openHistory()">작업 이력 · 되돌리기</button></div>
+                        <div class="card-body py-2" id="homeActivity"></div></div>
                     <div class="card mb-3"><div class="card-header bg-white fw-bold"><i class="bi bi-life-preserver text-info"></i> 도움말</div>
                         <div class="card-body d-flex flex-wrap gap-2">
                             <button class="btn btn-sm btn-outline-primary fw-bold" onclick="startTutorial()"><i class="bi bi-play-circle"></i> 튜토리얼 체험하기</button>
@@ -817,6 +820,24 @@
 </div>
 
 <!-- 💡 [2026-11-27] 명단 확인·수정: 업로드 결과 + 강좌별 확인 + 연락처·귀가방법(학생 단위) 수정 -->
+<!-- 💡 [2026-11-30] 작업 이력 · 되돌리기 · 다시 적용 (app-ui-home.js openHistory). 마감·해제가 경계다. -->
+<div class="modal fade" id="mdlHistory" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-warning">
+            <div class="modal-header bg-warning bg-opacity-25 py-2">
+                <h6 class="modal-title fw-bold"><i class="bi bi-clock-history"></i> 작업 이력 · 되돌리기</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-3">
+                <div class="small text-muted mb-2" style="word-break:keep-all;"><i class="bi bi-info-circle"></i> 이번 접속에서 한 작업 중 최근 10개까지 되돌릴 수 있습니다. 되돌린 작업은 새 작업을 하기 전까지 다시 적용할 수 있습니다.
+                    <strong>마감·마감 해제는 되돌릴 수 없고</strong>, 그 이전 작업도 되돌릴 수 없습니다 — 마감은 4스텝 체크박스로 직접 하세요.</div>
+                <div id="histBody"></div>
+            </div>
+            <div class="modal-footer py-2"><button class="btn btn-sm btn-secondary" data-bs-dismiss="modal">닫기</button></div>
+        </div>
+    </div>
+</div>
+
 <div class="modal fade" id="mdlRosterCheck" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-success">

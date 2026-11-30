@@ -185,10 +185,40 @@ function snapshotState() {
     return JSON.stringify({ C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet });
 }
 
-// 💡 되돌리기(실행취소)용 단일 슬롯. 스택이 아니라 "직전 동작 1건"만 기억한다.
-//    깊은 스택으로 만들면 여러 번 눌렀을 때 분기 마감(SysSet.closedSess) 시점 이전까지
-//    되감겨 마감이 우회될 위험이 있어, 의도적으로 1단계로 제한했다.
-window.undoSnapshot = null;
+// 💡 [2026-11-30] 되돌리기 = '작업 이력'에서 시점을 골라 돌아가기(다시 적용 포함).
+//    예전에는 칸 하나(직전 1건)만 기억했다. 여러 번 되돌리면 마감(SysSet.closedSess) 이전까지 되감겨
+//    마감 해제 절차(역순·확인·"재계산")를 건너뛸 수 있었기 때문이다. 이제는 최근 10개를 쌓되
+//    **마감·해제가 경계**다(사용자 결정): 마감 기록을 바꾼 작업과 그 이전으로는 되돌릴 수 없고,
+//    마감·해제는 4스텝 체크박스로 직접 한다. 마감 작업인지는 이름이 아니라 '작업 전후로 마감 기록이
+//    달라졌는가'로 판단한다(앞으로 다른 경로가 생겨도 빠지지 않게).
+//    불변식: 되돌리기·다시 적용은 마감 기록을 절대 바꾸지 않는다 — test/undo-history.test.js가 무작위로 지킨다.
+//    · undoHistory[i] = { before: i번째 작업 직전 장부(JSON), label, at, barrier: 마감 기록을 바꿨나 }
+//    · undoPos = 지금 적용돼 있는 작업 수. undoPos 이후 항목은 '되돌린 작업'(다시 적용 가능)
+//    · undoTip = 되돌리기를 시작하기 직전의 '지금' 장부(마지막 작업까지 다시 적용할 때 쓴다)
+//    장부 사진은 메모리에만 둔다(새로고침하면 사라짐). 작업 이름·시각 기록은 따로 저장한다(activityLog).
+window.UNDO_MAX = 10;
+window.undoHistory = []; window.undoPos = 0; window.undoTip = null;
+window.clearUndoHistory = function() {
+    window.undoHistory = []; window.undoPos = 0; window.undoTip = null; window.undoLabel = '';
+    if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
+};
+// 하위 호환: '한 번 되돌리면 돌아갈 장부'. null을 넣으면 이력을 비운다(예전 코드·테스트용).
+Object.defineProperty(window, 'undoSnapshot', {
+    configurable: true,
+    get() { const i = window.undoPos - 1; return window.canUndoTo(i) ? window.undoHistory[i].before : null; },
+    set(v) { if (v == null) window.clearUndoHistory(); },
+});
+// 마지막 마감 경계의 위치(-1이면 없음). 이 위치와 그 앞으로는 되돌릴 수 없다.
+window.undoBarrier = () => { for (let i = window.undoHistory.length - 1; i >= 0; i--) if (window.undoHistory[i].barrier) return i; return -1; };
+window.canUndoTo = i => i >= 0 && i < window.undoPos && i > window.undoBarrier();
+window.canRedoTo = j => j >= window.undoPos && j < window.undoHistory.length;
+function pushUndo(before, label, barrier) {
+    if (window.undoPos < window.undoHistory.length) window.undoHistory.length = window.undoPos;   // 되돌린 뒤 새 작업 → 다시 적용 목록은 버린다
+    window.undoTip = null;
+    window.undoHistory.push({ before, label, at: Date.now(), barrier });
+    while (window.undoHistory.length > window.UNDO_MAX) window.undoHistory.shift();
+    window.undoPos = window.undoHistory.length;
+}
 // 💡 마지막 [백업] 이후 데이터가 실제로 바뀌었는지. 종료 경고를 띄울지 판단하는 데만 쓴다.
 //    브라우저 내부 저장(IndexedDB)은 자동이라 늘 최신이고, 종료 경고가 묻는 건 그게 아니라
 //    "PC에 파일로 보관했는가"다. 그래서 기준점은 마지막 save가 아니라 마지막 [백업]이다.
@@ -255,16 +285,19 @@ function refreshComputedFingerprint() {
 
 window.commitState = function(actionCallback, customData = null, label = '') {
     const preSnapshot = snapshotState();
+    const preClosed = JSON.stringify((window.SysSet || {}).closedSess || {});
     if (actionCallback) actionCallback();
     window.recomputeAll();
 
-    // 실제로 데이터가 바뀐 경우에만 되돌리기 슬롯을 갱신한다.
+    // 실제로 데이터가 바뀐 경우에만 작업 이력에 쌓는다.
     // (예: 분기 탭 전환처럼 재연산만 하고 실제 변경은 없는 commitState 호출이
-    //  직전의 의미 있는 편집을 덮어써 버리는 것을 방지)
+    //  이력을 어지럽히거나 '다시 적용' 목록을 날려 버리는 것을 방지)
     if (snapshotState() !== preSnapshot) {
-        window.undoSnapshot = preSnapshot;
+        const barrier = preClosed !== JSON.stringify((window.SysSet || {}).closedSess || {});   // 마감 기록이 바뀌었으면 경계
+        pushUndo(preSnapshot, label || '직전 작업', barrier);
         window.undoLabel = label || '직전 작업';
         window.dirtySinceBackup = true;
+        if (typeof window.logActivity === 'function') window.logActivity(label || '이름 없는 작업');
         if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
     }
 
@@ -274,37 +307,72 @@ window.commitState = function(actionCallback, customData = null, label = '') {
     window.renderAll(customData);
 };
 
-window.undoLastAction = async function() {
-    if (!window.undoSnapshot) {
-        if (typeof window.showToast === 'function') window.showToast('되돌릴 수 있는 데이터가 없습니다.');
-        return;
+// 이력의 한 시점(장부 JSON)으로 장부를 바꾼다. 안전장치: 마감 기록이 다른 시점이면 거부한다(경계 규칙의 이중 확인).
+function restoreHistoryState(json) {
+    const d = JSON.parse(json);
+    if (JSON.stringify((d.SysSet || {}).closedSess || {}) !== JSON.stringify((window.SysSet || {}).closedSess || {})) {
+        throw new Error('마감 기록이 다른 시점으로는 되돌릴 수 없습니다');
     }
-    // 💡 실행 전에 "무엇을" 되돌리는지 먼저 보여주고 사용자가 직접 결정하게 한다.
-    //    한참 전에 해둔 작업이 되돌리기 대상으로 남아있는 채 다른 화면을 보다가
-    //    무심코 눌렀을 때, 뭘 잃는지도 모르고 되돌려지는 상황을 막기 위함.
-    const labelText = window.undoLabel || '직전 작업';
-    if (!(await window.showConfirm(`되돌릴 작업: "${labelText}"\n\n이 작업 이전 상태로 되돌리시겠습니까?`))) return;
-
-    const d = JSON.parse(window.undoSnapshot);
     window.C = d.C; window.M = d.M; window.F = d.F; window.E = d.E; window.SysSet = d.SysSet;
-    window.undoSnapshot = null; window.undoLabel = '';
     window.dirtySinceBackup = true; // 되돌리기도 백업 파일과 달라지는 변경이다
-
     window.recomputeAll();
     refreshComputedFingerprint();
     if (typeof window.save === 'function') window.save();
     window.renderAll();
+}
+
+// i번째 작업과 그 뒤의 작업을 모두 취소한다(= i번째 작업 직전 시점으로). 확인은 부르는 쪽이 받는다.
+window.undoTo = function(i) {
+    if (!window.canUndoTo(i)) return false;
+    if (window.undoPos === window.undoHistory.length) window.undoTip = snapshotState();   // '지금'을 기억해 둬야 끝까지 다시 적용할 수 있다
+    const undone = window.undoHistory.slice(i, window.undoPos).map(e => e.label);
+    restoreHistoryState(window.undoHistory[i].before);
+    window.undoPos = i;
+    window.undoLabel = i > 0 ? window.undoHistory[i - 1].label : '';
+    if (typeof window.logActivity === 'function') window.logActivity(`되돌리기: ${undone.reverse().join(', ')}`);
     if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
+    return true;
+};
+// 되돌린 작업을 j번째까지 다시 적용한다.
+window.redoTo = function(j) {
+    if (!window.canRedoTo(j)) return false;
+    const redone = window.undoHistory.slice(window.undoPos, j + 1).map(e => e.label);
+    restoreHistoryState(j + 1 < window.undoHistory.length ? window.undoHistory[j + 1].before : window.undoTip);
+    window.undoPos = j + 1;
+    window.undoLabel = window.undoHistory[j].label;
+    if (window.undoPos === window.undoHistory.length) window.undoTip = null;
+    if (typeof window.logActivity === 'function') window.logActivity(`다시 적용: ${redone.join(', ')}`);
+    if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
+    return true;
+};
+
+// 직전 작업 1건 되돌리기(예전 버튼 동작 — 테스트·단축 경로용). 화면의 [되돌리기]는 작업 이력 창을 연다.
+window.undoLastAction = async function() {
+    const i = window.undoPos - 1;
+    if (!window.canUndoTo(i)) {
+        const msg = (i >= 0 && i <= window.undoBarrier())
+            ? '마감·마감 해제는 되돌릴 수 없습니다. 4스텝의 마감 체크박스로 직접 해 주세요.'
+            : '되돌릴 수 있는 작업이 없습니다.';
+        if (typeof window.showToast === 'function') window.showToast(msg);
+        return;
+    }
+    // 💡 실행 전에 "무엇을" 되돌리는지 먼저 보여주고 사용자가 직접 결정하게 한다.
+    const labelText = window.undoHistory[i].label;
+    if (!(await window.showConfirm(`되돌릴 작업: "${labelText}"\n\n이 작업 이전 상태로 되돌리시겠습니까?`))) return;
+    window.undoTo(i);
     if (typeof window.showToast === 'function') window.showToast(`"${labelText}" 작업을 되돌렸어요.`);
 };
 
 window.updateUndoButton = function() {
     const btn = window.$('btnUndo');
     if (!btn) return;
-    // 💡 disabled 속성을 쓰면 클릭 이벤트 자체가 막혀서 "되돌릴 게 없다"는 토스트를
-    //    띄울 수 없으므로, 시각적으로만 흐리게 하고 클릭은 항상 받는다.
-    btn.classList.toggle('opacity-50', !window.undoSnapshot);
-    btn.title = window.undoSnapshot ? `되돌리기: ${window.undoLabel}` : '되돌릴 작업이 없습니다';
+    // 💡 disabled 속성을 쓰면 클릭 이벤트 자체가 막혀서 이력 창을 열 수 없으므로, 시각적으로만 흐리게 한다.
+    let nUndo = 0; for (let i = 0; i < window.undoPos; i++) if (window.canUndoTo(i)) nUndo++;
+    const nRedo = window.undoHistory.length - window.undoPos;
+    btn.classList.toggle('opacity-50', nUndo + nRedo === 0);
+    btn.title = (nUndo || nRedo)
+        ? `작업 이력: 되돌릴 수 있는 작업 ${nUndo}개${nRedo ? `, 다시 적용할 수 있는 작업 ${nRedo}개` : ''}`
+        : '작업 이력 보기 (지금 되돌릴 작업은 없습니다)';
 };
 
 // 7. 모듈별 UI 통합 재렌더링 트리거
@@ -500,7 +568,7 @@ window.exitSandboxAndReset = async function() {
 };
 // 튜토리얼 칸과 '튜토리얼 중' 표시를 지운다. 메모리의 가상 데이터·되돌리기도 비워 실무 칸으로 새어 나가지 않게 한다.
 window.leaveSandbox = async function() {
-    window.undoSnapshot = null; window.undoLabel = '';
+    window.clearUndoHistory();
     window.C = {}; window.M = {}; window.F = []; window.E = [];
     await window.dbDelete(window.sandboxKey());
     await window.dbDelete(window.modeKey());
@@ -518,8 +586,7 @@ window.startGateway = async function(mode) {
         // SANDBOX 모드 실행 — 튜토리얼 칸으로 옮겨 간다. 실무 칸은 그대로 둔다(app-db.js slotKeyFor).
         if (typeof window.generateDummyData === 'function') {
             // 실무 장부에서 하던 작업의 되돌리기가 튜토리얼 안에서 눌리면 실무 데이터가 튜토리얼로 들어온다 — 비운다.
-            window.undoSnapshot = null; window.undoLabel = '';
-            if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
+            window.clearUndoHistory();
             await window.dbSet(window.modeKey(), 'SANDBOX');
             window.SysSet = {
                 closedSess: {},
@@ -654,10 +721,11 @@ window.addEventListener('DOMContentLoaded', () => {
                 window.lastComputed = d.lastComputed || null;
                 // 💡 [2026-11-30] 백업 파일이 실무 장부면 튜토리얼을 마치고 실무 칸에, 튜토리얼 백업이면 튜토리얼 칸에 넣는다.
                 //    어느 칸에 저장할지는 save가 데이터 표시(isSandbox)로 정한다. 여기서는 '지금 어느 쪽' 표시만 맞춘다.
-                window.undoSnapshot = null; window.undoLabel = '';
+                window.clearUndoHistory();
                 if (window.SysSet.isSandbox) await window.dbSet(window.modeKey(), 'SANDBOX');
                 else { await window.dbDelete(window.sandboxKey()); await window.dbDelete(window.modeKey()); }
                 window.loadFailed = false;   // 부팅 때 장부를 못 읽었어도 [복구]는 저장해야 한다(app-db.js save 주석)
+                if (typeof window.logActivity === 'function') window.logActivity(`백업 파일로 복구: ${file.name}`);
                 if (typeof window.save === 'function') await window.save();
                 window.showAlert('✅ 백업 데이터 복구가 성공적으로 완료되었습니다.'); location.reload();
             } catch(err) { window.showAlert('❌ 백업 파일이 손상되었거나 형식이 올바르지 않습니다.'); console.error(err); } finally { this.value = ''; }

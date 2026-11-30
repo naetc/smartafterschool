@@ -65,6 +65,25 @@ window.modeKey = () => window.KEY + '_mode';
 window.slotKeyFor = sysSet => (sysSet && sysSet.isSandbox) ? window.sandboxKey() : window.KEY;
 window.backupAtKey = () => window.KEY + '_lastBackup';   // 실무 장부의 마지막 [백업] 시각(홈 알림용)
 
+// 💡 [2026-11-30] 작업 기록: 작업 이름·시각만 최근 50건(장부 사진은 없음 — 되돌리기는 이번 접속 안에서만).
+//    홈 '최근 작업'과 작업 이력 창의 '이전 기록'에 쓴다. 장부와 따로 저장해 백업 파일·되돌리기에 섞이지 않는다.
+//    튜토리얼 작업은 메모리에만 둔다(실무 기록을 어지럽히지 않게).
+window.ACTIVITY_MAX = 50;
+window.activityLog = [];          // 실무 장부 기록(저장됨)
+window.sandboxActivity = [];      // 튜토리얼 기록(저장 안 함)
+window.sessionStartAt = Date.now();
+window.activityKey = () => window.KEY + '_activity';
+window.logActivity = function(text) {
+    const entry = { at: Date.now(), text: String(text || '').slice(0, 200) };
+    const sandbox = !!(window.SysSet && window.SysSet.isSandbox);
+    const list = sandbox ? window.sandboxActivity : window.activityLog;
+    list.push(entry);
+    while (list.length > window.ACTIVITY_MAX) list.shift();
+    if (!sandbox && !window.loadFailed) {
+        try { window.dbSet(window.activityKey(), list.slice()).catch(() => {}); } catch (e) { /* 저장소 없음 */ }
+    }
+};
+
 window.dbClear = async function() {
     const db = await window.initDB();
     return new Promise((resolve, reject) => {
@@ -111,6 +130,8 @@ window.loadData = async function() {
         if (migrated) { await window.save(); localStorage.removeItem(window.KEY); }
         // [홈] 마지막 백업 알림(2026-11-30). 장부와 따로 둔다 — 장부(SysSet)에 넣으면 백업 파일·되돌리기에 섞인다.
         try { window.lastBackupAt = (await window.dbGet(window.backupAtKey())) || null; } catch (e) { window.lastBackupAt = null; }
+        try { const a = await window.dbGet(window.activityKey()); window.activityLog = Array.isArray(a) ? a : []; } catch (e) { window.activityLog = []; }
+        window.sessionStartAt = Date.now();
         return true;
     } catch(e) {
         console.error('영속 파일 데이터 직렬화 로딩 오류:', e);
@@ -250,6 +271,7 @@ window.sysBackup = async function() {
     if (!(window.SysSet && window.SysSet.isSandbox)) {
         window.lastBackupAt = Date.now();
         try { window.dbSet(window.backupAtKey(), window.lastBackupAt).catch(() => {}); } catch (e) { /* 저장소 없음 */ }
+        window.logActivity('백업 파일 받음');
     }
 };
 

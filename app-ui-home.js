@@ -110,8 +110,87 @@ window.renderHome = function() {
             <button class="btn btn-sm ${warn ? 'btn-danger' : 'btn-outline-dark'} fw-bold" onclick="homeBackupNow()"><i class="bi bi-download"></i> 지금 백업</button></div>`;
     }
 
+    // ── 최근 작업(작업 기록 — 이름·시각만)
+    window.renderHomeActivity();
+
     // ── 새 소식
     window.renderHomeNews();
+};
+
+// 시각 표시: 오늘이면 '14:32', 아니면 '11월 29일 14:32'
+const homeWhen = t => {
+    const d = new Date(t), now = new Date();
+    const hm = d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+    return d.toDateString() === now.toDateString() ? hm : `${d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })} ${hm}`;
+};
+
+window.renderHomeActivity = function() {
+    const el = window.$('homeActivity'); if (!el) return;
+    const sandbox = !!(window.SysSet && window.SysSet.isSandbox);
+    const list = (sandbox ? window.sandboxActivity : window.activityLog) || [];
+    const esc = window.escHtml;
+    el.innerHTML = list.length
+        ? '<ul class="list-unstyled mb-0 small">' + list.slice(-6).reverse().map(e =>
+            `<li class="d-flex gap-2 py-1 border-bottom"><span class="text-muted text-nowrap" style="min-width:110px;">${homeWhen(e.at)}</span><span style="word-break:keep-all;">${esc(e.text)}</span></li>`).join('') + '</ul>'
+        : `<div class="small text-muted py-2">${sandbox ? '튜토리얼에서 한 작업이 여기에 보입니다.' : '아직 기록된 작업이 없습니다.'}</div>`;
+};
+
+// ── 작업 이력 창: 시점을 골라 되돌리기·다시 적용 (규칙은 app-core.js undoHistory 주석)
+window.histModal = null;
+window.openHistory = function() {
+    if (!window.histModal && window.$('mdlHistory') && typeof bootstrap !== 'undefined') window.histModal = new bootstrap.Modal(window.$('mdlHistory'));
+    window.renderHistory();
+    if (window.histModal) window.histModal.show();
+};
+
+window.renderHistory = function() {
+    const body = window.$('histBody'); if (!body) return;
+    const esc = window.escHtml, H = window.undoHistory || [], pos = window.undoPos || 0, barrier = window.undoBarrier();
+    const row = (time, text, right, cls = '') => `<div class="d-flex align-items-center gap-2 py-2 border-bottom ${cls}"><span class="small text-muted text-nowrap" style="min-width:110px;">${time}</span><span class="flex-grow-1 small" style="word-break:keep-all;">${text}</span>${right}</div>`;
+    let h = '';
+    // 되돌린 작업(위쪽, 최신순): 다시 적용 가능
+    for (let j = H.length - 1; j >= pos; j--) {
+        h += row(homeWhen(H[j].at), `<span class="text-decoration-line-through">${esc(H[j].label)}</span> <span class="badge bg-light text-secondary border">되돌림</span>`,
+            `<button class="btn btn-sm btn-outline-success py-0 text-nowrap" onclick="histRedo(${j})"><i class="bi bi-arrow-clockwise"></i> 여기까지 다시 적용</button>`, 'text-muted');
+    }
+    h += `<div class="py-1 small fw-bold text-primary"><i class="bi bi-record-circle-fill"></i> 지금</div>`;
+    // 적용된 작업(최신순)
+    for (let i = pos - 1; i >= 0; i--) {
+        const e = H[i];
+        if (window.canUndoTo(i)) {
+            h += row(homeWhen(e.at), esc(e.label), `<button class="btn btn-sm btn-outline-danger py-0 text-nowrap" onclick="histUndo(${i})"><i class="bi bi-arrow-counterclockwise"></i> 이 작업부터 취소</button>`);
+        } else if (i === barrier) {
+            h += row(homeWhen(e.at), `🔒 ${esc(e.label)}`, '<span class="small text-danger text-nowrap">마감·해제 — 되돌릴 수 없음</span>', 'bg-light');
+        } else {
+            h += row(homeWhen(e.at), esc(e.label), '<span class="small text-muted text-nowrap">마감 이전 — 되돌릴 수 없음</span>', 'text-muted');
+        }
+    }
+    if (!H.length) h += '<div class="small text-muted py-2">이번 접속에서 한 작업이 아직 없습니다.</div>';
+    // 이전 접속 기록(이름·시각만, 되돌릴 수 없음)
+    const sandbox = !!(window.SysSet && window.SysSet.isSandbox);
+    const older = sandbox ? [] : (window.activityLog || []).filter(e => e.at < (window.sessionStartAt || 0));
+    if (older.length) {
+        h += `<div class="mt-3 mb-1 small fw-bold text-secondary">이전 접속 기록 <span class="fw-normal">(되돌릴 수 없음)</span></div>`
+            + older.slice(-30).reverse().map(e => row(homeWhen(e.at), esc(e.text), '', 'text-muted')).join('');
+    }
+    body.innerHTML = h;
+};
+
+window.histUndo = async function(i) {
+    if (!window.canUndoTo(i)) return window.renderHistory();
+    const labels = window.undoHistory.slice(i, window.undoPos).map(e => e.label).reverse();
+    if (!(await window.showConfirm(`다음 작업 ${labels.length}개를 취소합니다:\n\n${labels.map(l => '· ' + l).join('\n')}\n\n취소한 작업은 새 작업을 하기 전까지 [다시 적용]할 수 있습니다.`))) return;
+    window.undoTo(i);
+    if (window.showToast) window.showToast(`작업 ${labels.length}개를 되돌렸어요.`);
+    window.renderHistory();
+};
+window.histRedo = async function(j) {
+    if (!window.canRedoTo(j)) return window.renderHistory();
+    const labels = window.undoHistory.slice(window.undoPos, j + 1).map(e => e.label);
+    if (!(await window.showConfirm(`다음 작업 ${labels.length}개를 다시 적용합니다:\n\n${labels.map(l => '· ' + l).join('\n')}`))) return;
+    window.redoTo(j);
+    if (window.showToast) window.showToast(`작업 ${labels.length}개를 다시 적용했어요.`);
+    window.renderHistory();
 };
 
 window.homeBackupNow = async function() { await window.sysBackup(); window.renderHome(); };
