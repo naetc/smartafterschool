@@ -321,53 +321,10 @@ window.toggleSessCheck = async function(targetQ, sessIdx, isChecked) {
     }
 };
 
-window.dlRoundtripExcel = function() {
-    window.autoRunSet(true); 
-    const qVal = window.num(window.val('s4_q')) || window.gQ; 
-    const ls = window.Hs.filter(h => h.q === qVal); 
-    if(!ls.length) return window.showAlert('다운로드할 정산 데이터가 없습니다.');
-    const is3D = window.SysSet.accType === 'SEPARATED';
-
-    let headers = [ "분기", "학년", "반", "번호", "이름", "강좌명", "분기 수강료(원가)", "분기 교재비(원가)" ];
-    if (is3D) headers.push("분기 재료비(원가)");
-    headers.push("초3지원_수강료공제", "초3지원_교재비공제");
-    if (is3D) headers.push("초3지원_재료비공제");
-    headers.push("자유수강_수강료공제", "자유수강_교재비공제");
-    if (is3D) headers.push("자유수강_재료비공제");
-    headers.push("최종_수강료자부담", "최종_교재비자부담");
-    if (is3D) headers.push("최종_재료비자부담");
-
-    let excelData = [headers];
-    ls.forEach((h, index) => {
-        // 💡 엑셀 행 번호 계산 (1번 줄은 헤더이므로 데이터는 2번 줄부터 시작)
-        const rIdx = index + 2; 
-        
-        let row = [ h.q, h.e.g, h.e.b, h.e.n, h.nm, h.c, h.sT, h.sB ];
-        
-        if (is3D) {
-            row.push(h.sM || 0); // I열: 원가 재료비
-            row.push(h.tc, h.bc, h.mc || 0); // J, K, L열: 초3 공제
-            row.push(h.tf, h.bf, h.mf || 0); // M, N, O열: 자유 공제
-            
-            // 💡 [핵심] 고정된 숫자가 아닌 엑셀 수식(Formula) 객체 주입
-            row.push({ f: `G${rIdx}-J${rIdx}-M${rIdx}` }); // P열: 최종 수강료 (원가-초3-자유)
-            row.push({ f: `H${rIdx}-K${rIdx}-N${rIdx}` }); // Q열: 최종 교재비 (원가-초3-자유)
-            row.push({ f: `I${rIdx}-L${rIdx}-O${rIdx}` }); // R열: 최종 재료비 (원가-초3-자유)
-        } else {
-            row.push(h.tc, h.bc); // I, J열: 초3 공제
-            row.push(h.tf, h.bf); // K, L열: 자유 공제
-            
-            // 💡 [핵심] 고정된 숫자가 아닌 엑셀 수식(Formula) 객체 주입
-            row.push({ f: `G${rIdx}-I${rIdx}-K${rIdx}` }); // M열: 최종 수강료 (원가-초3-자유)
-            row.push({ f: `H${rIdx}-J${rIdx}-L${rIdx}` }); // N열: 최종 교재비 (원가-초3-자유)
-        }
-        excelData.push(row); 
-    });
-
-    const wb = XLSX.utils.book_new(); const ws = XLSX.utils.aoa_to_sheet(excelData);
-    XLSX.utils.book_append_sheet(wb, ws, "분기상세_교정본");
-    XLSX.writeFile(wb, `[${qVal}분기]방과후_정산결과_교정용_${new Date().toISOString().split('T')[0]}.xlsx`);
-};
+// 💡 [2026-11-30] '교정본 다운로드'·'강제 마감 업로드'(학기 중간 도입용)는 없앴다. 쓰는 학교가 없었고(사용자 확인),
+//    엑셀 한 장으로 분기 전체 금액을 덮어쓰며 금액을 1차에 몰아넣고 마감 순서 검사도 건너뛰었다.
+//    이미 강제 마감(🛠️)된 장부는 그대로 열리고 해제 절차("재계산" 입력)도 남아 있다(toggleSessCheck) — test/hard-lock.test.js.
+//    중간 도입 학교는 이전 분기를 정상 등록 → 실제 정산과 다른 학생만 [조정] → 일반 마감으로 맞춘다.
 
 // 💡 [통일 2026-09-28] 학생 통합 콘솔(mdlStuConsole)과 강좌 정산 명세(mdlCourseSummary)는
 // 서로가 서로를 열 수 있다(콘솔의 강좌명 클릭 → 명세, 명세의 학생명 클릭 → 콘솔). 이걸
@@ -1729,66 +1686,4 @@ window.execMoveCourse = function() {
     if (modalEl) { const modalObj = bootstrap.Modal.getInstance(modalEl); if (modalObj) modalObj.hide(); }
     window.showAlert(`✅ ${successCnt}명의 학생이 [${targetCourse}](으)로 변경되었습니다.`);
     window.curMoveIdxs = [];
-};
-
-window.upMigration = async function(inputEl) {
-    const file = inputEl.files[0]; if (!file) return;
-    if (!(await window.showConfirm('🚨 경고: 업로드한 엑셀(교정본)의 데이터로 현재 장부의 금액을 강제 덮어쓰고 마감(Lock) 처리하시겠습니까?'))) { inputEl.value = ''; return; }
-
-    const is3D = window.SysSet.accType === 'SEPARATED';
-
-    try {
-        const buf = await window.readFileAsArrayBuffer(file);
-        const rows = window.parseXlsx(buf);
-        if (rows.length === 0) throw new Error('데이터가 비어있습니다.');
-        let applyCount = 0;
-        
-        window.commitState(() => {
-            rows.forEach(r => {
-                const q = Number(r['분기']), g = Number(r['학년']), b = Number(r['반']), n = Number(r['번호']);
-                const nm = String(r['이름']||'').trim(), c = String(r['강좌명']||'').trim();
-                if (!q || !nm || !c) return;
-
-                const tc = Number(r['초3지원_수강료공제']) || 0;
-                const bc = Number(r['초3지원_교재비공제']) || 0;
-                const mc = is3D ? (Number(r['초3지원_재료비공제']) || 0) : 0;
-                
-                const tf = Number(r['자유수강_수강료공제']) || 0;
-                const bf = Number(r['자유수강_교재비공제']) || 0;
-                const mf = is3D ? (Number(r['자유수강_재료비공제']) || 0) : 0;
-                
-                const finT = Number(r['최종_수강료자부담']) || 0;
-                const finB = Number(r['최종_교재비자부담']) || 0;
-                const finM = is3D ? (Number(r['최종_재료비자부담']) || 0) : 0;
-
-                const lockKey = `${window.uid(g, b, n, nm)}_${c}`;
-                const maxSess = ((window.C[c]?.[q]?.mh || '4,4,4').split(',').filter(x => Number(x) > 0)).length || 1;
-
-                window.SysSet.closedSess = window.SysSet.closedSess || {};
-
-                for (let sIdx = 0; sIdx < maxSess; sIdx++) {
-                    const sessKey = `${q}_${sIdx}`;
-                    if (!window.SysSet.closedSess[sessKey]) window.SysSet.closedSess[sessKey] = { _isHardLocked: true };
-                    window.SysSet.closedSess[sessKey]._isHardLocked = true;
-
-                    if (sIdx === 0) {
-                        window.SysSet.closedSess[sessKey][lockKey] = {
-                            cho3Amt: tc, cho3Bk: bc, cho3Mt: mc,
-                            freeAmt: tf, freeBk: bf, freeMt: mf,
-                            selfAmt: finT, selfBk: finB, selfMt: finM
-                        };
-                    } else {
-                        window.SysSet.closedSess[sessKey][lockKey] = {
-                            cho3Amt: 0, cho3Bk: 0, cho3Mt: 0, freeAmt: 0, freeBk: 0, freeMt: 0, selfAmt: 0, selfBk: 0, selfMt: 0
-                        };
-                    }
-                }
-                applyCount++;
-            });
-        }, null, `교정본 엑셀 업로드(강제 마감, ${rows.length}건)`);
-
-        window.showAlert(`✅ 총 ${applyCount}건의 데이터가 엑셀 교정본을 기준으로 강제 마감(Lock) 되었습니다.\n\n4스텝 체크박스에 🛠️(강제 마감) 아이콘이 표시됩니다.`);
-    } catch (err) {
-        window.showAlert('❌ 엑셀 파싱 중 오류가 발생했습니다. 다운로드한 양식을 그대로 업로드했는지 확인해 주세요.');
-    } finally { inputEl.value = ''; }
 };
