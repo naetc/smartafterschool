@@ -462,25 +462,20 @@ window.toggleSandboxWidget = function() {
 // 💡 2-4. 샌드박스 스텝 이동 로직은 app-tutorial.js로 이관됨
 
 // 💡 2-2. 샌드박스 종료 및 복귀 함수 (다이렉트 분기점)
+// 💡 [2026-11-30] 튜토리얼과 실무 장부는 저장 칸이 다르다(app-db.js slotKeyFor 주석).
+//    튜토리얼을 끝내면 튜토리얼 칸만 지우고 실무 장부를 다시 연다 — 실무 장부는 한 번도 건드리지 않는다.
+//    (예전에는 한 칸을 같이 써서, 끝낼 때 그 칸을 비우고 웰컴 창부터 다시 시작했다.)
 window.exitSandboxAndReset = async function() {
-    if (await window.showConfirm("가상 데이터 시뮬레이션을 종료하고, 실무 장부 세팅을 위해 시스템을 초기화하시겠습니까?")) {
-        window.C = {}; window.M = {}; window.F = []; window.E = [];
-        
-        // 💡 꼬리표 떼기 (안전장치)
-        if (window.SysSet) window.SysSet.isSandbox = false; 
-        
-        refreshComputedFingerprint();
-        
-        if (typeof window.save === 'function') window.save();
-        
-        document.getElementById('sandboxWidget').style.display = 'none';
-        
-        window.setQTab(1);
-        const step1Btn = document.querySelector('#myTab button[data-bs-target="#step1"]');
-        if (step1Btn) step1Btn.click();
-        
-        if (window.mdlWelcome) window.mdlWelcome.show();
-    }
+    if (!(await window.showConfirm("튜토리얼을 마치고 실무 장부로 돌아갈까요?\n\n가상 데이터는 지워지고, 실무 장부는 튜토리얼을 시작하기 전 그대로입니다."))) return;
+    await window.leaveSandbox();
+    location.reload();
+};
+// 튜토리얼 칸과 '튜토리얼 중' 표시를 지운다. 메모리의 가상 데이터·되돌리기도 비워 실무 칸으로 새어 나가지 않게 한다.
+window.leaveSandbox = async function() {
+    window.undoSnapshot = null; window.undoLabel = '';
+    window.C = {}; window.M = {}; window.F = []; window.E = [];
+    await window.dbDelete(window.sandboxKey());
+    await window.dbDelete(window.modeKey());
 };
 
 // 💡 2-3. 게이트웨이 로직 수정 (라우팅 및 위젯 호출)
@@ -509,8 +504,12 @@ window.startGateway = async function(mode) {
         if (typeof window.save === 'function') await window.save(); 
         window.startupRoutines(); 
     } else { 
-        // SANDBOX 모드 실행
+        // SANDBOX 모드 실행 — 튜토리얼 칸으로 옮겨 간다. 실무 칸은 그대로 둔다(app-db.js slotKeyFor).
         if (typeof window.generateDummyData === 'function') {
+            // 실무 장부에서 하던 작업의 되돌리기가 튜토리얼 안에서 눌리면 실무 데이터가 튜토리얼로 들어온다 — 비운다.
+            window.undoSnapshot = null; window.undoLabel = '';
+            if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
+            await window.dbSet(window.modeKey(), 'SANDBOX');
             window.SysSet = {
                 closedSess: {},
                 accType: window.tempAccType,
@@ -601,6 +600,13 @@ window.startupRoutines = function() {
 };
 
 window.resetAllData = async function() {
+    // 💡 [2026-11-30] 튜토리얼 중의 [초기화]는 튜토리얼 칸만 지우고 실무 장부로 돌아간다.
+    //    예전에는 저장소 전체(dbClear)를 지워서, 튜토리얼 안에서 누르면 실무 장부까지 사라질 구조였다.
+    if (window.SysSet && window.SysSet.isSandbox) {
+        if (!(await window.showConfirm('튜토리얼의 가상 데이터를 모두 지우고 실무 장부로 돌아갑니다.\n(실무 장부는 지워지지 않습니다)'))) return;
+        await window.leaveSandbox();
+        return location.reload();
+    }
     if(!(await window.showConfirm('🚨 경고: 모든 데이터(부서, 수강생, 정산내역 등)가 영구적으로 삭제됩니다.\n정말 초기화하시겠습니까? (백업 권장)'))) return;
     if((await window.showPrompt('데이터를 모두 지우려면 한글로 "초기화"라고 입력해 주세요.')) !== '초기화') return window.showAlert('초기화가 취소되었습니다.');
     window.C = {}; window.M = {}; window.F = []; window.E = []; window.Ld = {}; window.Hs = [];
@@ -614,7 +620,10 @@ window.addEventListener('DOMContentLoaded', () => {
     if(restoreInput) {
         restoreInput.addEventListener('change', async function() {
             const file = this.files[0]; if (!file) return;
-            if (!(await window.showConfirm('🚨 경고: 기존 장부 데이터가 모두 지워지고 선택한 백업 파일로 덮어쓰기 됩니다.\n진행하시겠습니까?'))) { this.value = ''; return; }
+            const inSandbox = !!(window.SysSet && window.SysSet.isSandbox);
+            if (!(await window.showConfirm(inSandbox
+                ? '🚨 지금은 튜토리얼 중입니다. 복구하면 튜토리얼을 마치고, 실무 장부가 선택한 백업 파일로 덮어쓰기 됩니다.\n진행하시겠습니까?'
+                : '🚨 경고: 기존 장부 데이터가 모두 지워지고 선택한 백업 파일로 덮어쓰기 됩니다.\n진행하시겠습니까?'))) { this.value = ''; return; }
             try {
                 const text = await window.readFileAsText(file); const d = JSON.parse(text);
                 // 💡 부팅(loadData)과 같은 함수로 읽는다 — 여기서 필드를 따로 골라 복사하면 목록에서
@@ -623,6 +632,11 @@ window.addEventListener('DOMContentLoaded', () => {
                 window.SysSet.accType = window.SysSet.accType || 'INTEGRATED';
                 // 백업 파일에 계산 결과 지문이 있으면 함께 가져온다(없으면 첫 실행 때 새로 잡힌다).
                 window.lastComputed = d.lastComputed || null;
+                // 💡 [2026-11-30] 백업 파일이 실무 장부면 튜토리얼을 마치고 실무 칸에, 튜토리얼 백업이면 튜토리얼 칸에 넣는다.
+                //    어느 칸에 저장할지는 save가 데이터 표시(isSandbox)로 정한다. 여기서는 '지금 어느 쪽' 표시만 맞춘다.
+                window.undoSnapshot = null; window.undoLabel = '';
+                if (window.SysSet.isSandbox) await window.dbSet(window.modeKey(), 'SANDBOX');
+                else { await window.dbDelete(window.sandboxKey()); await window.dbDelete(window.modeKey()); }
                 if (typeof window.save === 'function') await window.save();
                 window.showAlert('✅ 백업 데이터 복구가 성공적으로 완료되었습니다.'); location.reload();
             } catch(err) { window.showAlert('❌ 백업 파일이 손상되었거나 형식이 올바르지 않습니다.'); console.error(err); } finally { this.value = ''; }

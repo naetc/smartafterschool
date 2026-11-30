@@ -200,7 +200,9 @@ async function simulateRestore(text, extraFiles = []) {
     w.readFileAsText = async () => text;
     w.showConfirm = async () => true;
     w.showAlert = msg => { if (String(msg).includes('❌')) errors.push(msg); };
-    w.dbSet = async (k, v) => { saved = v; };
+    // 저장 칸이 실무/튜토리얼로 나뉜 뒤(2026-11-30): 실무 칸(KEY)에 들어간 값만 돌려준다
+    w.dbSet = async (k, v) => { if (k === w.KEY) saved = v; };
+    w.dbDelete = async () => {};
     w.__listeners.filter(l => l.type === 'DOMContentLoaded' && String(l.fn).includes('restoreFile')).forEach(l => l.fn());
     if (!changeFn) throw new Error('복구 리스너를 찾지 못함');
     await changeFn.call(input);
@@ -210,8 +212,9 @@ async function simulateRestore(text, extraFiles = []) {
 // 브라우저를 새로 열었을 때(부팅) — 브라우저 DB에 raw가 들어 있는 상태에서 loadData를 그대로 실행한다.
 async function simulateReload(raw, extraFiles = []) {
     const w = loadEngine(['app-db.js', ...extraFiles]);
-    w.dbGet = async () => raw;
+    w.dbGet = async k => (k === w.KEY ? raw : undefined);   // 실무 칸에 raw, 튜토리얼 칸·표시는 없음
     w.dbSet = async () => {};
+    w.dbDelete = async () => {};
     const ok = await w.loadData();
     if (!ok) throw new Error('loadData가 장부를 불러오지 못함');
     w.recomputeAll();

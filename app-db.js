@@ -41,6 +41,29 @@ window.dbSet = async function(key, val) {
     });
 };
 
+window.dbDelete = async function(key) {
+    const db = await window.initDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const req = tx.objectStore(STORE_NAME).delete(key);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+    });
+};
+
+// 💡 [2026-11-30] 튜토리얼과 실무 장부의 저장 칸 분리.
+//    예전에는 한 칸(window.KEY)에 저장해서 [튜토리얼 체험하기]가 실무 장부를 가상 데이터로 덮어썼고,
+//    튜토리얼을 끝내면 그 칸을 비웠다. 그래서 장부가 있는 사용자에게는 튜토리얼을 보여 줄 수 없었다.
+//    · 실무 장부   : window.KEY (예전 그대로 — 기존 사용자 장부가 그 자리에 있다)
+//    · 튜토리얼    : window.KEY + '_sandbox'
+//    · 지금 어느 쪽: window.KEY + '_mode' = 'SANDBOX' 이면 튜토리얼, 없으면 실무
+//    어느 칸에 쓸지는 '데이터 자체의 표시(SysSet.isSandbox)'로 정한다(slotKeyFor). 그래서 튜토리얼
+//    데이터는 어떤 경로로 저장되든 실무 칸에 들어갈 수 없다 — 되돌리기·복구·초기화가 어떤 순서로
+//    섞여도 실무 장부를 지키는 마지막 안전장치다.
+window.sandboxKey = () => window.KEY + '_sandbox';
+window.modeKey = () => window.KEY + '_mode';
+window.slotKeyFor = sysSet => (sysSet && sysSet.isSandbox) ? window.sandboxKey() : window.KEY;
+
 window.dbClear = async function() {
     const db = await window.initDB();
     return new Promise((resolve, reject) => {
@@ -54,14 +77,29 @@ window.dbClear = async function() {
 // 3. 어플리케이션 데이터 마이그레이션 및 파싱 로드
 window.loadData = async function() {
     try {
-        let raw = await window.dbGet(window.KEY);
+        let raw = null;
         let migrated = false;
+        // 튜토리얼 중이었으면 튜토리얼 칸을 연다. 튜토리얼 칸이 없으면(지워졌거나 고장) 실무로 돌아간다.
+        if ((await window.dbGet(window.modeKey())) === 'SANDBOX') {
+            raw = await window.dbGet(window.sandboxKey());
+            if (!raw) await window.dbDelete(window.modeKey());
+        }
+        if (!raw) raw = await window.dbGet(window.KEY);
         if (!raw) {
             const localRaw = localStorage.getItem(window.KEY);
             if (localRaw) { raw = localRaw; migrated = true; } else return false;
         }
-        
+
         const d = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        // 💡 [2026-11-30] 칸 분리 전 튜토리얼 중이던 사용자: 실무 칸에 튜토리얼 데이터가 들어 있다.
+        //    튜토리얼 칸으로 옮기고 실무 칸은 비운다(원래 실무 장부는 튜토리얼에 들어갈 때 이미 지워졌다).
+        if (d && d.SysSet && d.SysSet.isSandbox && (await window.dbGet(window.modeKey())) !== 'SANDBOX') {
+            await window.dbSet(window.sandboxKey(), typeof raw === 'string' ? raw : JSON.stringify(raw));
+            await window.dbSet(window.modeKey(), 'SANDBOX');
+            await window.dbDelete(window.KEY);
+            localStorage.removeItem(window.KEY);
+            migrated = false;
+        }
         if (window.applyLoadedData(d)) migrated = true;
         window.lastSaved = d.lastSaved || null;
         window.lastComputed = d.lastComputed || null;
@@ -139,7 +177,7 @@ window.save = async function() {
         //    이것과 대조해서, 엔진이 바뀌어 금액이 달라졌는지 알려준다(app-engine.js 참고).
         const raw = JSON.stringify({ C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet,
             lastComputed: window.lastComputed || null, lastSaved: now });
-        await window.dbSet(window.KEY, raw);
+        await window.dbSet(window.slotKeyFor(window.SysSet), raw);   // 튜토리얼 데이터는 튜토리얼 칸에만
         // ⚠️ 순서 주의: markSaveState(true)로 실패 플래그를 먼저 해제해야 한다.
         //    반대로 하면 updateStorageUsage가 saveFailed 가드에 걸려 그냥 빠져나가고,
         //    저장이 복구됐는데도 빨간 경고 문구가 화면에 그대로 남는다.
@@ -192,7 +230,10 @@ window.markSaveState = function(ok, err) {
 };
 
 // 5. 수동 외부 행정 감사 파일 백업/복구 시스템 트리거
-window.sysBackup = function() { 
+window.sysBackup = async function() {
+    // 튜토리얼 중의 [백업]은 가상 데이터다. 실무 백업으로 착각해 보관하지 않도록 먼저 묻는다.
+    if (window.SysSet && window.SysSet.isSandbox
+        && !(await window.showConfirm('지금은 튜토리얼(가상 데이터) 중입니다.\n이 백업 파일에는 실무 장부가 아니라 가상 데이터가 담깁니다. 그래도 받을까요?'))) return;
     const blob = new Blob([JSON.stringify({C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet, lastComputed: window.lastComputed || null})], {type:'application/json'}); 
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); 
     a.download = `방과후정산_백업_${new Date().toISOString().slice(0,10)}.json`; a.click();
@@ -204,6 +245,7 @@ window.sysBackup = function() {
 window.addEventListener('beforeunload', function (e) {
     // 마지막 백업 이후 바뀐 게 없고 저장도 정상이면 굳이 붙잡지 않는다(위 dirtySinceBackup 주석 참고).
     if (!window.dirtySinceBackup && !window.saveFailed) return;
+    if (window.SysSet && window.SysSet.isSandbox && !window.saveFailed) return;   // 튜토리얼 가상 데이터는 백업할 이유가 없다
 
     const msg = window.saveFailed
         ? "⚠️ 브라우저에 저장하지 못한 상태입니다. 지금 나가면 작업 내용이 사라집니다. [백업]으로 PC에 파일을 보관하세요."
