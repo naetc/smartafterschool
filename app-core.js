@@ -349,8 +349,36 @@ window.previewAccType = function(type) {
     }
 };
 
-window.renderPriorityOptions = function(containerId, name, checkedVal) {
-    const is3D = window.SysSet.accType === 'SEPARATED';
+// 💡 [2026-11-30] 회계 유형은 환경설정에서 고른다(예전에는 첫 실행 웰컴 창에서만).
+//    부서·강좌·수강생이 하나라도 있으면 바꿀 수 없다 — 교재비·재료비를 나누는 방식이라 금액에 영향을 준다.
+//    (자유수강권 명단만 있는 상태는 금액이 없으므로 바꿔도 된다.)
+window.accTypeLabel = t => t === 'SEPARATED' ? '교재분리형(수강료·교재비·재료비 3단)' : '교재통합형(수강료·교재비 2단)';
+window.isAccTypeLocked = () => Object.keys(window.M || {}).length > 0 || Object.keys(window.C || {}).length > 0 || (window.E || []).length > 0;
+// 회계 유형을 SysSet에 적용: 재료비 사용 여부와, 형식이 안 맞는 공제 우선순위를 기본값으로 맞춘다(웰컴 창과 같은 규칙).
+window.applyAccType = function(t) {
+    const is3D = t === 'SEPARATED';
+    window.SysSet.accType = is3D ? 'SEPARATED' : 'INTEGRATED';
+    window.SysSet.useMaterialFee = is3D;
+    const ok = v => !!v && (is3D ? v.includes('M') || v === 'T' : !v.includes('M'));
+    if (!ok(window.SysSet.cho3Priority)) window.SysSet.cho3Priority = is3D ? 'T,B,M' : 'T,B';
+    if (!ok(window.SysSet.freePriority)) window.SysSet.freePriority = is3D ? 'T,B,M' : 'T,B';
+};
+// 빈 장부에 첫 부서를 만들 때 한 번 확인한다 — 이 순간부터 회계 유형을 바꿀 수 없게 되므로.
+//   환경설정을 거치지 않고 1스텝으로 바로 간 사용자가 기본값(통합형)으로 모르고 시작하는 것을 막는다.
+window.confirmAccTypeBeforeFirstDept = async function() {
+    if (window.isAccTypeLocked() || (window.SysSet && window.SysSet.isSandbox)) return true;
+    return window.showConfirm(`회계 유형 "${window.accTypeLabel(window.SysSet.accType)}"으로 장부를 시작합니다.\n\n부서를 등록한 뒤에는 회계 유형을 바꿀 수 없습니다.\n다른 유형이면 [취소]를 누르고 상단 ⚙️ 환경설정에서 먼저 바꿔 주세요.`);
+};
+// 환경설정 창에서 회계 유형을 바꾸면 공제 우선순위 선택지도 그 유형(2단/3단)으로 다시 그린다.
+window.onSettingsAccType = function() {
+    const t = document.querySelector('input[name="optAccType"]:checked')?.value || 'INTEGRATED';
+    const def = t === 'SEPARATED' ? 'T,B,M' : 'T,B';
+    window.renderPriorityOptions('cho3SettingGroup', 'optCho3', def, t);
+    window.renderPriorityOptions('freeSettingGroup', 'optFree', def, t);
+};
+
+window.renderPriorityOptions = function(containerId, name, checkedVal, typeOverride) {
+    const is3D = (typeOverride || window.SysSet.accType) === 'SEPARATED';
     const opts2D = [ { v: 'T,B', l: '수강료 ➔ 교재비' }, { v: 'B,T', l: '교재비 ➔ 수강료' }, { v: 'T', l: '<span class="text-danger">수강료 전용 (교재비 공제 불가)</span>' } ];
     const opts3D = [ { v: 'T,B,M', l: '수강료 ➔ 교재비 ➔ 재료비' }, { v: 'T,M,B', l: '수강료 ➔ 재료비 ➔ 교재비' }, { v: 'B,M,T', l: '교재비 ➔ 재료비 ➔ 수강료' }, { v: 'M,B,T', l: '재료비 ➔ 교재비 ➔ 수강료' }, { v: 'T', l: '<span class="text-danger">수강료 전용</span>' } ];
     let html = ''; const arr = is3D ? opts3D : opts2D;
@@ -373,6 +401,14 @@ window.renderCho3GradeOptions = function(checkedGrades) {
 };
 
 window.openSettings = function() {
+    const locked = window.isAccTypeLocked();
+    document.querySelectorAll('input[name="optAccType"]').forEach(el => { el.checked = (el.value === (window.SysSet.accType || 'INTEGRATED')); el.disabled = locked; });
+    if (window.$('accTypeLockNote')) {
+        window.$('accTypeLockNote').className = `small fw-normal ms-1 ${locked ? 'text-muted' : 'text-danger'}`;
+        window.$('accTypeLockNote').textContent = locked
+            ? '🔒 장부에 부서·강좌가 있어 바꿀 수 없습니다(교재비·재료비 구분이 금액에 영향을 줍니다).'
+            : '⚠ 부서를 등록하기 전에 정해 주세요. 부서를 등록한 뒤에는 바꿀 수 없습니다.';
+    }
     const dM = window.SysSet.deductMode || 'ITEM_FIRST';
     document.querySelectorAll('input[name="optDeductMode"]').forEach(el => { el.checked = (el.value === dM); });
     window.renderPriorityOptions('cho3SettingGroup', 'optCho3', window.SysSet.cho3Priority || 'T,B');
@@ -420,7 +456,12 @@ window.saveSettings = async function() {
         if (!proceed) return;
     }
 
+    // 회계 유형: 잠겨 있지 않을 때(빈 장부)만 바꾼다. 잠겨 있으면 화면 값과 무관하게 그대로 둔다(이중 안전장치).
+    const accPick = document.querySelector('input[name="optAccType"]:checked')?.value;
+    const accChange = !window.isAccTypeLocked() && accPick && accPick !== (window.SysSet.accType || 'INTEGRATED') ? accPick : null;
+
     window.commitState(() => {
+        if (accChange) window.applyAccType(accChange);
         window.SysSet.cho3Priority = cVal;
         window.SysSet.freePriority = fVal;
         window.SysSet.deductMode = dMode;

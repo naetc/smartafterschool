@@ -467,6 +467,8 @@ window.toggleCourseActive = async function(cName, q, isChecked) {
 window.addDeptMaster = async function() {
     const dept = window.val('c_dept');
     if (!dept) { window.showAlert('⚠ 부서명을 입력해 주세요.'); if (window.$('c_dept')) window.$('c_dept').focus(); return; }
+    // 💡 [2026-11-30] 빈 장부의 첫 부서 = 회계 유형이 굳는 순간. 한 번 확인한다(app-core.js confirmAccTypeBeforeFirstDept).
+    if (!(await window.confirmAccTypeBeforeFirstDept())) return;
 
     // 💡 이 폼은 부서의 4개 분기를 한 번에 통째로 덮어쓴다. 신규 부서명이면 무해하지만,
     //    이미 마감된 분기에 배정된 학생이 있는 "기존" 부서명을 실수로 다시 입력하면
@@ -533,6 +535,8 @@ window.addDeptMaster = async function() {
    ========================================================================== */
 window.upCourse = async function() {
     const file = window.$('fileCourse').files[0]; if (!file) return;
+    // 💡 [2026-11-30] 빈 장부에 부서를 처음 올리는 순간 회계 유형이 굳는다. 한 번 확인한다.
+    if (!(await window.confirmAccTypeBeforeFirstDept())) { window.$('fileCourse').value = ''; return; }
     const is3D = window.SysSet.accType === 'SEPARATED';
     
     try {
