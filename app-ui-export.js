@@ -1028,7 +1028,7 @@ window.renderPreviewRef = function() {
         const thFreeM = is3D ? `<th class="bg-free text-success">재료비</th>` : '';
         const thSelfM = is3D ? `<th class="table-secondary">재료비</th>` : '';
         // 💡 건(행) 단위로 선택해 부분 다운로드할 수 있도록, 행마다 체크박스를 붙인다.
-        if(window.$('prev_ref')) window.$('prev_ref').parentElement.querySelector('thead').innerHTML = `<tr><th>분기</th><th>학적/이름</th><th>강좌명</th><th>사유/기준</th><th title="환불 지원금 처리 방식(학생 콘솔에서 학생·분기별로 지정)">처리</th><th title="이 환불이 몇 번째 [서류 발행]에 처음 들어갔는지. 아직 발행 전이면 다음 회차로 표시합니다.">발행 회차</th><th class="bg-danger bg-opacity-10 text-danger">수강료 환불</th><th class="bg-danger bg-opacity-10 text-danger">교재비 환불</th>${thM}<th class="bg-cho3 text-primary">초3 공제분(수강료)</th><th class="bg-cho3 text-primary">초3 공제분(교재비)</th>${thCho3M}<th class="bg-free text-success">자유 공제분(수강료)</th><th class="bg-free text-success">자유 공제분(교재비)</th>${thFreeM}<th class="table-secondary">자부담분(수강료)</th><th class="table-secondary">자부담분(교재비)</th>${thSelfM}<th>합계</th></tr>`;
+        if(window.$('prev_ref')) window.$('prev_ref').parentElement.querySelector('thead').innerHTML = `<tr><th>분기</th><th>학적/이름</th><th>강좌명</th><th>사유/기준</th><th title="환불 지원금 처리 방식(학생 콘솔에서 학생·분기별로 지정)">처리</th><th title="이 환불이 환불 이력서로 발행됐는지. 발행됐으면 몇 번째 발행에 처음 실렸는지, 아직이면 다음 [서류 발행] 때 몇 회로 나가는지 보여 줍니다.">발행</th><th class="bg-danger bg-opacity-10 text-danger">수강료 환불</th><th class="bg-danger bg-opacity-10 text-danger">교재비 환불</th>${thM}<th class="bg-cho3 text-primary">초3 공제분(수강료)</th><th class="bg-cho3 text-primary">초3 공제분(교재비)</th>${thCho3M}<th class="bg-free text-success">자유 공제분(수강료)</th><th class="bg-free text-success">자유 공제분(교재비)</th>${thFreeM}<th class="table-secondary">자부담분(수강료)</th><th class="table-secondary">자부담분(교재비)</th>${thSelfM}<th>합계</th></tr>`;
 
         ls.forEach(x => {
             totT += x.r.rt||0; totB += x.r.rb||0; totM += x.r.rm||0;
@@ -1041,7 +1041,9 @@ window.renderPreviewRef = function() {
             const tdCho3M = is3D ? `<td class="bg-cho3 text-primary">${window.fmt(split.cho3M)}</td>` : '';
             const tdFreeM = is3D ? `<td class="bg-free text-success">${window.fmt(split.freeM)}</td>` : '';
             const tdSelfM = is3D ? `<td class="table-secondary">${window.fmt(split.selfM)}</td>` : '';
-            h += `<tr><td>${x.e.q}분기</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(x.e.g,x.e.b,x.e.n)} ${window.escHtml(x.e.name)}</span></td><td class="text-start">${window.escHtml(x.e.course)}</td><td>${window.refTyName(x.r)}</td><td>${window.refundModeLabel(x.e) === '상계' ? `<span class="badge bg-info text-dark">상계</span>${x.how === '확인 필요' ? ' <span class="badge bg-warning text-dark" title="지난 발행 뒤 같은 강좌에 다른 변경이 섞여 있어 처리 순서로 나누지 못했습니다. 정정 서류의 과오납반환·추가징수를 기준으로 하세요.">확인 필요</span>' : ''}` : '<span class="badge bg-light text-secondary border">이월</span>'}</td><td>${x.round}회</td><td class="text-danger">${window.fmt(x.r.rt||0)}</td><td class="text-danger">${window.fmt(x.r.rb||0)}</td>${tdM}<td class="bg-cho3 text-primary">${window.fmt(split.cho3T)}</td><td class="bg-cho3 text-primary">${window.fmt(split.cho3B)}</td>${tdCho3M}<td class="bg-free text-success">${window.fmt(split.freeT)}</td><td class="bg-free text-success">${window.fmt(split.freeB)}</td>${tdFreeM}<td class="table-secondary">${window.fmt(split.selfT)}</td><td class="table-secondary">${window.fmt(split.selfB)}</td>${tdSelfM}<td class="fw-bold text-danger">${window.fmt((x.r.rt||0)+(x.r.rb||0)+(x.r.rm||0))}</td></tr>`;
+            h += `<tr><td>${x.e.q}분기</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(x.e.g,x.e.b,x.e.n)} ${window.escHtml(x.e.name)}</span></td><td class="text-start">${window.escHtml(x.e.course)}</td><td>${window.refTyName(x.r)}</td><td>${window.refundModeLabel(x.e) === '상계' ? `<span class="badge bg-info text-dark">상계</span>${x.how === '확인 필요' ? ' <span class="badge bg-warning text-dark" title="지난 발행 뒤 같은 강좌에 다른 변경이 섞여 있어 처리 순서로 나누지 못했습니다. 정정 서류의 과오납반환·추가징수를 기준으로 하세요.">확인 필요</span>' : ''}` : '<span class="badge bg-light text-secondary border">이월</span>'}</td><td>${x.inStatement === false
+                ? `<span class="badge bg-warning text-dark" title="아직 환불 이력서로 발행하지 않았습니다. [서류 발행]을 누르면 ${x.round}회로 나갑니다.">미발행</span> <span class="small text-muted">(다음 ${x.round}회)</span>`
+                : `<span class="badge bg-success" title="${x.issuedAtText ? x.issuedAtText + ' 발행' : ''}">${x.round}회 발행</span>${x.issuedAtText ? ` <span class="small text-muted">${x.issuedAtText.slice(5)}</span>` : ''}`}</td><td class="text-danger">${window.fmt(x.r.rt||0)}</td><td class="text-danger">${window.fmt(x.r.rb||0)}</td>${tdM}<td class="bg-cho3 text-primary">${window.fmt(split.cho3T)}</td><td class="bg-cho3 text-primary">${window.fmt(split.cho3B)}</td>${tdCho3M}<td class="bg-free text-success">${window.fmt(split.freeT)}</td><td class="bg-free text-success">${window.fmt(split.freeB)}</td>${tdFreeM}<td class="table-secondary">${window.fmt(split.selfT)}</td><td class="table-secondary">${window.fmt(split.selfB)}</td>${tdSelfM}<td class="fw-bold text-danger">${window.fmt((x.r.rt||0)+(x.r.rb||0)+(x.r.rm||0))}</td></tr>`;
         });
 
         const sumM = is3D ? `<td class="text-danger">${window.fmt(totM)}</td>` : '';
@@ -1051,6 +1053,15 @@ window.renderPreviewRef = function() {
         h += `<tr class="total-row fw-bold sticky-total-row"><td colspan="6" class="text-warning text-end">환불 총합계</td><td class="text-danger">${window.fmt(totT)}</td><td class="text-danger">${window.fmt(totB)}</td>${sumM}<td class="text-primary">${window.fmt(totCho3T)}</td><td class="text-primary">${window.fmt(totCho3B)}</td>${sumCho3M}<td class="text-success">${window.fmt(totFreeT)}</td><td class="text-success">${window.fmt(totFreeB)}</td>${sumFreeM}<td>${window.fmt(totSelfT)}</td><td>${window.fmt(totSelfB)}</td>${sumSelfM}<td class="text-danger">${window.fmt(totT+totB+totM)}</td></tr>`;
     }
     if(window.$('prev_ref')) window.$('prev_ref').innerHTML = h;
+    // 💡 [2026-12-01] 발행 여부 요약: 환불 이력서로 이미 낸 건과 아직 안 낸 건(사용자 요청)
+    const sumBox = window.$('refIssueSummary');
+    if (sumBox) {
+        const notYet = ls.filter(x => x.inStatement === false).length, done = ls.length - notYet;
+        sumBox.innerHTML = !ls.length ? ''
+            : notYet === 0
+                ? `<span class="small text-success"><i class="bi bi-check-circle"></i> 환불 ${ls.length}건 모두 환불 이력서로 발행했습니다.</span>`
+                : `<span class="small text-danger fw-bold"><i class="bi bi-exclamation-triangle"></i> 환불 ${ls.length}건 중 <span class="badge bg-warning text-dark">미발행</span> ${notYet}건${done ? ` (발행됨 ${done}건)` : ''} — 위쪽 [서류 발행]을 누르면 ${Math.max(...ls.filter(x => x.inStatement === false).map(x => x.round))}회로 나갑니다.</span>`;
+    }
     window.updateRefSelCount();
 };
 

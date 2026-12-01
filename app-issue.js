@@ -153,6 +153,7 @@ window.applyIssueOrder = function(q, items) {
         const firstStmt = stmts.findIndex(i => sets[i].has(x.ikey));
         x.round = (firstStmt >= 0 ? firstStmt : stmts.length) + 1;
         x.inStatement = firstStmt >= 0;
+        x.issuedAtText = x.inStatement ? issTime(recs[stmts[firstStmt]].at[0]) : '';   // 그 환불 이력서를 처음 낸 시각
         x.firstAny = sets.findIndex(s => s.has(x.ikey));      // 처음 반영된 발행(서식 무관), 없으면 -1
     });
     items.forEach(x => {
@@ -254,7 +255,7 @@ window.issueDocuments = async function() {
     } else {
         window.recordIssueSet(set);
     }
-    window.renderIssueStatus(); window.renderIssueLog();
+    window.renderIssueStatus(); window.renderIssueLog(); if (typeof window.renderPreviewRef === "function") window.renderPreviewRef();   // 환불 이력서 화면의 발행 여부
     if (window.__issueNoFile) return set;
     for (const f of set.files) await window.XL.download({ sheets: f.sheets }, f.file);
     if (mode === 'submit') window.suggestQuarterLock(q);
@@ -311,7 +312,7 @@ window.toggleIssueStatus = function(id) {
     const r = (window.issueLog || []).find(x => x.id === id); if (!r) return;
     r.status = r.status === '미제출' ? '제출' : '미제출';
     if (typeof window.save === 'function') window.save();
-    window.renderIssueLog();
+    window.renderIssueLog(); if (typeof window.renderPreviewRef === "function") window.renderPreviewRef();
     window.renderIssueStatus();
 };
 
@@ -358,7 +359,7 @@ window.recordCurrentAsIssued = async function() {
         .filter(f => f.sheets.length);
     const before = (window.issueLog || []).length;
     window.recordIssueSet(set, { manual: true });
-    window.renderIssueLog(); window.renderIssueStatus();
+    window.renderIssueLog(); window.renderIssueStatus(); if (typeof window.renderPreviewRef === "function") window.renderPreviewRef();
     window.showAlert(window.issueLog.length > before
         ? `✅ ${q}분기 서류를 '이미 낸 서류'로 등록했습니다.`
         : `${q}분기는 이미 같은 숫자로 기록돼 있어 시각만 더했습니다.`);

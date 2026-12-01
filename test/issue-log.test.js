@@ -443,3 +443,22 @@ test('[O4] 예전 방식 기록(수납요구서·청구서만)은 회차로 세�
     assert.deepEqual(budgets(sci), sciHeld, '과학실험: 환불 직전 발행(L1) 때 받던 몫이 아니다');
     assert.deepEqual(budgets(eng), engHeld, '영어: 직전 발행(L2) 때 받던 몫(상계로 옮겨 온 지원금 포함)이 아니다');
 });
+
+test('[O5] 환불 이력서 화면: 발행 전엔 미발행(다음 회차), 발행하면 그 회차·시각으로 바뀐다', async () => {
+    const w = caseWorld();
+    refund(w, '과학실험(A)');
+    let it = w.refundItems(4)[0];
+    assert.equal(it.inStatement, false); assert.equal(it.round, 1);
+    await issue(w);
+    it = w.refundItems(4)[0];
+    assert.equal(it.inStatement, true); assert.equal(it.round, 1); assert.match(it.issuedAtText, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    refund(w, '영어(A)');
+    const items = w.refundItems(4);
+    assert.equal(items.map(x => [x.e.course, x.inStatement, x.round].join()).sort().join(' / '), '과학실험(A),true,1 / 영어(A),false,2');
+    // [확인만]은 발행이 아니다
+    w.answer = 'alt'; await issue(w);
+    assert.equal(w.refundItems(4).find(x => x.e.course === '영어(A)').inStatement, false);
+    // [기준에서 빼기] 한 발행에 실린 환불은 다시 미발행으로 본다
+    w.toggleIssueStatus(w.issueLog[0].id);
+    assert.ok(w.refundItems(4).every(x => x.inStatement === false));
+});
