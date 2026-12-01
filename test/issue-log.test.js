@@ -129,3 +129,79 @@ test('[I6] 실제 사례: 중간에 낸 수납 서류를 기준으로 정정분�
     assert.equal(sum(eng.before), engOffset, '기준이 중간(상계 뒤) 발행이 아니다');
     assert.equal(sum(eng.before) - sum(eng.after), engOffset, '영어 환불로 돌려줄 자부담은 상계 뒤 금액이어야 한다(이중 반환 방지)');
 });
+
+// ── 2단계: 정정 서식 ────────────────────────────────────────────────────────
+const sheetOf = (w, name) => w.downloads[w.downloads.length - 1].model.sheets.find(s => s.name === name);
+
+test('[C1] 실제 사례: 영어 환불 뒤 정정 서식의 반환액은 상계 뒤 금액(이중 반환 없음)', () => {
+    const w = caseWorld();
+    const stu = w.uid(5, 1, 1, '학생');
+    refund(w, '과학실험(A)'); refund(w, '로봇과학(A)');
+    issueEdu(w);
+    w.commitState(() => { w.SysSet.refundOffset = { [w.refundOffsetKey(4, stu)]: { at: 'x' } }; });
+    w.exCorrection('EDU');                                   // ② 상계로 바뀐 영어 자부담을 정정 서식으로 낸다
+    const engOffset = selfOf(w, '영어(A)');
+    refund(w, '영어(A)');                                     // ③ 영어 환불
+    w.exCorrection('EDU');
+    const pay = sheetOf(w, '과오납반환·추가징수').rows;
+    assert.equal(pay.length, 1);
+    assert.equal(pay[0]['반환'], engOffset, '반환액이 상계 뒤 영어 자부담과 달라 이중 반환된다');
+    assert.equal(pay[0]['추가징수'], 0);
+    const rec = w.latestSubmittedIssue('EDU', 4, 'ALL');
+    assert.equal(rec.kind, '정정');
+    assert.ok(w.issueSnapshotDiff(rec.snap, w.issueSnapshot(4)).same, '정정 서식을 낸 뒤에는 바뀐 것이 0건이어야 한다');
+});
+
+// [C2] 연쇄 일치(정답을 몰라도 되는 불변식): 무작위 편집과 정정 발행을 섞어도
+//      첫 발행 자부담 + Σ(추가징수 − 반환) = 지금 자부담 (학생마다), 대조표 증감 합 = 직전 기준 → 지금 변화
+test('[C2] 무작위 편집·정정을 섞어도 첫 발행 + 정정분 합 = 지금 (30개 장부)', () => {
+    const { buildScenario } = require('./fuzz-engine');
+    const vm = require('vm'), fs = require('fs'), path = require('path');
+    let checked = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+        const w = buildScenario(seed);
+        ['app-xlsx.js', 'app-issue.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf-8'), w, { filename: f }));
+        w.save = () => {}; w.logActivity = () => {}; w.showAlert = () => {}; w.issueLog = [];
+        w.downloads = []; w.XL.download = (m, n) => { w.downloads.push({ name: n, model: JSON.parse(JSON.stringify(m)) }); return Promise.resolve(); };
+        w.XLSX = { utils: { book_new: () => ({ s: [] }), json_to_sheet: r => ({ rows: r }), book_append_sheet: () => {} }, writeFile: () => {} };
+        w.document.querySelectorAll = () => [];
+        // 수납요구서가 만들어지는(자부담 수강료·교재비가 있는) 분기를 고른다
+        const q = [1, 2, 3, 4].find(x => { w.gQ = x; w.buildEduTabs(); return w.eduDataCached.length > 0; });
+        if (!q) continue;
+        w.gQ = q;
+        w.buildEduTabs(); w.exEdu();
+        const first = w.issueSnapshot(q);
+        const selfBy = snap => { const m = {}; snap.rows.forEach(r => { m[r[0]] = (m[r[0]] || 0) + r[11] + r[12] + r[13]; }); return m; };
+        const acc = selfBy(first);
+        let rnd = seed * 7;
+        const pick = arr => arr[(rnd = (rnd * 1103515245 + 12345) % 2147483648) % arr.length];
+        for (let step = 0; step < 4; step++) {
+            const es = w.E.filter(e => e.q === q);
+            const e = pick(es);
+            const kind = pick(['adjust', 'refund', 'offset']);
+            w.commitState(() => {
+                if (kind === 'adjust') e.adjusts.push({ title: 'x', amtT: pick([-20000, -5000, 10000]), amtB: 0, amtM: 0 });
+                else if (kind === 'refund') { w.captureEnrollmentBaseline(e); e.refunds.push({ sessIdx: 0, ty: 'BEFORE', ah: 0, bkRefTy: pick(['NONE', 'FULL']), bkRefAmt: 0, bkRefAmtM: 0, rt: 0, rb: 0, rm: 0 }); w.updateFrozenSplit(e); }
+                else { w.SysSet.refundOffset = w.SysSet.refundOffset || {}; const k = w.refundOffsetKey(q, w.uid(e.g, e.b, e.n, e.name)); if (w.SysSet.refundOffset[k]) delete w.SysSet.refundOffset[k]; else w.SysSet.refundOffset[k] = { at: 'x' }; }
+            });
+            const base = w.latestSubmittedIssue('EDU', q, 'ALL');
+            const d = w.issueSnapshotDiff(base.snap, w.issueSnapshot(q));
+            if (d.same) continue;
+            w.downloads = [];
+            w.exCorrection('EDU');
+            const sh = name => w.downloads[0].model.sheets.find(s => s.name === name).rows;
+            sh('과오납반환·추가징수').forEach(r => {
+                const id = w.uid(...String(r['학적']).split('-').map(Number), r['이름']);
+                acc[id] = (acc[id] || 0) + r['추가징수'] - r['반환'];
+            });
+            // 대조표 자부담 증감 합 = 반환·추가징수 순합
+            const dSelf = sh('정정대조표').reduce((a, r) => a + r['self_d'], 0);
+            const dPay = sh('과오납반환·추가징수').reduce((a, r) => a + r['추가징수'] - r['반환'], 0);
+            assert.equal(dSelf, dPay, `seed ${seed}: 대조표 자부담 증감 ${dSelf} ≠ 반환·추가징수 ${dPay}`);
+            checked++;
+        }
+        const now = selfBy(w.issueSnapshot(q));
+        Object.keys({ ...now, ...acc }).forEach(id => assert.equal(acc[id] || 0, now[id] || 0, `seed ${seed} ${id}: 첫 발행 + 정정분 ≠ 지금`));
+    }
+    assert.ok(checked >= 20, `정정 서식을 만든 경우가 너무 적다: ${checked}`);
+});

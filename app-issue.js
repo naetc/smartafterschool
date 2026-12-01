@@ -77,7 +77,7 @@ window.latestSubmittedIssue = function(form, q, filter) {
 };
 
 // 발행 기록. export 함수(exEdu·exInvoice·exRef)가 파일을 만들기 직전에 부른다.
-window.recordIssue = function({ form, q, filter = 'ALL', file, model }) {
+window.recordIssue = function({ form, q, filter = 'ALL', file, model, kind = '원본', baseId = null }) {
     if (!window.ISSUE_FORMS[form]) return null;
     window.issueLog = window.issueLog || [];
     const snap = window.issueSnapshot(q);
@@ -96,11 +96,12 @@ window.recordIssue = function({ form, q, filter = 'ALL', file, model }) {
             id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
             form, q, filter: String(filter), file: file || '',
             at: [now], status: '제출', manual: !!window.__issueManual,
+            kind, baseId,                       // '원본' | '정정'(baseId = 비교 기준이었던 기록)
             ver: window.APP_VERSION || '', hash, snap, sheets,
         };
         window.issueLog.push(rec);
         if (typeof window.logActivity === 'function') {
-            window.logActivity(`발행 기록: ${q}분기 ${window.ISSUE_FORMS[form]}${issFilterLabel(form, filter) ? ' (' + issFilterLabel(form, filter) + ')' : ''}`);
+            window.logActivity(`발행 기록: ${q}분기 ${window.ISSUE_FORMS[form]}${issFilterLabel(form, filter) ? ' (' + issFilterLabel(form, filter) + ')' : ''}${kind === '정정' ? ' 정정' : ''}`);
         }
     }
     if (typeof window.save === 'function') window.save();
@@ -124,7 +125,8 @@ window.renderIssueStatus = function(form) {
         const when = issTime(rec.at[rec.at.length - 1]);
         box.innerHTML = d.same
             ? `<span class="small text-success"><i class="bi bi-check-circle"></i> 마지막 발행 ${when} 이후 바뀐 금액이 없습니다.</span>`
-            : `<span class="small text-danger fw-bold"><i class="bi bi-exclamation-triangle"></i> 마지막 발행 ${when} 이후 바뀐 학생 ${d.students}명 (강좌 ${d.changed.length}건${d.refundsAdded.length ? `, 새 환불 ${d.refundsAdded.length}건` : ''}${d.refundsRemoved.length ? `, 지워진 환불 ${d.refundsRemoved.length}건` : ''}) — 이미 낸 서류와 다릅니다.</span>`;
+            : `<span class="small text-danger fw-bold"><i class="bi bi-exclamation-triangle"></i> 마지막 발행 ${when} 이후 바뀐 학생 ${d.students}명 (강좌 ${d.changed.length}건${d.refundsAdded.length ? `, 새 환불 ${d.refundsAdded.length}건` : ''}${d.refundsRemoved.length ? `, 지워진 환불 ${d.refundsRemoved.length}건` : ''}) — 이미 낸 서류와 다릅니다.</span>` +
+              ` <button class="btn btn-sm btn-danger py-0 ms-2" onclick="window.runExport(this, () => window.exCorrection('${f}'))" title="지난 발행 → 지금의 차이를 정정대조표·과오납 반환/추가 징수·새 환불 시트로 만듭니다. 만든 정정 서식이 다음 비교의 기준이 됩니다."><i class="bi bi-file-earmark-diff"></i> 정정 서식 생성</button>`;
     });
 };
 
@@ -142,10 +144,12 @@ window.renderIssueLog = function() {
             ? '<span class="badge bg-light text-secondary border">미제출</span>'
             : `<span class="badge bg-primary">제출</span>${r.manual ? ' <span class="badge bg-light text-secondary border" title="[지금 숫자를 이미 낸 것으로 기록]으로 만든 기록">수동</span>' : ''}`;
         const fl = issFilterLabel(r.form, r.filter);
-        return `<tr><td>${r.q}분기</td><td class="text-start">${window.ISSUE_FORMS[r.form] || r.form}${fl ? ` <span class="small text-muted">(${fl})</span>` : ''}</td>` +
+        const kindBadge = r.kind === '정정' ? ' <span class="badge bg-danger-subtle text-danger border border-danger">정정</span>' : '';
+        return `<tr><td>${r.q}분기</td><td class="text-start">${window.ISSUE_FORMS[r.form] || r.form}${fl ? ` <span class="small text-muted">(${fl})</span>` : ''}${kindBadge}</td>` +
             `<td>${issTime(r.at[0])}</td><td>${r.at.length > 1 ? `${r.at.length - 1}회 (마지막 ${issTime(r.at[r.at.length - 1])})` : '-'}</td>` +
             `<td>${st}</td><td>${diff}</td><td class="text-start small">${window.escHtml(r.file || '')}</td>` +
             `<td class="text-nowrap"><button class="btn btn-sm btn-outline-primary py-0" onclick="window.redownloadIssue('${r.id}')" title="그때 서식에 찍힌 숫자 그대로 다시 받습니다(새 기록을 만들지 않음)">다시 받기</button> ` +
+            (d.same ? '' : `<button class="btn btn-sm btn-outline-danger py-0" onclick="window.exCompareIssue('${r.id}')" title="이 기록 → 지금의 차이를 참고용 정정 서식으로 받습니다(기록은 만들지 않음)">이 기록과 비교</button> `) +
             `<button class="btn btn-sm btn-outline-secondary py-0" onclick="window.toggleIssueStatus('${r.id}')">${r.status === '미제출' ? '제출로 표시' : '미제출로 표시'}</button></td></tr>`;
     }).join('');
 };
@@ -163,7 +167,7 @@ window.redownloadIssue = async function(id) {
     const r = (window.issueLog || []).find(x => x.id === id); if (!r) return;
     const base = (r.file || `${r.q}분기_${window.ISSUE_FORMS[r.form]}.xlsx`).replace(/\.xlsx$/, '');
     const name = `${base}_발행${issTime(r.at[0]).replace(/[-: ]/g, '').slice(2, 12)}.xlsx`;
-    if (r.form === 'EDU') {
+    if (r.form === 'EDU' && r.kind !== '정정') {   // 수납요구서 원본은 에듀파인 양식(SheetJS) 그대로
         const wb = XLSX.utils.book_new();
         r.sheets.forEach(sh => {
             const ws = XLSX.utils.json_to_sheet(sh.rows);
@@ -206,4 +210,119 @@ window.recordCurrentAsIssued = async function() {
     window.showAlert(made.length
         ? `✅ ${q}분기 ${made.join(', ')}를 '이미 낸 서류'로 기록했습니다.\n(이미 같은 숫자로 기록돼 있던 서식은 새로 만들지 않았습니다.)`
         : `${q}분기에 새로 기록할 서식이 없습니다(내역이 없거나 이미 같은 숫자로 기록돼 있습니다).`);
+};
+
+// ==========================================================================
+// 2단계: 정정 서식 — "지난 발행 → 지금" (설계_발행이력.md 3-3, 설계메모 결정 2·3)
+//   · 기준은 그 서식·분기의 가장 최근 '제출' 기록이다.
+//   · 정정 서식을 만드는 것도 발행이다. 그 순간의 스냅샷이 새 기록(구분 '정정')이 되어 다음 비교의 기준이 된다.
+//   · 시트: 정정대조표 / 과오납반환·추가징수 / 새 환불·취소
+//   ⚠ 금액을 계산하지 않는다. 기록된 스냅샷과 지금 스냅샷(엔진 결과)의 뺄셈만 한다.
+// ==========================================================================
+const SNAP_I = { bill: [2, 3, 4], cho3: [5, 6, 7], free: [8, 9, 10], self: [11, 12, 13] };
+const snapSum = (r, k) => r ? SNAP_I[k].reduce((a, i) => a + (r[i] || 0), 0) : 0;
+
+window.buildCorrectionModel = function(rec, q) {
+    const cur = window.issueSnapshot(q);
+    const d = window.issueSnapshotDiff(rec.snap, cur);
+    const nameOf = id => (cur.names[id] || (rec.snap.names || {})[id] || [id, '']);
+    const baseWhen = issTime(rec.at[rec.at.length - 1]);
+    const fl = issFilterLabel(rec.form, rec.filter);
+    const sub = `${q}분기 · 당초 = ${baseWhen} 발행(${window.ISSUE_FORMS[rec.form]}${fl ? ' ' + fl : ''}) · 정정 = 지금 계산 · 단위: 원`;
+
+    // 1) 정정대조표 — 학생·강좌별 당초 → 정정
+    const trio = (k, label, tone) => [
+        { key: `${k}_b`, group: label, label: '당초', type: 'num', tone, width: 11 },
+        { key: `${k}_a`, group: label, label: '정정', type: 'num', tone, width: 11 },
+        { key: `${k}_d`, group: label, label: '증감', type: 'num', tone, width: 10 },
+    ];
+    const cmpRows = d.changed.slice()
+        .sort((x, y) => String(nameOf(x.id)[0]).localeCompare(String(nameOf(y.id)[0])) || x.c.localeCompare(y.c))
+        .map(ch => {
+            const row = { '학적': nameOf(ch.id)[0], '이름': nameOf(ch.id)[1], '강좌명': ch.c };
+            ['bill', 'cho3', 'free', 'self'].forEach(k => {
+                const b = snapSum(ch.before, k), a = snapSum(ch.after, k);
+                row[`${k}_b`] = b; row[`${k}_a`] = a; row[`${k}_d`] = a - b;
+            });
+            return row;
+        });
+
+    // 2) 과오납 반환·추가 징수 — 학생별 자부담 증감
+    const byStu = {};
+    d.changed.forEach(ch => {
+        const s = byStu[ch.id] = byStu[ch.id] || { dp: nameOf(ch.id)[0], nm: nameOf(ch.id)[1], courses: [], b: 0, a: 0 };
+        s.courses.push(ch.c); s.b += snapSum(ch.before, 'self'); s.a += snapSum(ch.after, 'self');
+    });
+    const payRows = Object.values(byStu).filter(s => s.a !== s.b)
+        .sort((x, y) => String(x.dp).localeCompare(String(y.dp)))
+        .map(s => ({
+            '학적': s.dp, '이름': s.nm, '관련 강좌': s.courses.join(', '),
+            '자부담_당초': s.b, '자부담_정정': s.a,
+            '반환': s.a < s.b ? s.b - s.a : 0, '추가징수': s.a > s.b ? s.a - s.b : 0,
+        }));
+
+    // 3) 새 환불·취소 — 당초 발행 이후 생기거나 지워진 환불 건
+    const refRow = (r, kind) => ({
+        '구분': kind, '학적': nameOf(r[0])[0], '이름': nameOf(r[0])[1], '강좌명': r[1],
+        '사유': window.refTyName ? window.refTyName({ ty: r[3], sessIdx: r[4], ah: r[5] }) : r[3],
+        '수강료': r[7], '교재비': r[8], '재료비': r[9], '합계': r[7] + r[8] + r[9],
+    });
+    const newRows = d.refundsAdded.map(r => refRow(r, '새 환불')).concat(d.refundsRemoved.map(r => refRow(r, '지워진 환불')));
+
+    const T = { key: '학적', label: '학적', type: 'text', width: 9 };
+    const N = { key: '이름', label: '이름', type: 'text', width: 10 };
+    const sheets = [
+        { name: '정정대조표', title: '방과후학교 정정 대조표', sub,
+          columns: [T, N, { key: '강좌명', label: '강좌명', type: 'text', align: 'left', width: 18 },
+              ...trio('bill', '청구액', 'base'), ...trio('cho3', '초3 지원금', 'cho3'), ...trio('free', '자유수강권', 'free'), ...trio('self', '자부담', 'self')],
+          rows: cmpRows, total: { label: '합계' }, freezeCols: 3,
+          emptyText: '당초 발행 이후 금액이 바뀐 학생·강좌가 없습니다.',
+          notes: ['· 증감 = 정정 − 당초. 청구액이 줄어든 것은 환불·감액 조정, 지원금·자부담 사이 이동은 지원금 배분이 바뀐 결과입니다.',
+                  '· 어느 줄이든 청구액 = 초3 + 자유 + 자부담입니다.'] },
+        { name: '과오납반환·추가징수', title: '수익자부담금 과오납 반환·추가 징수 명세', sub,
+          columns: [T, N, { key: '관련 강좌', label: '관련 강좌', type: 'text', align: 'left', width: 26 },
+              { key: '자부담_당초', label: '당초', group: '자부담', type: 'num', tone: 'self', width: 11 },
+              { key: '자부담_정정', label: '정정', group: '자부담', type: 'num', tone: 'self', width: 11 },
+              { key: '반환', label: '반환(학부모에게)', type: 'num', width: 13 },
+              { key: '추가징수', label: '추가 징수', type: 'num', width: 11 }],
+          rows: payRows, total: { label: '합계' }, freezeCols: 2, portrait: true,
+          emptyText: '자부담이 바뀐 학생이 없습니다.',
+          notes: ['· 반환은 이미 받은 수익자부담금 중 돌려줄 금액, 추가 징수는 더 받아야 할 금액입니다(K-에듀파인 과오납 반환·추가 수납).'] },
+        { name: '새 환불·취소', title: '당초 발행 이후의 환불 변동', sub,
+          columns: [{ key: '구분', label: '구분', type: 'text', width: 10 }, T, N,
+              { key: '강좌명', label: '강좌명', type: 'text', align: 'left', width: 18 },
+              { key: '사유', label: '사유', type: 'text', align: 'left', width: 20 },
+              { key: '수강료', label: '수강료', group: '환불액', type: 'num', width: 11 },
+              { key: '교재비', label: '교재비', group: '환불액', type: 'num', width: 11 },
+              { key: '재료비', label: '재료비', group: '환불액', type: 'num', width: 10 },
+              { key: '합계', label: '합계', group: '환불액', type: 'num', width: 11 }],
+          rows: newRows, total: { label: '합계' }, freezeCols: 3,
+          emptyText: '당초 발행 이후 새로 생기거나 지워진 환불이 없습니다.',
+          notes: ['· 학부모에게 실제로 돌려줄 돈은 [과오납반환·추가징수] 시트를 기준으로 하세요. 환불 한 건이 어느 예산에서 나갔는지는 환불 이력서에 있습니다.'] },
+    ];
+    return { sheets, diff: d };
+};
+
+// 서식 탭의 [정정 서식 생성] — 가장 최근 '제출' 기록 대비. 만든 정정 서식도 발행으로 기록한다.
+window.exCorrection = function(form) {
+    const q = window.gQ;
+    const filter = form === 'INVOICE' ? String(window.val('p_sInvoice') || 'ALL') : 'ALL';
+    const rec = window.latestSubmittedIssue(form, q, filter);
+    if (!rec) return window.showAlert('이 서식은 아직 발행 기록이 없습니다. 먼저 [엑셀 파일 생성]으로 원본을 내 주세요.');
+    const { sheets, diff } = window.buildCorrectionModel(rec, q);
+    if (diff.same) return window.showAlert('마지막 발행 이후 바뀐 금액이 없어 정정할 것이 없습니다.');
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    const file = `${q}분기_${window.ISSUE_FORMS[form].replace(/\s/g, '')}_정정_${p(d.getMonth() + 1)}${p(d.getDate())}.xlsx`;
+    window.recordIssue({ form, q, filter, file, model: { sheets }, kind: '정정', baseId: rec.id });
+    if (window.__issueNoFile) return;
+    return window.XL.download({ sheets }, file);
+};
+
+// [발행 이력]의 [이 기록과 비교] — 고른 기록 대비 정정 서식을 참고용으로 받는다(기록은 만들지 않는다).
+window.exCompareIssue = async function(id) {
+    const rec = (window.issueLog || []).find(x => x.id === id); if (!rec) return;
+    const { sheets, diff } = window.buildCorrectionModel(rec, rec.q);
+    if (diff.same) return window.showAlert('이 기록과 지금 사이에 바뀐 금액이 없습니다.');
+    sheets.forEach(sh => { sh.title = `(참고용) ${sh.title}`; });
+    return window.XL.download({ sheets }, `${rec.q}분기_${window.ISSUE_FORMS[rec.form].replace(/\s/g, '')}_비교_참고용.xlsx`);
 };
