@@ -484,8 +484,11 @@ function checkServiceInvariants(w) {
         if (!Hq.length) continue;
         const tag = `${q}분기`;
 
-        // ── 교육비 청구서 (분기 전체) ──
-        const inv = exportBook(w, 'exInvoice', { q, p_sInvoice: 'ALL' });
+        // ── 교육비 청구서 ──
+        // 2026-12-01부터 파일 하나에 [청구서(분기) · 케이스별 상세] 다음 차수마다 [청구서(N차수) · 케이스별 상세(N차수)]가 붙는다.
+        const inv = exportBook(w, 'exInvoice', { q });
+        const pairs = [];
+        if (inv) for (let i = 0; i < inv.sheets.length; i += 2) pairs.push({ sheets: [inv.sheets[i], inv.sheets[i + 1]] });
         const rows = inv ? inv.sheets[0].rows : [];
         const byDept = Object.fromEntries(rows.map(r => [r['부서명'], r]));
 
@@ -516,18 +519,23 @@ function checkServiceInvariants(w) {
             });
         });
 
-        // [B3] 차수별로 받은 파일을 합치면 분기 전체 파일과 같다(계 열). 강사료·수용비는 차수마다
+        // [B3] 파일 안의 차수별 청구서를 합치면 분기 합산 청구서와 같다(계 열). 강사료·수용비는 차수마다
         //      10원 올림을 하므로 합이 달라질 수 있어 비교하지 않는다.
+        // [B3b] 차수 시트는 내역이 있는 차수마다 정확히 한 쌍, 차수 순서대로, 이름이 겹치지 않는다(2026-12-01).
         // sessDetails는 배열이 아니라 차수 번호를 키로 쓰는 객체다(.length가 없다).
         const nSess = Math.max(0, ...Hq.map(h => Math.max(-1, ...Object.keys(h.sessDetails || {}).map(Number)) + 1));
         const sessSum = {};
-        for (let s = 1; s <= nSess; s++) {
-            const b = exportBook(w, 'exInvoice', { q, p_sInvoice: s });
-            (b ? b.sheets[0].rows : []).forEach(r => {
+        const wantSess = [];
+        for (let s = 1; s <= nSess; s++) if (w.invoiceSheets(q, s)) wantSess.push(s);
+        const gotSess = pairs.slice(1).map(b => b.sheets[0].name);
+        if (inv && gotSess.join() !== wantSess.map(s => `청구서(${s}차수)`).join()) fail('B3b-청구서차수시트', `시트 ${gotSess.join('/')} != 차수 ${wantSess.join('/')}`, tag);
+        if (inv && new Set(inv.sheets.map(s => s.name)).size !== inv.sheets.length) fail('B3b-청구서차수시트', '시트 이름이 겹친다', tag);
+        pairs.slice(1).forEach(b => {
+            b.sheets[0].rows.forEach(r => {
                 const acc = sessSum[r['부서명']] = sessSum[r['부서명']] || {};
                 INVOICE_PARTS.forEach(([, col]) => { acc[col] = (acc[col] || 0) + r[col]; });
             });
-        }
+        });
         rows.forEach(r => INVOICE_PARTS.forEach(([, col]) => {
             const got = (sessSum[r['부서명']] || {})[col] || 0;
             if (got !== r[col]) fail('B3-청구서차수합', `${r['부서명']} ${col}: 차수별 합 ${got} != 분기 ${r[col]}`, tag);
@@ -555,19 +563,21 @@ function checkServiceInvariants(w) {
             }));
             Object.keys(acc).forEach(d => { if (!main.some(r => r['부서명'] === d)) fail('B8-케이스합계', `${d}: 케이스엔 있는데 부서 줄이 없다`, sTag); });
         };
-        checkCases(inv, tag);
-        if (nSess > 0) checkCases(exportBook(w, 'exInvoice', { q, p_sInvoice: nSess }), `${tag} ${nSess}차수`);
+        pairs.forEach((b, i) => checkCases(b, i ? `${tag} ${b.sheets[0].name}` : tag));
 
-        // [B4] 에듀파인 수납요구서: 시트 행 합계 = 엔진 자부담 합계, 시트마다 총계 행 = 그 시트 합
-        w.gQ = q; w.buildEduTabs();
+        // [B4] 에듀파인 수납요구서: 명단 시트 행 합계 = 엔진 자부담 합계, [총괄]의 줄마다 = 그 명단 시트의 인원·합
+        //      (2026-12-01 서식 정비: 합계는 파일의 합계 행(수식)이 맡고, 맨 앞에 [총괄] 시트가 생겼다)
         const edu = exportBook(w, 'exEdu', { q });
         let eduSum = 0;
-        (edu ? edu.sheets : []).forEach(sh => {
-            const body = sh.rows.filter(r => r['* 학과'] !== '총계');
-            const total = sh.rows.find(r => r['* 학과'] === '총계');
-            const s = sumBy(body, r => r['* 대상금액']);
+        const eduSheets = edu ? edu.sheets.slice(1) : [];
+        if (edu && edu.sheets[0].name !== '총괄') fail('B4-수납요구서총괄', `첫 시트가 ${edu.sheets[0].name}`, tag);
+        const summary = edu ? edu.sheets[0].rows : [];
+        if (summary.length !== eduSheets.length) fail('B4-수납요구서총괄', `총괄 ${summary.length}줄 != 명단 시트 ${eduSheets.length}장`, tag);
+        eduSheets.forEach((sh, i) => {
+            const s = sumBy(sh.rows, r => r['대상금액']);
             eduSum += s;
-            if (!total || total['* 대상금액'] !== s) fail('B4-수납요구서총계', `${sh.name}: 총계 ${total && total['* 대상금액']} != 행 합 ${s}`, tag);
+            const r = summary[i] || {};
+            if (r['시트'] !== sh.name || r['대상금액'] !== s || r['인원'] !== sh.rows.length) fail('B4-수납요구서총괄', `${sh.name}: 총괄 ${r['시트']} ${r['대상금액']}원/${r['인원']}명 != 시트 ${s}원/${sh.rows.length}명`, tag);
         });
         const selfSum = sumBy(Hq, h => h.finT + h.finB + (is3D ? (h.finM || 0) : 0));
         if (eduSum !== selfSum) fail('B4-수납요구서합계', `파일 ${eduSum} != 엔진 자부담 ${selfSum}`, tag);

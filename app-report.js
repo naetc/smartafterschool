@@ -1,6 +1,6 @@
 /* ==========================================================================
    파일닉네임: app-report.js
-   기능설명: 5스텝 "운영 보고서(A4 인쇄)" — 이미 계산돼 있는 연간(1~4분기) 데이터를
+   기능설명: 6스텝 "운영 보고서(A4 인쇄)" — 이미 계산돼 있는 연간(1~4분기) 데이터를
              한 장씩 집계·요약해서 인쇄용으로 보여준다.
    ⚠ 이 파일은 window.Hs/window.Ld/window.E/window.F/window.M/window.C 등 엔진이
       이미 만들어둔 결과를 "읽기"만 한다. 새로운 금액 계산 로직은 없음 — 정산
@@ -25,7 +25,7 @@ window.REPORT_SECTIONS_META = [
     { key: 'deadline',  label: '마감 현황 체크리스트' }
 ];
 
-// 💡 5스텝 "운영 보고서" 탭을 처음 열 때 호출(index.html의 pill onclick).
+// 💡 6스텝 "운영 보고서" 탭을 처음 열 때 호출(index.html의 pill onclick).
 window.initStep5Report = function() {
     if (typeof window.autoRunSet === 'function') window.autoRunSet(true);
     window.renderReportToggles();

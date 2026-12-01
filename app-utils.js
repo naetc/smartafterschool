@@ -55,6 +55,11 @@ function __setupDialog(message, opts) {
         input.classList.add('d-none');
     }
     cancelBtn.classList.toggle('d-none', !opts.showCancel);
+    // 세 갈래 선택(showChoice)용 버튼과 글자. 다른 다이얼로그는 기본값(확인/취소, 가운데 버튼 숨김)으로 되돌린다.
+    const okBtn = window.$('dlgOkBtn'), altBtn = window.$('dlgAltBtn');
+    okBtn.textContent = opts.okLabel || '확인';
+    cancelBtn.textContent = opts.cancelLabel || '취소';
+    if (altBtn) { altBtn.classList.toggle('d-none', !opts.altLabel); altBtn.textContent = opts.altLabel || ''; }
 }
 
 function __resolveDialog(value) {
@@ -74,6 +79,16 @@ window.showConfirm = function (message) {
     return new Promise(resolve => {
         __dlgResolve = resolve;
         __setupDialog(message, { showCancel: true, showInput: false });
+        window.mdlDialog.show();
+        setTimeout(() => window.$('dlgOkBtn').focus(), 300);
+    });
+};
+
+// 💡 [2026-12-01] 세 갈래 선택: 'ok' | 'alt' | false(취소·닫기). 서류 발행의 [제출용으로 발행]/[확인만] 등.
+window.showChoice = function (message, { ok, alt, cancel = '취소' }) {
+    return new Promise(resolve => {
+        __dlgResolve = v => resolve(v === true ? 'ok' : v === 'alt' ? 'alt' : false);
+        __setupDialog(message, { showCancel: true, showInput: false, okLabel: ok, altLabel: alt, cancelLabel: cancel });
         window.mdlDialog.show();
         setTimeout(() => window.$('dlgOkBtn').focus(), 300);
     });
@@ -136,6 +151,7 @@ document.addEventListener('DOMContentLoaded', function () {
         __dlgPendingResult = isPromptMode ? input.value : true;
         window.mdlDialog.hide();
     });
+    window.$('dlgAltBtn')?.addEventListener('click', () => { __dlgPendingResult = 'alt'; window.mdlDialog.hide(); });
     cancelBtn.addEventListener('click', () => {
         const isPromptMode = !input.classList.contains('d-none');
         __dlgPendingResult = isPromptMode ? null : false;

@@ -63,14 +63,17 @@ test('[청구서 케이스] 금액이 같은 학생끼리 한 줄, 사유는 나
 
 test('[청구서 케이스] 청구서 파일에 [케이스별 상세] 시트가 있고 진짜 파일 = 모델, 단가 열은 합계에서 뺀다', async () => {
     const w = scenario();
-    const book = exportBook(w, 'exInvoice', { q: 3, p_sInvoice: 'ALL' });
-    assert.equal(book.sheets.length, 2);
+    const book = exportBook(w, 'exInvoice', { q: 3 });
+    // 2026-12-01: 분기 합산 한 쌍 다음에 차수마다 [청구서(N차수) · 케이스별 상세(N차수)] 한 쌍
+    const sess = w.invoiceSessionNos(3).filter(s => w.invoiceSheets(3, s));
+    assert.equal(book.sheets.length, 2 + 2 * sess.length);
+    assert.deepEqual(JSON.parse(JSON.stringify(book.sheets.map(s => s.name))), ['청구서(3분기)', '케이스별 상세',
+        ...sess.flatMap(s => [`청구서(${s}차수)`, `케이스별 상세(${s}차수)`])]);
     const sh = book.sheets[1];
-    assert.equal(sh.name, '케이스별 상세');
     assert.deepEqual(sh.rows.map(r => r['케이스']), [1, 2, 3, 4]);
     assert.equal(sh.rows.reduce((s, r) => s + r['인원'], 0), book.sheets[0].rows[0]['청구인원']);
 
-    const file = await exportFile(w, 'exInvoice', { q: 3, p_sInvoice: 'ALL' });
+    const file = await exportFile(w, 'exInvoice', { q: 3 });
     assert.deepEqual(checkXlFile(book, file), []);
     // 단가 열의 합계 칸은 비어 있어야 한다(더하면 의미 없는 숫자가 찍힌다)
     const ws = file.wb.worksheets[1];

@@ -19,8 +19,8 @@ const { exportBook, exportFile } = require('./harness');
 const { buildScenario } = require('./fuzz-engine');
 
 // 파일에서 머리행·데이터·합계 행을 찾는다. 머리행은 '부서명' 칸, 합계 행은 '합계' 칸으로 찾는다.
-function readInvoice(wb) {
-    const ws = wb.worksheets[0];
+function readInvoice(wb, si = 0) {
+    const ws = wb.worksheets[si];
     const rowVals = r => { const v = ws.getRow(r).values; return v.slice(1); }; // ExcelJS 행 값은 1부터
     let head = 0;
     for (let r = 1; r <= ws.rowCount; r++) if (ws.getCell(r, 1).value === '부서명') { head = r; break; }
@@ -35,14 +35,15 @@ async function checkScenario(seed) {
     w.recomputeAll();
     let checked = 0;
     for (let q = 1; q <= 4; q++) {
-        for (const s of ['ALL', 1]) {
-            const book = exportBook(w, 'exInvoice', { q, p_sInvoice: s });
-            if (!book) continue;
-            const { rows, columns } = book.sheets[0];
-            const file = await exportFile(w, 'exInvoice', { q, p_sInvoice: s });
-            assert.ok(file, `seed ${seed} ${q}분기: 모델은 있는데 파일이 저장되지 않았다`);
-            const { ws, head, dataStart, total, rowVals } = readInvoice(file.wb);
-            const tag = `seed ${seed} ${q}분기 ${s}`;
+        // 파일 하나에 분기 합산과 차수별 청구서가 함께 있다(2026-12-01). 청구서 시트마다 검사한다.
+        const book = exportBook(w, 'exInvoice', { q });
+        if (!book) continue;
+        const file = await exportFile(w, 'exInvoice', { q });
+        assert.ok(file, `seed ${seed} ${q}분기: 모델은 있는데 파일이 저장되지 않았다`);
+        for (let si = 0; si < book.sheets.length; si += 2) {
+            const { rows, columns } = book.sheets[si];
+            const { ws, head, dataStart, total, rowVals } = readInvoice(file.wb, si);
+            const tag = `seed ${seed} ${q}분기 ${book.sheets[si].name}`;
 
             // F1
             assert.equal(total - dataStart, rows.length, `${tag}: 데이터 행 수`);
@@ -83,8 +84,8 @@ test('[교육비 청구서] 진짜 파일 = 모델, 합계 행은 수식·값·�
 test('[교육비 청구서] 문서 모양: 제목 병합, 2줄 머리글, 머리행 고정, A4 가로 인쇄', async () => {
     const w = buildScenario(3);
     w.recomputeAll();
-    let q = 1; while (q <= 4 && !exportBook(w, 'exInvoice', { q, p_sInvoice: 'ALL' })) q++;
-    const file = await exportFile(w, 'exInvoice', { q, p_sInvoice: 'ALL' });
+    let q = 1; while (q <= 4 && !exportBook(w, 'exInvoice', { q })) q++;
+    const file = await exportFile(w, 'exInvoice', { q });
     const ws = file.wb.worksheets[0];
     const { head } = readInvoice(file.wb);
     const ncol = ws.getRow(head).cellCount;
@@ -97,5 +98,5 @@ test('[교육비 청구서] 문서 모양: 제목 병합, 2줄 머리글, 머리
     assert.equal(ws.views[0].ySplit, head + 1, '머리행 아래로 틀 고정이 안 됐다');
     assert.equal(ws.pageSetup.orientation, 'landscape');
     assert.equal(ws.pageSetup.fitToWidth, 1);
-    assert.equal(file.filename, `방과후_강사비청구서_${q}분기.xlsx`);
+    assert.match(file.filename, new RegExp(`^방과후_교육비청구서_${q}분기\\.xlsx$|^${q}분기_교육비청구서_\\d{4}\\.xlsx$`));
 });

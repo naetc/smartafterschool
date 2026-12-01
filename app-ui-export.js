@@ -71,7 +71,7 @@ window.initStep5 = function() {
     window.renderPreviewEnroll();
     window.renderAttContactStatus();
     if (typeof window.buildEduTabs === 'function') window.buildEduTabs();
-    // 발행 이력(app-issue.js): 서식 탭마다 "지난 발행 이후 바뀐 것"을 보여 준다.
+    // 발행 이력(app-issue.js): 5스텝 위쪽에 "지난 발행 이후 바뀐 것"을 보여 준다.
     if (typeof window.renderIssueStatus === 'function') window.renderIssueStatus();
     if (typeof window.renderIssueLog === 'function') window.renderIssueLog();
 };
@@ -79,32 +79,36 @@ window.initStep5 = function() {
 /* --------------------------------------------------------------------------
    0. 에듀파인 수납요구서 렌더링 (원작자 기능 보존 및 3D 확장)
    -------------------------------------------------------------------------- */
-window.buildEduTabs = function() { 
+// 💡 [2026-12-01] 수납요구서 데이터: 학생·학과·항목(수강료/교재비/재료비)별 자부담. 화면(buildEduTabs)과
+//    파일(eduModel)이 이 하나를 쓴다. 분기를 인자로 받아 화면의 선택 분기와 상관없이 만들 수 있다.
+window.eduData = function(q) {
     const is3D = window.SysSet.accType === 'SEPARATED';
-    const q = window.gQ; 
-    const ls = window.Hs.filter(h => h.q === q && (h.finT > 0 || h.finB > 0 || (is3D && h.finM > 0))); 
-    const grouped = {}; 
-    ls.forEach(h => { 
-        const baseC = h.c.replace(/\s*\([A-Za-z가-힣0-9]+\)$/, '').trim(); 
-        if (!grouped[baseC]) grouped[baseC] = []; 
-        grouped[baseC].push(h); 
+    const ls = window.Hs.filter(h => h.q === q && (h.finT > 0 || h.finB > 0 || (is3D && h.finM > 0)));
+    const grouped = {};
+    ls.forEach(h => {
+        const baseC = h.c.replace(/\s*\([A-Za-z가-힣0-9]+\)$/, '').trim();
+        if (!grouped[baseC]) grouped[baseC] = [];
+        grouped[baseC].push(h);
     });
-    window.eduDataCached = []; 
-    Object.keys(grouped).forEach(bc => { 
-        const sub = grouped[bc]; 
-        sub.filter(h => h.finT > 0).forEach(h => { window.eduDataCached.push({ sheet: bc + ' 수강료', g: h.e.g, b: h.e.b, n: h.e.n, nm: h.nm, amt: h.finT }); }); 
-        sub.filter(h => h.finB > 0).forEach(h => { window.eduDataCached.push({ sheet: bc + ' 교재비', g: h.e.g, b: h.e.b, n: h.e.n, nm: h.nm, amt: h.finB }); }); 
-        if (is3D) {
-            sub.filter(h => h.finM > 0).forEach(h => { window.eduDataCached.push({ sheet: bc + ' 재료비', g: h.e.g, b: h.e.b, n: h.e.n, nm: h.nm, amt: h.finM }); }); 
-        }
-    }); 
-    const sheetNames = [...new Set(window.eduDataCached.map(d => d.sheet))]; 
-    
+    const out = [];
+    Object.keys(grouped).forEach(bc => {
+        const sub = grouped[bc];
+        sub.filter(h => h.finT > 0).forEach(h => { out.push({ sheet: bc + ' 수강료', g: h.e.g, b: h.e.b, n: h.e.n, nm: h.nm, amt: h.finT }); });
+        sub.filter(h => h.finB > 0).forEach(h => { out.push({ sheet: bc + ' 교재비', g: h.e.g, b: h.e.b, n: h.e.n, nm: h.nm, amt: h.finB }); });
+        if (is3D) sub.filter(h => h.finM > 0).forEach(h => { out.push({ sheet: bc + ' 재료비', g: h.e.g, b: h.e.b, n: h.e.n, nm: h.nm, amt: h.finM }); });
+    });
+    return out;
+};
+
+window.buildEduTabs = function() {
+    window.eduDataCached = window.eduData(window.gQ);
+    const sheetNames = [...new Set(window.eduDataCached.map(d => d.sheet))];
+
     // 💡 [수정4] btn-primary 클래스를 제거하고 css에 있는 active 클래스만 토글하도록 수정
-    let hTabs = sheetNames.map((sn, idx) => `<button class="sheet-pill ${idx===0?'active':''}" onclick="window.renderEduSheet('${window.escAttr(sn)}', this)">${sn}</button>`).join(''); 
-    
-    if(window.$('eduSheetTabs')) window.$('eduSheetTabs').innerHTML = hTabs || '<div class="small text-muted py-3">해당 분기에 수납 대상(자부담)이 없습니다.</div>'; 
-    if(sheetNames.length) window.renderEduSheet(sheetNames[0]); else if(window.$('prev_edu')) window.$('prev_edu').innerHTML = ''; 
+    let hTabs = sheetNames.map((sn, idx) => `<button class="sheet-pill ${idx===0?'active':''}" onclick="window.renderEduSheet('${window.escAttr(sn)}', this)">${sn}</button>`).join('');
+
+    if(window.$('eduSheetTabs')) window.$('eduSheetTabs').innerHTML = hTabs || '<div class="small text-muted py-3">해당 분기에 수납 대상(자부담)이 없습니다.</div>';
+    if(sheetNames.length) window.renderEduSheet(sheetNames[0]); else if(window.$('prev_edu')) window.$('prev_edu').innerHTML = '';
 };
 
 window.renderEduSheet = function(sn, el) { 
@@ -123,29 +127,55 @@ window.renderEduSheet = function(sn, el) {
     if(window.$('prev_edu')) window.$('prev_edu').innerHTML = h; 
 };
 
-window.exEdu = function() { 
-    const q = window.gQ; if (!window.eduDataCached.length) return window.showAlert('추출할 내역이 없습니다.'); 
-    const wb = XLSX.utils.book_new(); const sg = {}; 
-    window.eduDataCached.forEach(r => { 
-        if(!sg[r.sheet]) sg[r.sheet]=[]; 
-        sg[r.sheet].push({ '* 학과': r.sheet.replace(/ 수강료| 교재비| 재료비/g, ''), '* 학년': r.g, '* 반': r.b, '* 번호': r.n, '* 성명': r.nm, '* 대상금액': r.amt }); 
-    }); 
-    Object.keys(sg).forEach(sn => { 
-        const total = sg[sn].reduce((sum, r) => sum + r['* 대상금액'], 0); 
-        sg[sn].push({ '* 학과': '총계', '* 학년': '', '* 반': '', '* 번호': '', '* 성명': '', '* 대상금액': total });
-        // 💡 이 파일은 K-에듀파인에 그대로 올리는 양식이라 칸 구성·머리글·총계 행을 바꾸지 않는다
-        //    (2026-11-24 서식 정비 때도 그대로 둠). 읽기 쉽게 열 너비만 넓힌다 — 값에는 영향 없음.
-        const ws = XLSX.utils.json_to_sheet(sg[sn]);
-        ws['!cols'] = [{ wch: 16 }, { wch: 7 }, { wch: 6 }, { wch: 7 }, { wch: 10 }, { wch: 12 }];
-        XLSX.utils.book_append_sheet(wb, ws, sn.substring(0, 31));
-    }); 
-    const fileName = `${q}분기_에듀파인_수납요구서.xlsx`;
-    // 💡 [2026-12-01] 발행 이력: 파일을 만드는 순간이 곧 발행이다(설계메모 결정 3).
-    if (window.recordIssue) window.recordIssue({ form: 'EDU', q, filter: 'ALL', file: fileName,
-        model: { sheets: Object.keys(sg).map(sn => ({ name: sn.substring(0, 31), rows: sg[sn] })) } });
-    if (window.__issueNoFile) return;
-    XLSX.writeFile(wb, fileName);
-    window.suggestQuarterLock(q);
+// 💡 [2026-12-01] 수납요구서 파일: 맨 앞 [총괄](학과·항목별 인원·금액) + 학과·항목마다 한 시트.
+//    예전에는 "에듀파인에 그대로 올리는 양식"으로 보고 꾸미지 않았지만, 실제로는 기안문 첨부용이고 정해진
+//    업로드 양식이 확인된 적이 없어(사용자 확인 2026-12-01) 다른 서식처럼 제목·합계 행을 갖춘다.
+//    행의 키(학과·대상금액 등)는 퍼즈(B4)가 붙잡는 계약이다. 내역이 없으면 null.
+window.eduModel = function(q) {
+    const data = window.eduData(q);
+    if (!data.length) return null;
+    const sg = {};
+    data.forEach(r => {
+        (sg[r.sheet] = sg[r.sheet] || []).push({ '학과': r.sheet.replace(/ 수강료| 교재비| 재료비/g, ''), '학년': r.g, '반': r.b, '번호': r.n, '성명': r.nm, '대상금액': r.amt });
+    });
+    const sub = `${q}분기 · 자부담(수익자부담) 수납 대상 · 단위: 원`;
+    const summary = Object.keys(sg).map(sn => ({
+        '학과': sn.replace(/ 수강료| 교재비| 재료비/g, ''), '항목': sn.slice(sn.lastIndexOf(' ') + 1),
+        '인원': sg[sn].length, '대상금액': sg[sn].reduce((s, r) => s + r['대상금액'], 0), '시트': sn.substring(0, 31),
+    }));
+    const sheets = [{
+        name: '총괄', title: 'K-에듀파인 수납요구서 — 총괄', sub, portrait: true,
+        columns: [
+            { key: '학과', label: '학과(부서)', type: 'text', align: 'left', width: 18 },
+            { key: '항목', label: '항목', type: 'text', width: 8 },
+            { key: '인원', label: '인원', type: 'num', width: 8 },
+            { key: '대상금액', label: '수납 요구액', type: 'num', tone: 'self', width: 14 },
+            { key: '시트', label: '명단 시트', type: 'text', align: 'left', width: 20 },
+        ],
+        rows: summary, total: { label: '합계' }, freezeCols: 1,
+        notes: ['· 학과·항목별 학생 명단은 옆 시트에 있습니다. 시트마다 합계 = 이 표의 수납 요구액입니다.'],
+    }];
+    Object.keys(sg).forEach(sn => sheets.push({
+        name: sn.substring(0, 31), title: `K-에듀파인 수납요구서 — ${sn}`, sub, portrait: true,
+        columns: [
+            { key: '학과', label: '학과', type: 'text', align: 'left', width: 16 },
+            { key: '학년', label: '학년', type: 'int', width: 6 },
+            { key: '반', label: '반', type: 'int', width: 6 },
+            { key: '번호', label: '번호', type: 'int', width: 6 },
+            { key: '성명', label: '성명', type: 'text', width: 10 },
+            { key: '대상금액', label: '대상금액', type: 'num', tone: 'self', width: 13 },
+        ],
+        rows: sg[sn], total: { label: '합계' }, freezeCols: 0,
+    }));
+    return { sheets };
+};
+
+// [확인용] 수납요구서만 받기 — 발행 기록을 남기지 않는다. 제출은 [서류 발행](app-issue.js issueDocuments)으로 한다.
+window.exEdu = function() {
+    const q = window.gQ;
+    const model = window.eduModel(q);
+    if (!model) return window.showAlert('추출할 내역이 없습니다.');
+    return window.XL.download(model, window.issueFileName ? window.issueFileName('EDU', q) : `${q}분기_에듀파인_수납요구서.xlsx`);
 };
 
 /* --------------------------------------------------------------------------
@@ -302,7 +332,7 @@ window.renderPreviewInvoice = function() {
     const q = window.gQ; // 💡 상단 전역 분기 선택을 따르도록 통일 (죽은 참조 p_qInvoice 제거)
     const sFilt = window.val('p_sInvoice') || 'ALL';
     // 차수 필터가 바뀌면 그 필터의 발행 상태를 다시 보여 준다("분기 전체"와 "N차수만"은 다른 서류)
-    if (typeof window.renderIssueStatus === 'function') window.renderIssueStatus('INVOICE');
+    if (typeof window.renderIssueStatus === 'function') window.renderIssueStatus();
     
     const cGroup = {};
 
@@ -458,10 +488,9 @@ window.invoiceCaseSheet = function(q, sFilt, sessLabel) {
     };
 };
 
-window.exInvoice = function() {
-    const q = window.gQ; // 💡 상단 전역 분기 선택을 따르도록 통일 (죽은 참조 p_qInvoice 제거)
-    const sFilt = window.val('p_sInvoice') || 'ALL';
-    
+// 💡 [2026-12-01] 청구서 한 벌(청구서 + 케이스별 상세)을 만든다. sFilt: 'ALL' 또는 1부터 세는 차수 번호.
+//    내역이 없으면 null. 파일(exInvoice)은 분기 합산 한 벌과 차수마다 한 벌을 한 파일에 담는다.
+window.invoiceSheets = function(q, sFilt = 'ALL') {
     const cGroup = {};
 
     // 💡 예전엔 이 자리에 Math.round 기반 안분을 따로 구현해뒀었는데, 화면 미리보기
@@ -471,12 +500,12 @@ window.exInvoice = function() {
     window.invoiceItems(q, sFilt).forEach(({ d, dept: baseC, split }) => {
         const { sT_i, sT_m, tc_i, tc_m, tf_i, tf_m, finT_i, finT_m } = split;
 
-        if (!cGroup[baseC]) cGroup[baseC] = { 
-            c: baseC, cnt: 0, 
-            sT: 0, sT_i: 0, sT_m: 0, tc: 0, tc_i: 0, tc_m: 0, 
-            tf: 0, tf_i: 0, tf_m: 0, finT: 0, finT_i: 0, finT_m: 0 
+        if (!cGroup[baseC]) cGroup[baseC] = {
+            c: baseC, cnt: 0,
+            sT: 0, sT_i: 0, sT_m: 0, tc: 0, tc_i: 0, tc_m: 0,
+            tf: 0, tf_i: 0, tf_m: 0, finT: 0, finT_i: 0, finT_m: 0
         };
-        
+
         const g = cGroup[baseC];
         g.cnt++;
         g.sT += d.sT; g.sT_i += sT_i; g.sT_m += sT_m;
@@ -486,7 +515,7 @@ window.exInvoice = function() {
     });
 
     const data = Object.values(cGroup).sort((a,b) => a.c.localeCompare(b.c));
-    if (!data.length) return window.showAlert('추출할 내역이 없습니다.'); 
+    if (!data.length) return null;
 
     // 💡 행의 키 이름(원가_수강료(계) 등)은 테스트·퍼즈(B1~B3)가 붙잡는 계약이다. 화면에 찍히는
     //    머리글은 아래 columns의 group/label이고, 키와 따로 바꿀 수 있다.
@@ -514,10 +543,13 @@ window.exInvoice = function() {
         { key: `${prefix}_강사료`, group, label: '강사료', type: 'num', tone, width: 11 },
         { key: `${prefix}_수용비`, group, label: '수용비', type: 'num', tone, width: 10 },
     ];
-    const sessLabel = sFilt === 'ALL' ? '분기 전체 합산' : `${sFilt}차수`;
-    const model = { sheets: [{
-        name: `청구서(${q}분기)`,
-        title: '방과후학교 교육비 청구서 (업체 대조용)',
+    const isAll = String(sFilt) === 'ALL';
+    const sessLabel = isAll ? '분기 전체 합산' : `${sFilt}차수`;
+    const cases = window.invoiceCaseSheet(q, sFilt, sessLabel);
+    if (!isAll) cases.name = `케이스별 상세(${sFilt}차수)`;
+    return [{
+        name: isAll ? `청구서(${q}분기)` : `청구서(${sFilt}차수)`,
+        title: `방과후학교 교육비 청구서 (업체 대조용)${isAll ? '' : ` — ${sFilt}차수`}`,
         sub: `${q}분기 · ${sessLabel} · 부서별 집계 · 단위: 원`,
         columns: [
             { key: '부서명', label: '부서명', type: 'text', align: 'left', width: 18 },
@@ -532,15 +564,35 @@ window.exInvoice = function() {
         notes: [
             '· 자부담(수납액) = 수강료 원가 − 초3 공제 − 자유 공제',
             '· 강사료·수용비는 강좌요금표의 강사료·수용비 비율로 나눈 금액입니다.',
-            '· 같은 금액끼리 묶은 내역은 [케이스별 상세] 시트, 학생별 내역은 시스템 5스텝 [교육비 청구서] 화면에서 부서명을 눌러 확인할 수 있습니다.',
+            `· 같은 금액끼리 묶은 내역은 [${cases.name}] 시트, 학생별 내역은 시스템 5스텝 [교육비 청구서] 화면에서 부서명을 눌러 확인할 수 있습니다.`,
+            ...(isAll ? [] : ['· 차수별 청구서의 "계"를 모든 차수에 걸쳐 더하면 분기 합산 청구서와 같습니다. 강사료·수용비는 차수마다 10원 단위로 나누므로 차수 합이 분기 합산과 몇십 원 다를 수 있습니다.']),
         ],
-    }, window.invoiceCaseSheet(q, sFilt, sessLabel)] };
-    const fileName = `방과후_강사비청구서_${q}분기${sFilt === 'ALL' ? '' : '_' + sFilt + '차수'}.xlsx`;
-    // 💡 [2026-12-01] 발행 이력: "분기 전체"와 "N차수만"은 서로 다른 서류로 따로 기록한다.
-    if (window.recordIssue) window.recordIssue({ form: 'INVOICE', q, filter: String(sFilt), file: fileName, model });
-    if (window.__issueNoFile) return;
-    window.suggestQuarterLock(q);
-    return window.XL.download(model, fileName);
+    }, cases];
+};
+
+// 그 분기에 있는 차수 번호들(1부터). sessDetails는 차수 번호(0부터)를 키로 쓰는 객체다.
+window.invoiceSessionNos = function(q) {
+    const n = Math.max(0, ...(window.Hs || []).filter(h => h.q === q).map(h => Math.max(-1, ...Object.keys(h.sessDetails || {}).map(Number)) + 1));
+    return Array.from({ length: n }, (_, i) => i + 1);
+};
+
+// 💡 [2026-12-01] 교육비 청구서 파일: 분기 합산(청구서 + 케이스별 상세) 다음에 차수마다 같은 두 시트를 붙인다
+//    (사용자 결정 — "차수별 청구서도 모두 상세 버전을 추가해"). 예전의 "N차수만" 선택은 화면 조회용으로만 남는다.
+//    파일 하나에 다 들어 있으니 무엇을 낼지 고를 필요가 없다. 내역이 없으면 null.
+window.invoiceModel = function(q) {
+    const all = window.invoiceSheets(q, 'ALL');
+    if (!all) return null;
+    const sheets = all.slice();
+    window.invoiceSessionNos(q).forEach(s => { const b = window.invoiceSheets(q, s); if (b) sheets.push(...b); });
+    return { sheets };
+};
+
+// [확인용] 청구서만 받기 — 발행 기록을 남기지 않는다. 제출은 [서류 발행](app-issue.js issueDocuments)으로 한다.
+window.exInvoice = function() {
+    const q = window.gQ;
+    const model = window.invoiceModel(q);
+    if (!model) return window.showAlert('추출할 내역이 없습니다.');
+    return window.XL.download(model, window.issueFileName ? window.issueFileName('INVOICE', q) : `방과후_교육비청구서_${q}분기.xlsx`);
 };
 
 /* --------------------------------------------------------------------------
@@ -906,7 +958,7 @@ window.exEnrollReport = function() {
     return window.XL.download(model, `방과후_수강현황종합_${q}분기.xlsx`);
 };
 
-// 5스텝 첫 메뉴 [수강현황 종합] 미리보기: 파일의 [수강현황(강좌별)] 시트를 그대로 보여 준다.
+// 6스텝 첫 메뉴 [수강현황 종합] 미리보기: 파일의 [수강현황(강좌별)] 시트를 그대로 보여 준다.
 //   화면이 좁으므로 수강료·교재비(·재료비)를 묶음마다 한 칸(계)으로 합쳐 보인다. 파일에는 항목별로 나뉜다.
 window.renderPreviewEnroll = function() {
     const body = window.$('prev_enr'), head = window.$('tbEnrHead');
@@ -1006,24 +1058,25 @@ window.updateRefSelCount = function() {
     const q = window.gQ;
     const hasOffset = (window.E || []).some(e => e.q === q && (e.refunds || []).length && window.refundModeLabel(e) === '상계');
     label.innerHTML = hasOffset
-        ? `<span class="text-danger" title="상계 학생은 환불 한 건이 다른 강좌 금액도 바꿔서, 환불을 나눠 처리했다면 건별 3분할이 중간에 낸 서류와 다를 수 있습니다.">⚠ 상계 학생 포함 — 실제 반환·징수는 [발행 이력]의 정정 서식 기준</span>`
+        ? `<span class="text-danger" title="상계 학생은 환불 한 건이 다른 강좌 금액도 바꿔서, 환불을 나눠 처리했다면 건별 3분할이 중간에 낸 서류와 다를 수 있습니다.">⚠ 상계 학생 포함 — 실제 반환·징수는 정정 서류의 [과오납반환·추가징수] 기준</span>`
         : '';
 };
 
-window.exRef = function() {
+// 💡 [2026-12-01] 환불 이력서 시트들(전체 + 예산별 3장). 환불이 없으면 null. 파일은 [서류 발행]이 만들며,
+//    지난 발행 이후 바뀐 것이 있으면 같은 파일 뒤에 정정 서류 시트가 붙는다(app-issue.js).
+window.refundSheets = function(q) {
     const is3D = window.SysSet.accType === 'SEPARATED';
-    const q = window.gQ; // 💡 상단 전역 분기 선택을 따르도록 통일 (죽은 참조 p_q2 제거)
     const ls = [];
     // 💡 renderPreviewRef()와 동일한 규칙으로 key를 만들어야 체크박스의 data-key와 매칭된다.
     window.E.filter(e => e.q === q && e.refunds && e.refunds.length > 0).forEach(e => {
         const stuUid = window.uid(e.g, e.b, e.n, e.name);
         e.refunds.forEach((r, rIdx) => { ls.push({ e, r, key: `${stuUid}__${e.course}__${rIdx}` }); });
     });
-    if (!ls.length) return window.showAlert('추출할 환불 내역이 없습니다.');
+    if (!ls.length) return null;
 
     // 💡 [2026-12-01] 건 단위 체크박스로 일부만 골라 받는 기능은 없앴다(설계메모 결정 7). 정정 서식이
     //    없던 시절 필요한 환불만 발췌하려고 만든 것인데, 발췌본과 전체본이 따로 나가면 숫자가 어긋난다.
-    //    이제 늘 분기 전체를 내고, 지난번 이후 달라진 것은 발행 이력의 정정 서식이 대신한다.
+    //    이제 늘 분기 전체를 내고, 지난번 이후 달라진 것은 [서류 발행]의 정정 서류가 대신한다.
     const filteredLs = ls;
     filteredLs.sort((a,b) => a.e.course.localeCompare(b.e.course) || a.e.g-b.e.g || a.e.b-b.e.b || a.e.n-b.e.n);
 
@@ -1033,7 +1086,6 @@ window.exRef = function() {
 
     // 💡 행의 키 이름(초3공제_수강료 등)은 퍼즈(B6)가 붙잡는 계약이다. 화면에 찍히는 머리글은
     //    아래 columns의 group/label이다.
-    const isPartial = false;
     const items3 = is3D ? [['수강료', 'T'], ['교재비', 'B'], ['재료비', 'M']] : [['수강료', 'T'], ['교재비', 'B']];
     const baseCols = [
         { key: '연번', label: '연번', type: 'int', width: 6 },
@@ -1046,7 +1098,7 @@ window.exRef = function() {
         { key: '처리', label: '처리', type: 'text', width: 7 },
     ];
     const moneyCols = (keyOf, group, tone) => items3.map(([k]) => ({ key: keyOf(k), group, label: k, type: 'num', tone, width: 11 }));
-    const sub = `${q}분기 · ${isPartial ? `선택한 ${filteredLs.length}건만 추출` : `환불 ${filteredLs.length}건 전체`} · 단위: 원`;
+    const sub = `${q}분기 · 환불 ${filteredLs.length}건 전체 · 단위: 원`;
     const sheets = [];
 
     // 1. 전체 환불내역 (예산별 3분할 컬럼 포함)
@@ -1078,9 +1130,9 @@ window.exRef = function() {
             '· 환불액 = 초3 공제분 + 자유 공제분 + 자부담분 (항목마다)',
             '· 예산별 내역은 옆 시트(초3지원권 · 자유수강권 · 수익자부담)에 나눠 담았습니다.',
             // 💡 [2026-12-01] 상계 학생은 환불 한 건이 다른 강좌 금액도 바꾸므로, 환불을 나눠 처리하며 중간에
-            //    서류를 냈다면 건별 3분할이 그 서류와 어긋날 수 있다(2026-11-30 실제 사례). 돈의 흐름은 정정 서식으로.
+            //    서류를 냈다면 건별 3분할이 그 서류와 어긋날 수 있다(2026-11-30 실제 사례). 돈의 흐름은 정정 서류로.
             ...(allRows.some(r => r['처리'] === '상계')
-                ? ['· ⚠ "처리"가 상계인 줄은 분기 전체를 다시 계산한 3분할입니다. 환불을 나눠 처리하며 중간에 서류를 냈다면 그 서류와 다를 수 있으니, 실제 반환·추가 징수는 [발행 이력]의 정정 서식(과오납반환·추가징수)을 기준으로 하세요.']
+                ? ['· ⚠ "처리"가 상계인 줄은 분기 전체를 다시 계산한 3분할입니다. 환불을 나눠 처리하며 중간에 서류를 냈다면 그 서류와 다를 수 있으니, 실제 반환·추가 징수는 정정 서류의 [과오납반환·추가징수] 시트를 기준으로 하세요.']
                 : []),
         ],
     });
@@ -1117,12 +1169,15 @@ window.exRef = function() {
         });
     });
 
-    const fileName = `방과후_환불이력서_${q}분기.xlsx`;
-    // 💡 [2026-12-01] 발행 이력: 파일을 만드는 순간이 곧 발행이다(설계메모 결정 3).
-    if (window.recordIssue) window.recordIssue({ form: 'REFUND', q, filter: 'ALL', file: fileName, model: { sheets } });
-    if (window.__issueNoFile) return;
-    window.suggestQuarterLock(q);
-    return window.XL.download({ sheets }, fileName);
+    return sheets;
+};
+
+// [확인용] 환불 이력서만 받기 — 발행 기록을 남기지 않는다. 제출은 [서류 발행](app-issue.js issueDocuments)으로 한다.
+window.exRef = function() {
+    const q = window.gQ;
+    const sheets = window.refundSheets(q);
+    if (!sheets) return window.showAlert('추출할 환불 내역이 없습니다.');
+    return window.XL.download({ sheets }, window.issueFileName ? window.issueFileName('REFUND', q) : `방과후_환불이력서_${q}분기.xlsx`);
 };
 
 // 💡 [2026-11-27] 학생 연락처·귀가방법 조회. 2스텝 수강생 명단과 함께 저장된 값(e.phone / e.goHome)만 쓴다.

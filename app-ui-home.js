@@ -43,7 +43,7 @@ window.startTutorial = async function() {
     const hasReal = !window.isLedgerEmpty();
     if (!(await window.showConfirm(hasReal
         ? '튜토리얼(가상 데이터)로 전환합니다.\n\n지금 실무 장부는 따로 그대로 보관되고, 튜토리얼을 마치면 다시 열립니다.'
-        : '가상 데이터로 1~5스텝을 연습하는 튜토리얼을 시작합니다.\n튜토리얼을 마치면 이 화면으로 돌아옵니다.'))) return;
+        : '가상 데이터로 1~6스텝을 연습하는 튜토리얼을 시작합니다.\n튜토리얼을 마치면 이 화면으로 돌아옵니다.'))) return;
     window.tempAccType = (window.SysSet && window.SysSet.accType) || 'INTEGRATED';
     await window.startGateway('SANDBOX');
 };

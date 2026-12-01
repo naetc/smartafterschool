@@ -60,7 +60,7 @@ test('[교육비 청구서] 다운로드 파일의 강사료·수용비 배분�
     const h = w.Hs[0];
     assert.equal(h.tc, 10750);
     const preview = w.splitInvoiceRow(h, w.C['방송댄스(B)'][3]);
-    const row = exportBook(w, 'exInvoice', { q: 3, p_sInvoice: 'ALL' }).sheets[0].rows[0];
+    const row = exportBook(w, 'exInvoice', { q: 3 }).sheets[0].rows[0];
 
     assert.equal(preview.tc_i, 10410);
     assert.equal(row['초3공제_강사료'], preview.tc_i, '파일과 미리보기의 초3공제 강사료가 다르다');
