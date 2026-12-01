@@ -77,7 +77,7 @@ window.latestSubmittedIssue = function(form, q, filter) {
 };
 
 // 발행 기록. export 함수(exEdu·exInvoice·exRef)가 파일을 만들기 직전에 부른다.
-window.recordIssue = function({ form, q, filter = 'ALL', file, model, kind = '원본', baseId = null }) {
+window.recordIssue = function({ form, q, filter = 'ALL', file, model, kind = '원본', baseId = null, formSheets = null }) {
     if (!window.ISSUE_FORMS[form]) return null;
     window.issueLog = window.issueLog || [];
     const snap = window.issueSnapshot(q);
@@ -97,6 +97,8 @@ window.recordIssue = function({ form, q, filter = 'ALL', file, model, kind = '�
             form, q, filter: String(filter), file: file || '',
             at: [now], status: '제출', manual: !!window.__issueManual,
             kind, baseId,                       // '원본' | '정정'(baseId = 비교 기준이었던 기록)
+            // 정정 기록은 sheets에 정정 서식이 들어가므로, 그 순간의 '그 서식 숫자'를 따로 둔다(다음 정정의 당초).
+            formSheets: kind === '정정' ? (formSheets ? JSON.parse(JSON.stringify(formSheets)) : null) : undefined,
             ver: window.APP_VERSION || '', hash, snap, sheets,
         };
         window.issueLog.push(rec);
@@ -222,7 +224,7 @@ window.recordCurrentAsIssued = async function() {
 const SNAP_I = { bill: [2, 3, 4], cho3: [5, 6, 7], free: [8, 9, 10], self: [11, 12, 13] };
 const snapSum = (r, k) => r ? SNAP_I[k].reduce((a, i) => a + (r[i] || 0), 0) : 0;
 
-window.buildCorrectionModel = function(rec, q) {
+window.buildCorrectionModel = function(rec, q, curInvoiceSheets = null) {
     const cur = window.issueSnapshot(q);
     const d = window.issueSnapshotDiff(rec.snap, cur);
     const nameOf = id => (cur.names[id] || (rec.snap.names || {})[id] || [id, '']);
@@ -300,6 +302,8 @@ window.buildCorrectionModel = function(rec, q) {
           emptyText: '당초 발행 이후 새로 생기거나 지워진 환불이 없습니다.',
           notes: ['· 학부모에게 실제로 돌려줄 돈은 [과오납반환·추가징수] 시트를 기준으로 하세요. 환불 한 건이 어느 예산에서 나갔는지는 환불 이력서에 있습니다.'] },
     ];
+    // 3단계: 서식별 정정 요약(수납요구서정정, 기준이 청구서면 교육비청구서정정)
+    if (typeof window.extraCorrectionSheets === 'function') sheets.push(...window.extraCorrectionSheets(rec, q, sub, curInvoiceSheets));
     return { sheets, diff: d };
 };
 
@@ -309,11 +313,12 @@ window.exCorrection = function(form) {
     const filter = form === 'INVOICE' ? String(window.val('p_sInvoice') || 'ALL') : 'ALL';
     const rec = window.latestSubmittedIssue(form, q, filter);
     if (!rec) return window.showAlert('이 서식은 아직 발행 기록이 없습니다. 먼저 [엑셀 파일 생성]으로 원본을 내 주세요.');
-    const { sheets, diff } = window.buildCorrectionModel(rec, q);
+    const nowForm = window.currentFormModel(form, q, filter);   // 지금 그 서식의 숫자(정정 기록에 함께 둔다)
+    const { sheets, diff } = window.buildCorrectionModel(rec, q, form === 'INVOICE' ? nowForm : null);
     if (diff.same) return window.showAlert('마지막 발행 이후 바뀐 금액이 없어 정정할 것이 없습니다.');
     const d = new Date(), p = n => String(n).padStart(2, '0');
     const file = `${q}분기_${window.ISSUE_FORMS[form].replace(/\s/g, '')}_정정_${p(d.getMonth() + 1)}${p(d.getDate())}.xlsx`;
-    window.recordIssue({ form, q, filter, file, model: { sheets }, kind: '정정', baseId: rec.id });
+    window.recordIssue({ form, q, filter, file, model: { sheets }, kind: '정정', baseId: rec.id, formSheets: nowForm });
     if (window.__issueNoFile) return;
     return window.XL.download({ sheets }, file);
 };
@@ -321,8 +326,123 @@ window.exCorrection = function(form) {
 // [발행 이력]의 [이 기록과 비교] — 고른 기록 대비 정정 서식을 참고용으로 받는다(기록은 만들지 않는다).
 window.exCompareIssue = async function(id) {
     const rec = (window.issueLog || []).find(x => x.id === id); if (!rec) return;
-    const { sheets, diff } = window.buildCorrectionModel(rec, rec.q);
+    const { sheets, diff } = window.buildCorrectionModel(rec, rec.q, rec.form === 'INVOICE' ? window.currentFormModel('INVOICE', rec.q, rec.filter) : null);
     if (diff.same) return window.showAlert('이 기록과 지금 사이에 바뀐 금액이 없습니다.');
     sheets.forEach(sh => { sh.title = `(참고용) ${sh.title}`; });
     return window.XL.download({ sheets }, `${rec.q}분기_${window.ISSUE_FORMS[rec.form].replace(/\s/g, '')}_비교_참고용.xlsx`);
+};
+
+// ==========================================================================
+// 3단계: 서식별 정정 요약 (설계_발행이력.md 3-3)
+//   · 수납요구서정정 — 부서·항목별 자부담 요구액 당초 → 정정. 수납요구서는 학생별 자부담(수강료·교재비,
+//     3D면 재료비)을 부서별로 모은 것이라 스냅샷에서 정확히 다시 만들 수 있다.
+//   · 교육비청구서정정 — 부서별 원가·초3·자유·자부담 × 계·강사료·수용비. 강사료·수용비는 그때의
+//     강좌요금표 비율로 나뉘므로 스냅샷으로는 정확히 못 만든다. 그래서 기준 기록이 청구서일 때만
+//     (그때 찍힌 청구서 숫자가 있을 때만) 넣고, 지금 쪽은 지금 청구서를 그대로 만들어 비교한다.
+// ==========================================================================
+
+// 지금 장부로 서식 모델을 만든다 — 파일도 기록도 만들지 않는다(export 함수를 그대로 돌리고 모델만 붙잡는다).
+window.currentFormModel = function(form, q, filter = 'ALL') {
+    let captured = null;
+    const saved = { rec: window.recordIssue, nf: window.__issueNoFile, alert: window.showAlert, gQ: window.gQ, val: window.val };
+    window.recordIssue = o => { captured = JSON.parse(JSON.stringify((o.model && o.model.sheets) || [])); return null; };
+    window.__issueNoFile = true;
+    window.showAlert = () => {};
+    window.gQ = q;
+    try {
+        if (form === 'EDU') { window.buildEduTabs(); window.exEdu(); }
+        else if (form === 'INVOICE') { window.val = id => (id === 'p_sInvoice' ? String(filter) : saved.val(id)); window.exInvoice(); }
+        else if (form === 'REFUND') window.exRef();
+    } finally {
+        window.recordIssue = saved.rec; window.__issueNoFile = saved.nf; window.showAlert = saved.alert;
+        window.gQ = saved.gQ; window.val = saved.val;
+        if (form === 'EDU' && typeof window.buildEduTabs === 'function') window.buildEduTabs();   // 화면 캐시를 원래 분기로
+    }
+    return captured;
+};
+
+const deptOf = c => String(c).replace(/\s*\([A-Za-z가-힣0-9]+\)$/, '').trim();
+
+// 수납요구서정정 시트 행: 부서·항목별 당초 → 정정(바뀐 것만)
+window.eduCorrectionRows = function(baseSnap, curSnap) {
+    const is3D = window.SysSet && window.SysSet.accType === 'SEPARATED';
+    const items = [['수강료', 11], ['교재비', 12]].concat(is3D ? [['재료비', 13]] : []);
+    const acc = {};
+    const add = (snap, side) => snap.rows.forEach(r => items.forEach(([it, i]) => {
+        const k = `${deptOf(r[1])}|${it}`;
+        const a = acc[k] = acc[k] || { dept: deptOf(r[1]), item: it, b: 0, a: 0, stu: {} };
+        a[side] += r[i] || 0;
+        const s = a.stu[r[0]] = a.stu[r[0]] || { b: 0, a: 0 };
+        s[side] += r[i] || 0;
+    }));
+    add(baseSnap, 'b'); add(curSnap, 'a');
+    const order = Object.fromEntries(items.map(([it], i) => [it, i]));
+    return Object.values(acc).filter(x => x.a !== x.b)
+        .sort((x, y) => x.dept.localeCompare(y.dept) || order[x.item] - order[y.item])
+        .map(x => ({ '부서(학과)': x.dept, '항목': x.item, '당초 요구액': x.b, '정정 요구액': x.a, '증감': x.a - x.b,
+            '대상 인원': Object.values(x.stu).filter(s => s.a !== s.b).length }));
+};
+
+// 교육비청구서정정 시트 행: 부서별, 기준 청구서 행 → 지금 청구서 행
+const INV_PARTS = [['원가', '원가_수강료(계)', '원가'], ['초3공제', '초3공제_수강료(계)', '초3 공제'], ['자유공제', '자유공제_수강료(계)', '자유 공제'], ['자부담', '자부담_최종청구(계)', '자부담']];
+window.invoiceCorrectionRows = function(baseRows, curRows) {
+    const mb = new Map((baseRows || []).map(r => [r['부서명'], r])), ma = new Map((curRows || []).map(r => [r['부서명'], r]));
+    const out = [];
+    [...new Set([...mb.keys(), ...ma.keys()])].sort().forEach(dept => {
+        const b = mb.get(dept) || {}, a = ma.get(dept) || {};
+        const row = { '부서명': dept, '인원_b': b['청구인원'] || 0, '인원_a': a['청구인원'] || 0 };
+        let changed = row['인원_b'] !== row['인원_a'];
+        INV_PARTS.forEach(([p, sumKey]) => {
+            row[`${p}_b`] = b[sumKey] || 0; row[`${p}_a`] = a[sumKey] || 0; row[`${p}_d`] = row[`${p}_a`] - row[`${p}_b`];
+            row[`${p}_i`] = (a[`${p}_강사료`] || 0) - (b[`${p}_강사료`] || 0);
+            row[`${p}_m`] = (a[`${p}_수용비`] || 0) - (b[`${p}_수용비`] || 0);
+            if (row[`${p}_d`] || row[`${p}_i`] || row[`${p}_m`]) changed = true;
+        });
+        if (changed) out.push(row);
+    });
+    return out;
+};
+
+// 기준 기록에서 '그때 찍힌 그 서식의 숫자'를 꺼낸다(원본이면 sheets, 정정이면 함께 저장한 formSheets)
+const formSheetsOf = rec => rec.formSheets || (rec.kind !== '정정' ? rec.sheets : null);
+
+window.extraCorrectionSheets = function(rec, q, sub, curInvoiceSheets) {
+    const cur = window.issueSnapshot(q);
+    const out = [{
+        name: '수납요구서정정', title: 'K-에듀파인 수납요구서 정정 요약', sub, portrait: true,
+        columns: [
+            { key: '부서(학과)', label: '부서(학과)', type: 'text', align: 'left', width: 18 },
+            { key: '항목', label: '항목', type: 'text', width: 8 },
+            { key: '당초 요구액', label: '당초 요구액', type: 'num', tone: 'self', width: 13 },
+            { key: '정정 요구액', label: '정정 요구액', type: 'num', tone: 'self', width: 13 },
+            { key: '증감', label: '증감', type: 'num', tone: 'self', width: 12 },
+            { key: '대상 인원', label: '대상 인원', type: 'int', width: 9 },
+        ],
+        rows: window.eduCorrectionRows(rec.snap, cur), total: { label: '합계' }, freezeCols: 2,
+        emptyText: '수납 요구액이 바뀐 부서·항목이 없습니다.',
+        notes: ['· 수납요구서는 자부담(수익자부담) 기준이므로, 증감 합계는 [과오납반환·추가징수]의 추가 징수 − 반환과 같습니다(재료비는 재료비 분리 회계일 때만).'],
+    }];
+    const baseForm = rec.form === 'INVOICE' ? formSheetsOf(rec) : null;
+    if (baseForm && curInvoiceSheets) {
+        const grp = (p, label, tone) => [
+            { key: `${p}_b`, group: label, label: '당초(계)', type: 'num', tone, width: 11 },
+            { key: `${p}_a`, group: label, label: '정정(계)', type: 'num', tone, width: 11 },
+            { key: `${p}_d`, group: label, label: '증감(계)', type: 'num', tone, width: 10 },
+            { key: `${p}_i`, group: label, label: '강사료 증감', type: 'num', tone, width: 10 },
+            { key: `${p}_m`, group: label, label: '수용비 증감', type: 'num', tone, width: 10 },
+        ];
+        out.push({
+            name: '교육비청구서정정', title: '교육비 청구서(업체) 정정 요약', sub,
+            columns: [
+                { key: '부서명', label: '부서명', type: 'text', align: 'left', width: 16 },
+                { key: '인원_b', group: '청구인원', label: '당초', type: 'num', width: 7 },
+                { key: '인원_a', group: '청구인원', label: '정정', type: 'num', width: 7 },
+                ...grp('원가', '수강료 원가', 'base'), ...grp('초3공제', '초3 공제', 'cho3'), ...grp('자유공제', '자유 공제', 'free'), ...grp('자부담', '자부담(수납액)', 'self'),
+            ],
+            rows: window.invoiceCorrectionRows(baseForm[0].rows, curInvoiceSheets[0].rows), total: { label: '합계' }, freezeCols: 1,
+            emptyText: '청구액이 바뀐 부서가 없습니다.',
+            notes: ['· 당초 = 그때 발행한 교육비 청구서에 찍힌 숫자, 정정 = 지금 청구서. 강사료·수용비 몫은 강좌요금표 비율로 나뉩니다.'],
+        });
+    }
+    return out;
 };

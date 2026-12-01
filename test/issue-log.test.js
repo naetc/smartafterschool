@@ -187,6 +187,9 @@ test('[C2] 무작위 편집·정정을 섞어도 첫 발행 + 정정분 합 = �
             const base = w.latestSubmittedIssue('EDU', q, 'ALL');
             const d = w.issueSnapshotDiff(base.snap, w.issueSnapshot(q));
             if (d.same) continue;
+            const is3D = w.SysSet.accType === 'SEPARATED';
+            const selfTB = snap => snap.rows.reduce((t, r) => t + r[11] + r[12] + (is3D ? r[13] : 0), 0);
+            const expectEdu = selfTB(w.issueSnapshot(q)) - selfTB(base.snap);
             w.downloads = [];
             w.exCorrection('EDU');
             const sh = name => w.downloads[0].model.sheets.find(s => s.name === name).rows;
@@ -198,10 +201,61 @@ test('[C2] 무작위 편집·정정을 섞어도 첫 발행 + 정정분 합 = �
             const dSelf = sh('정정대조표').reduce((a, r) => a + r['self_d'], 0);
             const dPay = sh('과오납반환·추가징수').reduce((a, r) => a + r['추가징수'] - r['반환'], 0);
             assert.equal(dSelf, dPay, `seed ${seed}: 대조표 자부담 증감 ${dSelf} ≠ 반환·추가징수 ${dPay}`);
+            // 3단계: 수납요구서정정 증감 합 = 수납 대상(수강료·교재비, 3D면 재료비) 자부담 변화
+            const dEdu = sh('수납요구서정정').reduce((t, r) => t + r['증감'], 0);
+            assert.equal(dEdu, expectEdu, `seed ${seed}: 수납요구서정정 증감 ${dEdu} ≠ 자부담 변화 ${expectEdu}`);
             checked++;
         }
         const now = selfBy(w.issueSnapshot(q));
         Object.keys({ ...now, ...acc }).forEach(id => assert.equal(acc[id] || 0, now[id] || 0, `seed ${seed} ${id}: 첫 발행 + 정정분 ≠ 지금`));
     }
     assert.ok(checked >= 20, `정정 서식을 만든 경우가 너무 적다: ${checked}`);
+});
+
+// ── 3단계: 서식별 정정 요약 ─────────────────────────────────────────────────
+test('[C3] 교육비청구서정정: 당초 = 그때 찍힌 청구서, 정정 = 지금 청구서, 두 번째 정정은 첫 정정이 기준', () => {
+    const w = caseWorld();
+    w.exInvoice();
+    const firstRows = JSON.parse(JSON.stringify(w.downloads[0].model.sheets[0].rows));
+    refund(w, '과학실험(A)');
+    w.exCorrection('INVOICE');
+    const inv = sheetOf(w, '교육비청구서정정');
+    assert.ok(inv, '청구서 기준 정정에 교육비청구서정정 시트가 없다');
+    const now1 = w.currentFormModel('INVOICE', 4, 'ALL')[0].rows;
+    const sci = inv.rows.find(r => r['부서명'] === '과학실험');
+    assert.equal(sci['원가_b'], firstRows.find(r => r['부서명'] === '과학실험')['원가_수강료(계)']);
+    assert.equal(sci['원가_a'], (now1.find(r => r['부서명'] === '과학실험') || {})['원가_수강료(계)'] || 0);
+    assert.ok(!inv.rows.some(r => r['부서명'] === '영어'), '바뀌지 않은 부서가 들어 있다');
+    // 두 번째 정정: 기준은 첫 정정(그때의 청구서 숫자 formSheets)
+    refund(w, '로봇과학(A)');
+    w.exCorrection('INVOICE');
+    const inv2 = sheetOf(w, '교육비청구서정정');
+    assert.ok(!inv2.rows.some(r => r['부서명'] === '과학실험'), '이미 정정한 과학실험이 또 나왔다(기준이 첫 발행에 머물러 있다)');
+    assert.ok(inv2.rows.some(r => r['부서명'] === '로봇과학'));
+});
+
+test('[C4] 수납요구서정정: 부서·항목별 증감 합 = 반환·추가징수 순합', () => {
+    const w = caseWorld();
+    issueEdu(w);
+    refund(w, '과학실험(A)');
+    w.exCorrection('EDU');
+    const edu = sheetOf(w, '수납요구서정정').rows;
+    const pay = sheetOf(w, '과오납반환·추가징수').rows;
+    assert.ok(edu.length > 0);
+    assert.equal(edu.reduce((t, r) => t + r['증감'], 0), pay.reduce((t, r) => t + r['추가징수'] - r['반환'], 0));
+    assert.ok(edu.every(r => r['부서(학과)'] === '과학실험'));
+    assert.ok(!sheetOf(w, '교육비청구서정정'), '수납요구서 기준 정정에는 청구서 정정 시트를 넣지 않는다(그때 청구서 숫자가 없음)');
+});
+
+test('[C5] 환불 이력서: 상계 학생이 있으면 "정정 서식 기준" 주의 문구가 붙는다', () => {
+    const w = caseWorld();
+    const stu = w.uid(5, 1, 1, '학생');
+    refund(w, '과학실험(A)');
+    w.exRef();
+    const notes1 = w.downloads[w.downloads.length - 1].model.sheets[0].notes.join(' ');
+    assert.ok(!/정정 서식/.test(notes1), '상계 학생이 없는데 주의 문구가 붙었다');
+    w.commitState(() => { w.SysSet.refundOffset = { [w.refundOffsetKey(4, stu)]: { at: 'x' } }; });
+    w.exRef();
+    const notes2 = w.downloads[w.downloads.length - 1].model.sheets[0].notes.join(' ');
+    assert.match(notes2, /정정 서식/);
 });

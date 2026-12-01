@@ -1000,11 +1000,14 @@ window.toggleAllRefChk = function(el) {
 
 // 💡 "선택 N건 / 전체 M건" 카운터를 갱신해, 부분 선택 상태를 다운로드 전에 눈으로 확인할 수 있게 한다.
 //    선택 기준은 학생이 아니라 건(행) 단위 — 같은 학생의 다른 환불 건은 서로 독립적으로 선택된다.
+// 💡 [2026-12-01] 건 선택 체크박스는 없앴다(exRef 주석). 이 자리에는 상계 학생이 있을 때 주의 문구를 띄운다.
 window.updateRefSelCount = function() {
     const label = window.$('refSelCount'); if (!label) return;
-    const total = document.querySelectorAll('.ref-row-chk').length;
-    const checked = document.querySelectorAll('.ref-row-chk:checked').length;
-    label.textContent = total ? `선택 ${checked}건 / 전체 ${total}건` : '';
+    const q = window.gQ;
+    const hasOffset = (window.E || []).some(e => e.q === q && (e.refunds || []).length && window.refundModeLabel(e) === '상계');
+    label.innerHTML = hasOffset
+        ? `<span class="text-danger" title="상계 학생은 환불 한 건이 다른 강좌 금액도 바꿔서, 환불을 나눠 처리했다면 건별 3분할이 중간에 낸 서류와 다를 수 있습니다.">⚠ 상계 학생 포함 — 실제 반환·징수는 [발행 이력]의 정정 서식 기준</span>`
+        : '';
 };
 
 window.exRef = function() {
@@ -1074,6 +1077,11 @@ window.exRef = function() {
         notes: [
             '· 환불액 = 초3 공제분 + 자유 공제분 + 자부담분 (항목마다)',
             '· 예산별 내역은 옆 시트(초3지원권 · 자유수강권 · 수익자부담)에 나눠 담았습니다.',
+            // 💡 [2026-12-01] 상계 학생은 환불 한 건이 다른 강좌 금액도 바꾸므로, 환불을 나눠 처리하며 중간에
+            //    서류를 냈다면 건별 3분할이 그 서류와 어긋날 수 있다(2026-11-30 실제 사례). 돈의 흐름은 정정 서식으로.
+            ...(allRows.some(r => r['처리'] === '상계')
+                ? ['· ⚠ "처리"가 상계인 줄은 분기 전체를 다시 계산한 3분할입니다. 환불을 나눠 처리하며 중간에 서류를 냈다면 그 서류와 다를 수 있으니, 실제 반환·추가 징수는 [발행 이력]의 정정 서식(과오납반환·추가징수)을 기준으로 하세요.']
+                : []),
         ],
     });
 
