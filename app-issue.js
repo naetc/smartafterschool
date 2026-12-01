@@ -282,12 +282,15 @@ window.renderIssueStatus = function() {
 window.renderIssueLog = function() {
     const body = window.$ && window.$('prev_iss'); if (!body) return;
     const log = (window.issueLog || []).slice().reverse();
-    if (!log.length) { body.innerHTML = `<tr><td colspan="7" class="py-5 text-muted bg-light">아직 발행 기록이 없습니다. [서류 발행]을 누르면 여기에 쌓입니다.</td></tr>`; return; }
+    if (!log.length) { body.innerHTML = `<tr><td colspan="6" class="py-5 text-muted bg-light">아직 발행 기록이 없습니다. [서류 발행]을 누르면 여기에 쌓입니다.</td></tr>`; return; }
     const now = {};
     body.innerHTML = log.map(r => {
         now[r.q] = now[r.q] || window.issueSnapshot(r.q);
         const d = window.issueSnapshotDiff(r.snap, now[r.q]);
-        const diff = d.same ? '<span class="text-success">같음</span>' : `<span class="text-danger fw-bold">학생 ${d.students}명 / 강좌 ${d.changed.length}건</span>`;
+        // 가장 최근 기준 발행이 지금과 다르면 아직 안 낸 변경이 있다는 뜻 — 다음 발행 때 정정 서류가 나간다
+        const isBase = window.latestSubmittedIssue(r.q) === r;
+        const diff = d.same ? '<span class="text-success">없음</span>'
+            : `<span class="text-danger fw-bold">학생 ${d.students}명 / 강좌 ${d.changed.length}건</span>${isBase ? '<div class="small text-danger">다음 발행 때 정정 서류가 나갑니다</div>' : ''}`;
         const kindBadge = r.kind === '정정' ? ' <span class="badge bg-danger-subtle text-danger border border-danger">정정 포함</span>' : '';
         const manual = r.manual ? ' <span class="badge bg-light text-secondary border" title="[기존에 낸 서류 등록]으로 만든 기록(파일은 만들지 않음)">등록</span>' : '';
         const what = r.form === 'SET'
@@ -303,7 +306,7 @@ window.renderIssueLog = function() {
             ? `<span class="badge bg-light text-secondary border">빠짐</span> <button class="btn btn-sm btn-link py-0" onclick="window.toggleIssueStatus('${r.id}')">기준으로 되돌리기</button>`
             : `<button class="btn btn-sm btn-link text-secondary py-0" onclick="window.toggleIssueStatus('${r.id}')" title="결재에 쓰지 않은 발행이면 비교 기준에서 뺍니다(기록은 남음)">기준에서 빼기</button>`;
         return `<tr${r.status === '미제출' ? ' class="text-muted"' : ''}><td>${r.q}분기</td><td class="text-start">${what}</td>` +
-            `<td>${issTime(r.at[0])}</td><td>${r.at.length > 1 ? `${r.at.length - 1}회 (마지막 ${issTime(r.at[r.at.length - 1])})` : '-'}</td>` +
+            `<td>${issTime(r.at[0])}${r.at.length > 1 ? `<div class="small text-muted" title="숫자가 같아 새 기록 없이 시각만 더했습니다">같은 숫자로 ${r.at.length - 1}번 더 받음 (마지막 ${issTime(r.at[r.at.length - 1]).slice(5)})</div>` : ''}</td>` +
             `<td>${diff}</td><td class="text-nowrap text-start">${r.manual && r.form === 'SET' ? '<span class="small text-muted">파일 없음(등록)</span> ' : ''}${files}</td><td class="text-nowrap">${st}</td></tr>`;
     }).join('');
 };

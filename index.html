@@ -478,13 +478,13 @@
                 <div>· 파일을 한꺼번에 여러 개 받으므로, 브라우저가 처음 한 번 "여러 파일 다운로드"를 물으면 <strong class="text-dark">허용</strong>을 눌러 주세요.</div>
             </div>
             <ul class="nav nav-tabs mb-3" role="tablist">
-                <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#v-edu"><i class="bi bi-bank"></i> 수납요구서</button></li>
+                <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#v-iss" onclick="window.renderIssueLog()"><i class="bi bi-clock-history"></i> 발행 이력</button></li>
+                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#v-edu"><i class="bi bi-bank"></i> 수납요구서</button></li>
                 <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#v-inv"><i class="bi bi-receipt"></i> 교육비 청구서 (업체)</button></li>
                 <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#v-ref"><i class="bi bi-arrow-return-left"></i> 환불 이력서</button></li>
-                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#v-iss" onclick="window.renderIssueLog()"><i class="bi bi-clock-history"></i> 발행 이력</button></li>
             </ul>
             <div class="tab-content">
-                <div class="tab-pane fade show active" id="v-edu">
+                <div class="tab-pane fade" id="v-edu">
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <div><h5 class="fw-bold mb-0 text-dark">K-에듀파인 수납요구서</h5><span class="small text-muted">선택된 분기의 <strong>'자부담 발생분'</strong>을 학과·항목별로 나눕니다. 파일에는 맨 앞에 [총괄] 시트가 함께 들어갑니다.</span></div>
                     </div>
@@ -518,9 +518,9 @@
                     <div class="table-responsive" style="max-height: 600px; overflow-y: auto;"><table class="table table-sm table-bordered text-center bg-white align-middle" style="white-space:nowrap;"><thead class="table-light" style="position: sticky; top: 0; z-index: 2; white-space:normal; word-break:keep-all;"><tr><th>분기</th><th>강좌명</th><th>학적</th><th>이름</th><th class="text-danger">환불(수강료)</th><th class="text-danger">환불(교재비)</th><th>상세 사유(메모)</th></tr></thead><tbody id="prev_ref"></tbody></table></div>
                 </div>
 
-                <div class="tab-pane fade" id="v-iss">
+                <div class="tab-pane fade show active" id="v-iss">
                     <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                        <div><h5 class="fw-bold mb-0 text-dark">발행 이력</h5><span class="small text-muted">[서류 발행]을 누를 때마다 세 서류에 찍힌 숫자를 그대로 기록합니다. 같은 숫자로 다시 발행하면 기존 기록에 시각만 더합니다.</span></div>
+                        <div><h5 class="fw-bold mb-0 text-dark">발행 이력</h5><span class="small text-muted">[서류 발행]을 누를 때마다 세 서류에 찍힌 숫자를 그대로 기록합니다. 지난 발행과 숫자가 다르면 새 줄이 생기고, 같으면 새 줄 없이 그 줄에 "같은 숫자로 N번 더 받음"만 늘어납니다.</span></div>
                         <button class="btn btn-outline-secondary btn-sm" onclick="window.recordCurrentAsIssued()" title="이 기능이 생기기 전에 이미 낸 분기(1~3분기 등)를, 지금 숫자 그대로 '낸 서류'로 등록합니다. 파일은 만들지 않습니다."><i class="bi bi-journal-check"></i> 기존에 낸 서류 등록 (1~3분기용)</button>
                     </div>
                     <div class="border rounded bg-light px-3 py-2 mb-3 small text-muted" style="line-height:1.7;">
@@ -528,7 +528,7 @@
                         <div>· 발행해 놓고 결재에 쓰지 않았다면 <strong class="text-dark">[기준에서 빼기]</strong>를 누르세요. 기록은 남지만 "지난 발행 이후 바뀐 것"을 셀 때 기준에서 빠집니다.</div>
                         <div>· 기록은 지우지 않습니다. 되돌리기(작업 기록)로 편집을 취소해도 "그 서류를 냈다"는 기록은 남습니다.</div>
                     </div>
-                    <div class="table-responsive" style="max-height: 600px; overflow-y: auto;"><table class="table table-sm table-bordered text-center bg-white align-middle" style="white-space:nowrap;"><thead class="table-light" style="position: sticky; top: 0; z-index: 2;"><tr><th>분기</th><th>발행</th><th>처음 발행</th><th>다시 발행</th><th>지금과 차이</th><th>파일 다시 받기</th><th>비교 기준</th></tr></thead><tbody id="prev_iss"></tbody></table></div>
+                    <div class="table-responsive" style="max-height: 600px; overflow-y: auto;"><table class="table table-sm table-bordered text-center bg-white align-middle" style="white-space:nowrap;"><thead class="table-light" style="position: sticky; top: 0; z-index: 2;"><tr><th>분기</th><th>발행</th><th>발행 시각</th><th title="그 발행 뒤에 장부 금액이 바뀌었는지. 가장 최근 발행이 '없음'이 아니면 다음 [서류 발행] 때 정정 서류가 함께 나갑니다.">이후 바뀐 금액</th><th>파일 다시 받기</th><th>비교 기준</th></tr></thead><tbody id="prev_iss"></tbody></table></div>
                 </div>
 
             </div>
