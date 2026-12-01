@@ -103,6 +103,78 @@ const baseInvoiceRows = rec => {
 const issDesc = rec => rec.form === 'SET' ? '제출 서류' : `${window.ISSUE_FORMS[rec.form]}${issFilterLabel(rec.form, rec.filter) ? ' ' + issFilterLabel(rec.form, rec.filter) : ''}`;
 const diffText = d => `바뀐 학생 ${d.students}명 (강좌 ${d.changed.length}건${d.refundsAdded.length ? `, 새 환불 ${d.refundsAdded.length}건` : ''}${d.refundsRemoved.length ? `, 지워진 환불 ${d.refundsRemoved.length}건` : ''})`;
 
+// ==========================================================================
+// 환불 이력서: 발행 회차와 상계 학생의 '처리한 순서' 3분할 (헌법 제6조 3의3, 2026-12-01)
+//   [왜] 상계 학생은 환불 한 건이 같은 분기 다른 강좌의 지원금·자부담도 바꾼다. 환불 이력서가 3분할을
+//   "환불이 없던 세상" 기준으로 다시 계산하면, 앞 환불로 옮겨 온 지원금을 나중에 환불한 강좌가 자부담으로
+//   돌려주는 것처럼 찍힌다(2026-12-01 사용자 신고: 영어 99,000원이 전부 자부담 → 83,120원 과다 반환 위험).
+//   [어떻게] · 이미 발행한 환불: 그때 낸 환불 이력서에 찍힌 3분할을 그대로 쓴다.
+//            · 지난 발행 뒤 새 환불: 지난 발행 때 그 강좌가 받던 몫 − 지금 몫. 그 강좌에 새 환불이 하나뿐이고
+//              항목마다 합이 환불액과 맞을 때만 쓴다. 아니면(조정 등이 섞임) '확인 필요'로 표시하고 지금 계산을 둔다.
+//            · 이월 학생은 baseline/frozenSplit이 이미 처리 순서를 지키므로 그대로 둔다.
+//   ⚠ 금액을 새로 계산하지 않는다. 기록된 서류·스냅샷의 숫자를 옮기고 빼기만 한다.
+// ==========================================================================
+window.issueRefundKey = (id, course, i, r) => [id, course, i, r.ty, r.sessIdx || 0, r.ah || 0, r.bkRefTy || '', r.rt || 0, r.rb || 0, r.rm || 0].join('|');
+const refundSheetOf = rec => {
+    if (rec.form === 'SET') return rec.docs && rec.docs.REFUND && rec.docs.REFUND.nBase ? rec.docs.REFUND.sheets[0] : null;
+    if (rec.form === 'REFUND') { const f = formSheetsOf(rec); return f ? f[0] : null; }
+    return null;
+};
+const SPLIT_KEYS = { cho3: '초3공제', free: '자유공제', self: '자부담' };
+const splitFromRow = row => {
+    const s = {};
+    Object.entries(SPLIT_KEYS).forEach(([k, p]) => [['T', '수강료'], ['B', '교재비'], ['M', '재료비']].forEach(([i, n]) => { s[k + i] = row[`${p}_${n}`] || 0; }));
+    return s;
+};
+
+// items: refundItems가 만든 건 목록(e, r, rIdx, stuUid, split). 건마다 round·how를 붙이고 상계 건의 split을 바꾼다.
+// 회차 = 환불 이력서가 실린 발행의 순번(예전 방식의 수납요구서·청구서만 받은 기록은 세지 않는다).
+// 돌려주는 값: 회차별 설명(['2026-12-01 13:50 발행', ..., '이번 발행'])
+window.applyIssueOrder = function(q, items) {
+    const recs = (window.issueLog || []).filter(r => r.q === q && r.status !== '미제출' && r.snap);
+    const sets = recs.map(r => new Set((r.snap.refunds || []).map(x => x.join('|'))));
+    const stmts = recs.map((r, i) => i).filter(i => refundSheetOf(recs[i]));
+    const used = new Map();
+    const stored = (from, x) => {
+        for (const j of stmts) {
+            if (j < from) continue;
+            const sh = refundSheetOf(recs[j]);
+            const u = used.get(sh) || new Set(); used.set(sh, u);
+            const idx = sh.rows.findIndex((row, i) => !u.has(i) && row['학년'] == x.e.g && row['반'] == x.e.b && row['번호'] == x.e.n &&
+                row['이름'] === x.e.name && row['강좌명'] === x.e.course && row['환불사유'] === window.refTyName(x.r) &&
+                (row['수강료환불액'] || 0) === (x.r.rt || 0) && (row['교재비환불액'] || 0) === (x.r.rb || 0));
+            if (idx >= 0) { u.add(idx); return splitFromRow(sh.rows[idx]); }
+        }
+        return null;
+    };
+    const cur = window.issueSnapshot(q);
+    items.forEach(x => {
+        x.ikey = window.issueRefundKey(x.stuUid, x.e.course, x.rIdx, x.r);
+        const firstStmt = stmts.findIndex(i => sets[i].has(x.ikey));
+        x.round = (firstStmt >= 0 ? firstStmt : stmts.length) + 1;
+        x.inStatement = firstStmt >= 0;
+        x.firstAny = sets.findIndex(s => s.has(x.ikey));      // 처음 반영된 발행(서식 무관), 없으면 -1
+    });
+    items.forEach(x => {
+        if (window.refundModeLabel(x.e) !== '상계') return;
+        if (x.inStatement) { const s = stored(x.firstAny, x); if (s) { x.split = s; x.how = '발행본'; } return; }
+        // 환불 이력서에 아직 안 실린 환불: 처음 반영되기 직전 발행 → 처음 반영된 발행(없으면 지금) 사이의 그 강좌 변화
+        const bi = x.firstAny >= 0 ? x.firstAny - 1 : recs.length - 1;
+        if (bi < 0) return;                                  // 첫 발행: 지금 계산 그대로(한 번에 낸 서류라 어긋날 게 없다)
+        const before = recs[bi].snap, after = x.firstAny >= 0 ? recs[x.firstAny].snap : cur;
+        const mine = r => r[0] === x.stuUid && r[1] === x.e.course;
+        const added = (after.refunds || []).filter(r => mine(r) && !sets[bi].has(r.join('|'))).length;
+        const b = before.rows.find(mine), a = after.rows.find(mine);
+        if (!b || added !== 1) { x.how = '확인 필요'; return; }
+        const d = i => (b[i] || 0) - ((a && a[i]) || 0);
+        const s = { cho3T: d(5), cho3B: d(6), cho3M: d(7), freeT: d(8), freeB: d(9), freeM: d(10), selfT: d(11), selfB: d(12), selfM: d(13) };
+        const ok = [['T', 'rt'], ['B', 'rb'], ['M', 'rm']].every(([k, rk]) => s['cho3' + k] + s['free' + k] + s['self' + k] === (x.r[rk] || 0))
+            && Object.values(s).every(v => v >= 0);
+        if (ok) { x.split = s; x.how = '처리 순서'; } else x.how = '확인 필요';
+    });
+    return stmts.map(i => `${issTime(recs[i].at[0])} 발행`).concat(items.some(x => !x.inStatement) ? ['이번 발행'] : []);
+};
+
 // 지금 장부로 세 서류의 모델을 만든다(파일·기록 없음). 내역이 없는 서류는 null.
 window.issueDocsNow = function(q) {
     const ref = window.refundSheets(q);
@@ -134,7 +206,8 @@ window.buildIssueSet = function(q, tag = '') {
 window.recordIssueSet = function(set, { manual = false } = {}) {
     window.issueLog = window.issueLog || [];
     const { q, cur, base, corr, files } = set;
-    const plain = files.map(f => [f.doc, f.doc === 'REFUND' ? f.sheets.slice(0, f.nBase) : f.sheets]);
+    // 비교는 시트 이름과 행만 — 안내문(발행 회차 설명 등)은 발행할 때마다 문구가 달라질 수 있다
+    const plain = files.map(f => [f.doc, (f.doc === 'REFUND' ? f.sheets.slice(0, f.nBase) : f.sheets).map(s => [s.name, s.rows])]);
     const hash = JSON.stringify([cur.rows, cur.refunds, plain]);
     const now = new Date().toISOString();
     const last = window.latestSubmittedIssue(q);

@@ -328,11 +328,118 @@ test('[C3] 수납요구서정정: 부서·항목별 증감 합 = 반환·추가�
     assert.ok(edu.every(r => r['부서(학과)'] === '과학실험'));
 });
 
-test('[C4] 환불 이력서: 상계 학생이 있으면 "정정 서류 기준" 주의 문구가 붙는다', () => {
+test('[C4] 환불 이력서: 상계 학생이 있으면 "처리한 순서" 안내가 붙는다', () => {
     const w = caseWorld();
     const stu = w.uid(5, 1, 1, '학생');
     refund(w, '과학실험(A)');
-    assert.ok(!/정정 서류/.test(w.refundSheets(4)[0].notes.join(' ')), '상계 학생이 없는데 주의 문구가 붙었다');
+    assert.ok(!/처리한 순서/.test(w.refundSheets(4)[0].notes.join(' ')), '상계 학생이 없는데 안내가 붙었다');
     w.commitState(() => { w.SysSet.refundOffset = { [w.refundOffsetKey(4, stu)]: { at: 'x' } }; });
-    assert.match(w.refundSheets(4)[0].notes.join(' '), /정정 서류/);
+    assert.match(w.refundSheets(4)[0].notes.join(' '), /처리한 순서/);
+});
+
+// ── 상계 학생 환불 이력서: 처리한 순서 3분할과 발행 회차 (헌법 제6조 3의3, 2026-12-01) ────────────
+const refRow = (file, course) => sheetIn(file, '전체(4분기)').rows.find(r => r['강좌명'] === course);
+const budgets = r => ({ cho3: r['초3공제_수강료'] + r['초3공제_교재비'], free: r['자유공제_수강료'] + r['자유공제_교재비'], self: r['자부담_수강료'] + r['자부담_교재비'] });
+const heldBy = (w, course) => { const h = w.Hs.find(x => x.c === course && x.q === 4); return { cho3: h.tc + h.bc, free: h.tf + h.bf, self: h.finT + h.finB }; };
+
+test('[O1] 실제 사례: 나중에 환불한 강좌는 그때 받던 지원금·자부담 그대로 돌려준다(상계로 옮겨 온 지원금 포함)', async () => {
+    const w = caseWorld();
+    const stu = w.uid(5, 1, 1, '학생');
+    refund(w, '과학실험(A)'); refund(w, '로봇과학(A)');
+    w.commitState(() => { w.SysSet.refundOffset = { [w.refundOffsetKey(4, stu)]: { at: 'x' } }; });
+    const dl1 = clone(await issue(w));                      // 1회: 과학·로봇
+    const engHeld = heldBy(w, '영어(A)');
+    assert.ok(engHeld.free > 0, '상계로 영어에 지원금이 옮겨 와야 사례와 같은 모양이다');
+    refund(w, '영어(A)');
+    const dl2 = clone(await issue(w));                      // 2회: 영어
+    const eng = refRow(fileOf(dl2, 'REFUND'), '영어(A)');
+    assert.deepEqual(budgets(eng), engHeld, '영어 환불이 그때 영어가 받던 지원금·자부담과 다르다');
+    assert.equal(eng['발행회차'], '2회');
+    ['과학실험(A)', '로봇과학(A)'].forEach(c => {
+        const a = refRow(fileOf(dl1, 'REFUND'), c), b = refRow(fileOf(dl2, 'REFUND'), c);
+        assert.deepEqual(budgets(b), budgets(a), `${c}: 이미 낸 환불 줄의 3분할이 바뀌었다`);
+        assert.equal(b['발행회차'], '1회');
+    });
+    // 학부모에게 돌려줄 자부담 = 영어 줄의 자부담분 = 과오납 반환액
+    assert.equal(sheetIn(fileOf(dl2, 'REFUND'), '과오납반환·추가징수').rows[0]['반환'], eng['자부담_수강료'] + eng['자부담_교재비']);
+    assert.ok(sheetIn(fileOf(dl2, 'REFUND'), '전체(4분기)').notes.some(n => /1회 = .*2회 = 이번 발행/.test(n)), '회차 설명이 없다');
+});
+
+test('[O2] 새 환불과 조정이 같은 강좌에 섞이면 "확인 필요"로 표시하고, 항목 합은 여전히 환불액과 같다', async () => {
+    const w = caseWorld();
+    const stu = w.uid(5, 1, 1, '학생');
+    refund(w, '과학실험(A)');
+    w.commitState(() => { w.SysSet.refundOffset = { [w.refundOffsetKey(4, stu)]: { at: 'x' } }; });
+    await issue(w);
+    w.commitState(() => { w.E.find(e => e.course === '영어(A)').adjusts.push({ title: 'x', amtT: 30000, amtB: 0, amtM: 0 }); });
+    refund(w, '영어(A)');
+    const row = refRow(fileOf(await issue(w), 'REFUND'), '영어(A)');
+    assert.equal(row['처리'], '상계(확인 필요)');
+    ['수강료', '교재비'].forEach(k => assert.equal(row[`초3공제_${k}`] + row[`자유공제_${k}`] + row[`자부담_${k}`], row[`${k}환불액`], k));
+});
+
+test('[O3] 무작위 편집·발행을 섞어도: 줄마다 3분할 합 = 환불액, 이미 낸 상계 줄은 다음 발행에서도 그대로 (30개 장부)', async () => {
+    const { buildScenario } = require('./fuzz-engine');
+    const vm = require('vm'), fs = require('fs'), path = require('path');
+    let kept = 0, ordered = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+        const w = buildScenario(seed);
+        ['app-xlsx.js', 'app-issue.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf-8'), w, { filename: f }));
+        stub(w); w.issueLog = [];
+        const q = [1, 2, 3, 4].find(x => w.E.filter(e => e.q === x).length >= 3);
+        if (!q) continue;
+        w.gQ = q;
+        let rnd = seed * 13;
+        const pick = arr => arr[(rnd = (rnd * 1103515245 + 12345) % 2147483648) % arr.length];
+        // 학생 몇 명을 상계로 지정해 둔다
+        w.commitState(() => { w.SysSet.refundOffset = {}; w.E.filter(e => e.q === q).forEach(e => { if (pick([0, 1])) w.SysSet.refundOffset[w.refundOffsetKey(q, w.uid(e.g, e.b, e.n, e.name))] = { at: 'x' }; }); });
+        let prev = new Map();
+        for (let step = 0; step < 5; step++) {
+            const e = pick(w.E.filter(x => x.q === q));
+            const kind = pick(['refund', 'refund', 'adjust']);
+            w.commitState(() => {
+                if (kind === 'adjust') e.adjusts.push({ title: 'x', amtT: pick([-20000, -5000, 10000]), amtB: 0, amtM: 0 });
+                else { w.captureEnrollmentBaseline(e); e.refunds.push({ sessIdx: 0, ty: 'BEFORE', ah: 0, bkRefTy: pick(['NONE', 'FULL']), bkRefAmt: 0, bkRefAmtM: 0, rt: 0, rb: 0, rm: 0 }); w.updateFrozenSplit(e); }
+            });
+            const check = (items, tag) => items.forEach(x => {
+                // 감액 조정 + 환불이 겹친 강좌는 알려진 한계(퍼즈 B6k)라 합 검사에서 뺀다
+                if (!(x.e.adjusts || []).some(a => (a.amtT || 0) < 0 || (a.amtB || 0) < 0 || (a.amtM || 0) < 0)) [['T', 'rt'], ['B', 'rb'], ['M', 'rm']].forEach(([k, rk]) => assert.equal(x.split['cho3' + k] + x.split['free' + k] + x.split['self' + k], x.r[rk] || 0, `seed ${seed} ${tag} ${x.e.course} ${k}: 3분할 합 ≠ 환불액`));
+                assert.ok(Object.values(x.split).every(v => v >= 0), `seed ${seed} ${tag} ${x.e.course}: 음수 3분할`);
+                if (w.refundModeLabel(x.e) === '상계' && prev.has(x.ikey) && x.how === '발행본') {
+                    assert.equal(JSON.stringify(x.split), prev.get(x.ikey), `seed ${seed} ${tag} ${x.e.course}: 이미 낸 상계 줄의 3분할이 그때 낸 것과 다르다`);
+                    kept++;
+                }
+            });
+            const before = w.refundItems(q);              // 발행 직전(새 환불은 처리 순서로)
+            check(before, '발행 전');
+            ordered += before.filter(x => x.how === '처리 순서').length;
+            prev = new Map(before.map(x => [x.ikey, JSON.stringify(x.split)]));   // 이번 발행에 찍히는 3분할
+            await issue(w);
+            const items = w.refundItems(q);               // 발행 직후: 방금 낸 줄이 그대로 나와야 한다
+            check(items, '발행 후');
+            prev = new Map(items.map(x => [x.ikey, JSON.stringify(x.split)]));
+        }
+    }
+    assert.ok(kept >= 20, `이미 낸 상계 줄을 다시 본 경우가 너무 적다: ${kept}`);
+    assert.ok(ordered >= 5, `처리 순서로 나눈 경우가 너무 적다: ${ordered}`);
+});
+
+test('[O4] 예전 방식 기록(수납요구서·청구서만)은 회차로 세지 않고, 그 기록 사이의 변화로 처리 순서를 나눈다', async () => {
+    const w = caseWorld();
+    const stu = w.uid(5, 1, 1, '학생');
+    const legacy = (form, id) => w.issueLog.push({ id, form, q: 4, filter: 'ALL', file: 'x.xlsx', at: ['2026-11-01T00:00:00.000Z'], status: '제출',
+        kind: '원본', baseId: null, hash: id, snap: w.issueSnapshot(4), sheets: [] });
+    w.issueLog = [];
+    legacy('EDU', 'L0'); legacy('INVOICE', 'L1');                       // 환불 전 수납요구서·청구서
+    const sciHeld = heldBy(w, '과학실험(A)');
+    refund(w, '과학실험(A)');
+    w.commitState(() => { w.SysSet.refundOffset = { [w.refundOffsetKey(4, stu)]: { at: 'x' } }; });
+    legacy('EDU', 'L2');                                                // 과학 환불·상계 뒤 수납요구서만 냄
+    const engHeld = heldBy(w, '영어(A)');
+    refund(w, '영어(A)');
+    const ref = fileOf(await issue(w), 'REFUND');                       // 환불 이력서는 이번이 처음
+    const sci = refRow(ref, '과학실험(A)'), eng = refRow(ref, '영어(A)');
+    assert.equal(sci['발행회차'], '1회'); assert.equal(eng['발행회차'], '1회');
+    assert.deepEqual(budgets(sci), sciHeld, '과학실험: 환불 직전 발행(L1) 때 받던 몫이 아니다');
+    assert.deepEqual(budgets(eng), engHeld, '영어: 직전 발행(L2) 때 받던 몫(상계로 옮겨 온 지원금 포함)이 아니다');
 });

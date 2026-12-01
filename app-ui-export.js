@@ -996,20 +996,30 @@ window.getRefundBudgetSplit = function(e, r) {
     return window.computeRefundBudgetSplit(e, r) || { cho3T:0, cho3B:0, cho3M:0, freeT:0, freeB:0, freeM:0, selfT:0, selfB:0, selfM:0 };
 };
 
+// 💡 [2026-12-01] 환불 이력서의 건 목록. 건마다 예산별 3분할(split)과 발행 회차(round)를 붙인다.
+//    화면(renderPreviewRef)과 파일(refundSheets)이 이 하나를 써야 둘의 숫자가 어긋나지 않는다.
+//    상계 학생 건의 3분할은 발행 이력을 보고 '처리한 순서'로 바꾼다(app-issue.js applyIssueOrder, 헌법 제6조 3의3).
+window.refundItems = function(q) {
+    const ls = [];
+    window.E.filter(e => e.q === q && e.refunds && e.refunds.length > 0).forEach(e => {
+        const stuUid = window.uid(e.g, e.b, e.n, e.name);
+        e.refunds.forEach((r, rIdx) => { ls.push({ e, r, rIdx, stuUid, key: `${stuUid}__${e.course}__${rIdx}` }); });
+    });
+    ls.sort((a,b) => a.e.course.localeCompare(b.e.course) || a.e.g-b.e.g || a.e.b-b.e.b || a.e.n-b.e.n);
+    ls.forEach(x => { x.split = window.getRefundBudgetSplit(x.e, x.r); x.round = 1; x.how = ''; });
+    ls.rounds = [];
+    if (typeof window.applyIssueOrder === 'function') ls.rounds = window.applyIssueOrder(q, ls) || [];
+    return ls;
+};
+const refundModeText = x => window.refundModeLabel(x.e) + (x.how === '확인 필요' ? '(확인 필요)' : '');
+
 window.renderPreviewRef = function() {
     const is3D = window.SysSet.accType === 'SEPARATED';
     const q = window.gQ; // 💡 상단 전역 분기 선택을 따르도록 통일 (죽은 참조 p_q2 제거)
-    const ls = [];
-    // 💡 key: 건(행) 단위 선택을 위한 안정적인 식별자. 학생uid+강좌명+그 학생의 환불배열 내 순번으로 구성해,
-    //    정렬 순서가 바뀌어도(미리보기 렌더와 엑셀 추출이 각자 새로 만든 목록이어도) 같은 건을 가리킨다.
-    window.E.filter(e => e.q === q && e.refunds && e.refunds.length > 0).forEach(e => {
-        const stuUid = window.uid(e.g, e.b, e.n, e.name);
-        e.refunds.forEach((r, rIdx) => { ls.push({ e, r, key: `${stuUid}__${e.course}__${rIdx}` }); });
-    });
-    ls.sort((a,b) => a.e.course.localeCompare(b.e.course) || a.e.g-b.e.g || a.e.b-b.e.b || a.e.n-b.e.n);
+    const ls = window.refundItems(q);
 
     let h = '';
-    if (!ls.length) h = `<tr><td colspan="${is3D ? 18 : 14}" class="py-5 text-muted bg-light">해당 분기에 환불 내역이 없습니다.</td></tr>`;
+    if (!ls.length) h = `<tr><td colspan="${is3D ? 19 : 15}" class="py-5 text-muted bg-light">해당 분기에 환불 내역이 없습니다.</td></tr>`;
     else {
         let totT = 0, totB = 0, totM = 0;
         let totCho3T = 0, totCho3B = 0, totCho3M = 0, totFreeT = 0, totFreeB = 0, totFreeM = 0, totSelfT = 0, totSelfB = 0, totSelfM = 0;
@@ -1018,11 +1028,11 @@ window.renderPreviewRef = function() {
         const thFreeM = is3D ? `<th class="bg-free text-success">재료비</th>` : '';
         const thSelfM = is3D ? `<th class="table-secondary">재료비</th>` : '';
         // 💡 건(행) 단위로 선택해 부분 다운로드할 수 있도록, 행마다 체크박스를 붙인다.
-        if(window.$('prev_ref')) window.$('prev_ref').parentElement.querySelector('thead').innerHTML = `<tr><th>분기</th><th>학적/이름</th><th>강좌명</th><th>사유/기준</th><th title="환불 지원금 처리 방식(학생 콘솔에서 학생·분기별로 지정)">처리</th><th class="bg-danger bg-opacity-10 text-danger">수강료 환불</th><th class="bg-danger bg-opacity-10 text-danger">교재비 환불</th>${thM}<th class="bg-cho3 text-primary">초3 공제분(수강료)</th><th class="bg-cho3 text-primary">초3 공제분(교재비)</th>${thCho3M}<th class="bg-free text-success">자유 공제분(수강료)</th><th class="bg-free text-success">자유 공제분(교재비)</th>${thFreeM}<th class="table-secondary">자부담분(수강료)</th><th class="table-secondary">자부담분(교재비)</th>${thSelfM}<th>합계</th></tr>`;
+        if(window.$('prev_ref')) window.$('prev_ref').parentElement.querySelector('thead').innerHTML = `<tr><th>분기</th><th>학적/이름</th><th>강좌명</th><th>사유/기준</th><th title="환불 지원금 처리 방식(학생 콘솔에서 학생·분기별로 지정)">처리</th><th title="이 환불이 몇 번째 [서류 발행]에 처음 들어갔는지. 아직 발행 전이면 다음 회차로 표시합니다.">발행 회차</th><th class="bg-danger bg-opacity-10 text-danger">수강료 환불</th><th class="bg-danger bg-opacity-10 text-danger">교재비 환불</th>${thM}<th class="bg-cho3 text-primary">초3 공제분(수강료)</th><th class="bg-cho3 text-primary">초3 공제분(교재비)</th>${thCho3M}<th class="bg-free text-success">자유 공제분(수강료)</th><th class="bg-free text-success">자유 공제분(교재비)</th>${thFreeM}<th class="table-secondary">자부담분(수강료)</th><th class="table-secondary">자부담분(교재비)</th>${thSelfM}<th>합계</th></tr>`;
 
         ls.forEach(x => {
             totT += x.r.rt||0; totB += x.r.rb||0; totM += x.r.rm||0;
-            const split = window.getRefundBudgetSplit(x.e, x.r);
+            const split = x.split;
             totCho3T += split.cho3T; totCho3B += split.cho3B; totCho3M += split.cho3M;
             totFreeT += split.freeT; totFreeB += split.freeB; totFreeM += split.freeM;
             totSelfT += split.selfT; totSelfB += split.selfB; totSelfM += split.selfM;
@@ -1031,14 +1041,14 @@ window.renderPreviewRef = function() {
             const tdCho3M = is3D ? `<td class="bg-cho3 text-primary">${window.fmt(split.cho3M)}</td>` : '';
             const tdFreeM = is3D ? `<td class="bg-free text-success">${window.fmt(split.freeM)}</td>` : '';
             const tdSelfM = is3D ? `<td class="table-secondary">${window.fmt(split.selfM)}</td>` : '';
-            h += `<tr><td>${x.e.q}분기</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(x.e.g,x.e.b,x.e.n)} ${window.escHtml(x.e.name)}</span></td><td class="text-start">${window.escHtml(x.e.course)}</td><td>${window.refTyName(x.r)}</td><td>${window.refundModeLabel(x.e) === '상계' ? '<span class="badge bg-info text-dark">상계</span>' : '<span class="badge bg-light text-secondary border">이월</span>'}</td><td class="text-danger">${window.fmt(x.r.rt||0)}</td><td class="text-danger">${window.fmt(x.r.rb||0)}</td>${tdM}<td class="bg-cho3 text-primary">${window.fmt(split.cho3T)}</td><td class="bg-cho3 text-primary">${window.fmt(split.cho3B)}</td>${tdCho3M}<td class="bg-free text-success">${window.fmt(split.freeT)}</td><td class="bg-free text-success">${window.fmt(split.freeB)}</td>${tdFreeM}<td class="table-secondary">${window.fmt(split.selfT)}</td><td class="table-secondary">${window.fmt(split.selfB)}</td>${tdSelfM}<td class="fw-bold text-danger">${window.fmt((x.r.rt||0)+(x.r.rb||0)+(x.r.rm||0))}</td></tr>`;
+            h += `<tr><td>${x.e.q}분기</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(x.e.g,x.e.b,x.e.n)} ${window.escHtml(x.e.name)}</span></td><td class="text-start">${window.escHtml(x.e.course)}</td><td>${window.refTyName(x.r)}</td><td>${window.refundModeLabel(x.e) === '상계' ? `<span class="badge bg-info text-dark">상계</span>${x.how === '확인 필요' ? ' <span class="badge bg-warning text-dark" title="지난 발행 뒤 같은 강좌에 다른 변경이 섞여 있어 처리 순서로 나누지 못했습니다. 정정 서류의 과오납반환·추가징수를 기준으로 하세요.">확인 필요</span>' : ''}` : '<span class="badge bg-light text-secondary border">이월</span>'}</td><td>${x.round}회</td><td class="text-danger">${window.fmt(x.r.rt||0)}</td><td class="text-danger">${window.fmt(x.r.rb||0)}</td>${tdM}<td class="bg-cho3 text-primary">${window.fmt(split.cho3T)}</td><td class="bg-cho3 text-primary">${window.fmt(split.cho3B)}</td>${tdCho3M}<td class="bg-free text-success">${window.fmt(split.freeT)}</td><td class="bg-free text-success">${window.fmt(split.freeB)}</td>${tdFreeM}<td class="table-secondary">${window.fmt(split.selfT)}</td><td class="table-secondary">${window.fmt(split.selfB)}</td>${tdSelfM}<td class="fw-bold text-danger">${window.fmt((x.r.rt||0)+(x.r.rb||0)+(x.r.rm||0))}</td></tr>`;
         });
 
         const sumM = is3D ? `<td class="text-danger">${window.fmt(totM)}</td>` : '';
         const sumCho3M = is3D ? `<td class="text-primary">${window.fmt(totCho3M)}</td>` : '';
         const sumFreeM = is3D ? `<td class="text-success">${window.fmt(totFreeM)}</td>` : '';
         const sumSelfM = is3D ? `<td>${window.fmt(totSelfM)}</td>` : '';
-        h += `<tr class="total-row fw-bold sticky-total-row"><td colspan="5" class="text-warning text-end">환불 총합계</td><td class="text-danger">${window.fmt(totT)}</td><td class="text-danger">${window.fmt(totB)}</td>${sumM}<td class="text-primary">${window.fmt(totCho3T)}</td><td class="text-primary">${window.fmt(totCho3B)}</td>${sumCho3M}<td class="text-success">${window.fmt(totFreeT)}</td><td class="text-success">${window.fmt(totFreeB)}</td>${sumFreeM}<td>${window.fmt(totSelfT)}</td><td>${window.fmt(totSelfB)}</td>${sumSelfM}<td class="text-danger">${window.fmt(totT+totB+totM)}</td></tr>`;
+        h += `<tr class="total-row fw-bold sticky-total-row"><td colspan="6" class="text-warning text-end">환불 총합계</td><td class="text-danger">${window.fmt(totT)}</td><td class="text-danger">${window.fmt(totB)}</td>${sumM}<td class="text-primary">${window.fmt(totCho3T)}</td><td class="text-primary">${window.fmt(totCho3B)}</td>${sumCho3M}<td class="text-success">${window.fmt(totFreeT)}</td><td class="text-success">${window.fmt(totFreeB)}</td>${sumFreeM}<td>${window.fmt(totSelfT)}</td><td>${window.fmt(totSelfB)}</td>${sumSelfM}<td class="text-danger">${window.fmt(totT+totB+totM)}</td></tr>`;
     }
     if(window.$('prev_ref')) window.$('prev_ref').innerHTML = h;
     window.updateRefSelCount();
@@ -1066,23 +1076,17 @@ window.updateRefSelCount = function() {
 //    지난 발행 이후 바뀐 것이 있으면 같은 파일 뒤에 정정 서류 시트가 붙는다(app-issue.js).
 window.refundSheets = function(q) {
     const is3D = window.SysSet.accType === 'SEPARATED';
-    const ls = [];
-    // 💡 renderPreviewRef()와 동일한 규칙으로 key를 만들어야 체크박스의 data-key와 매칭된다.
-    window.E.filter(e => e.q === q && e.refunds && e.refunds.length > 0).forEach(e => {
-        const stuUid = window.uid(e.g, e.b, e.n, e.name);
-        e.refunds.forEach((r, rIdx) => { ls.push({ e, r, key: `${stuUid}__${e.course}__${rIdx}` }); });
-    });
+    const ls = window.refundItems(q);
     if (!ls.length) return null;
 
     // 💡 [2026-12-01] 건 단위 체크박스로 일부만 골라 받는 기능은 없앴다(설계메모 결정 7). 정정 서식이
     //    없던 시절 필요한 환불만 발췌하려고 만든 것인데, 발췌본과 전체본이 따로 나가면 숫자가 어긋난다.
     //    이제 늘 분기 전체를 내고, 지난번 이후 달라진 것은 [서류 발행]의 정정 서류가 대신한다.
     const filteredLs = ls;
-    filteredLs.sort((a,b) => a.e.course.localeCompare(b.e.course) || a.e.g-b.e.g || a.e.b-b.e.b || a.e.n-b.e.n);
 
-    // 환불 건마다 예산별 3분할을 한 번만 계산해 전체 시트/예산별 시트에서 재사용
-    const items = filteredLs.map(x => ({ ...x, split: window.getRefundBudgetSplit(x.e, x.r) }));
-    const baseInfo = (x, idx) => ({ '분기': x.e.q, '연번': idx+1, '학년': x.e.g, '반': x.e.b, '번호': x.e.n, '이름': x.e.name, '강좌명': x.e.course, '환불사유': window.refTyName(x.r), '처리': window.refundModeLabel(x.e) });
+    // 환불 건마다 예산별 3분할(refundItems가 한 번 계산)을 전체 시트/예산별 시트에서 재사용
+    const items = filteredLs;
+    const baseInfo = (x, idx) => ({ '분기': x.e.q, '연번': idx+1, '학년': x.e.g, '반': x.e.b, '번호': x.e.n, '이름': x.e.name, '강좌명': x.e.course, '환불사유': window.refTyName(x.r), '처리': refundModeText(x), '발행회차': `${x.round}회` });
 
     // 💡 행의 키 이름(초3공제_수강료 등)은 퍼즈(B6)가 붙잡는 계약이다. 화면에 찍히는 머리글은
     //    아래 columns의 group/label이다.
@@ -1095,7 +1099,8 @@ window.refundSheets = function(q) {
         { key: '이름', label: '이름', type: 'text', width: 10 },
         { key: '강좌명', label: '강좌명', type: 'text', align: 'left', width: 18 },
         { key: '환불사유', label: '환불 사유/기준', type: 'text', align: 'left', width: 22 },
-        { key: '처리', label: '처리', type: 'text', width: 7 },
+        { key: '처리', label: '처리', type: 'text', width: 9 },
+        { key: '발행회차', label: '발행 회차', type: 'text', width: 8 },
     ];
     const moneyCols = (keyOf, group, tone) => items3.map(([k]) => ({ key: keyOf(k), group, label: k, type: 'num', tone, width: 11 }));
     const sub = `${q}분기 · 환불 ${filteredLs.length}건 전체 · 단위: 원`;
@@ -1131,8 +1136,14 @@ window.refundSheets = function(q) {
             '· 예산별 내역은 옆 시트(초3지원권 · 자유수강권 · 수익자부담)에 나눠 담았습니다.',
             // 💡 [2026-12-01] 상계 학생은 환불 한 건이 다른 강좌 금액도 바꾸므로, 환불을 나눠 처리하며 중간에
             //    서류를 냈다면 건별 3분할이 그 서류와 어긋날 수 있다(2026-11-30 실제 사례). 돈의 흐름은 정정 서류로.
-            ...(allRows.some(r => r['처리'] === '상계')
-                ? ['· ⚠ "처리"가 상계인 줄은 분기 전체를 다시 계산한 3분할입니다. 환불을 나눠 처리하며 중간에 서류를 냈다면 그 서류와 다를 수 있으니, 실제 반환·추가 징수는 정정 서류의 [과오납반환·추가징수] 시트를 기준으로 하세요.']
+            ...(ls.rounds.length > 1 ? ['· 발행 회차: ' + ls.rounds.map((t, i) => `${i + 1}회 = ${t}`).join(', ') + '. 같은 학생이 여러 번에 나눠 환불했으면 회차로 구분됩니다.'] : []),
+            // 💡 [2026-12-01] 상계 학생은 환불 한 건이 같은 분기의 다른 강좌 금액도 바꾸므로, 3분할을 처리한 순서로 낸다
+            //    (헌법 제6조 3의3, 2026-11-30 실제 사례: 나중 환불 강좌가 자부담으로만 찍혀 과다 반환 위험).
+            ...(allRows.some(r => String(r['처리']).startsWith('상계'))
+                ? ['· "처리"가 상계인 줄은 처리한 순서대로 나눕니다: 이미 발행한 환불은 그때 낸 3분할 그대로, 새 환불은 지난 발행 때 그 강좌가 받던 지원금·자부담 기준입니다(상계로 옮겨 온 지원금은 그 강좌를 환불할 때 지원금으로 돌아갑니다).']
+                : []),
+            ...(allRows.some(r => r['처리'] === '상계(확인 필요)')
+                ? ['· ⚠ "상계(확인 필요)" 줄은 지난 발행 뒤 같은 강좌에 조정 등 다른 변경이 섞여 처리 순서로 나누지 못했습니다. 실제 반환·추가 징수는 정정 서류의 [과오납반환·추가징수] 시트를 기준으로 하세요.']
                 : []),
         ],
     });
