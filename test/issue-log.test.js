@@ -69,7 +69,7 @@ const fileOf = (dl, doc) => dl.find(d => doc === 'EDU' ? /수납요구서/.test(
 const sheetIn = (file, name) => file && file.model.sheets.find(s => s.name === name);
 const clone = x => JSON.parse(JSON.stringify(x));
 
-test('[I1] 발행하면 기록 1건(세 서류), 같은 숫자로 다시 발행하면 시각만 더한다', async () => {
+test('[I1] 발행하면 기록 1건(세 서류), 같은 숫자면 다시 발행하지 않고 그때 파일을 다시 받게 한다', async () => {
     const w = caseWorld();
     const dl = await issue(w);
     assert.equal(w.issueLog.length, 1);
@@ -84,9 +84,16 @@ test('[I1] 발행하면 기록 1건(세 서류), 같은 숫자로 다시 발행�
     assert.deepEqual(names, ['청구서(4분기)', '케이스별 상세', '청구서(1차수)', '케이스별 상세(1차수)', '청구서(2차수)', '케이스별 상세(2차수)', '청구서(3차수)', '케이스별 상세(3차수)']);
     assert.equal(fileOf(dl, 'EDU').model.sheets[0].name, '총괄');
 
-    await issue(w);
+    // 같은 숫자로 다시 누르면 '이미 발행' 안내 — [닫기]면 아무것도 안 받고, [그때 파일 다시 받기]면 그때 파일 그대로
+    w.answer = false;
+    assert.equal((await issue(w)).length, 0);
     assert.equal(w.issueLog.length, 1, '같은 숫자인데 새 기록을 만들었다');
-    assert.equal(w.issueLog[0].at.length, 2);
+    assert.equal(w.issueLog[0].at.length, 1, '같은 숫자인데 발행 시각을 더했다');
+    assert.match(w.choices[w.choices.length - 1], /이미 발행했고/);
+    w.answer = 'ok';
+    const again = await issue(w);
+    assert.equal(w.issueLog.length, 1);
+    assert.equal(JSON.stringify(again.map(d => d.model.sheets)), JSON.stringify(dl.map(d => d.model.sheets)), '다시 받은 파일이 그때 파일과 다르다');
     refund(w, '과학실험(A)');
     const dl3 = await issue(w);
     assert.equal(w.issueLog.length, 2);
@@ -461,4 +468,139 @@ test('[O5] 환불 이력서 화면: 발행 전엔 미발행(다음 회차), 발�
     // [기준에서 빼기] 한 발행에 실린 환불은 다시 미발행으로 본다
     w.toggleIssueStatus(w.issueLog[0].id);
     assert.ok(w.refundItems(4).every(x => x.inStatement === false));
+});
+
+// ── 발행 기록 저장 형식 2와 변동 사유 (2026-12-01) ───────────────────────────────
+test('[F1] 형식 2: 지문이 짧고, 바뀌지 않은 시트는 참조, 다시 받기는 그때와 글자까지 같다(백업 왕복 뒤에도)', async () => {
+    const w = caseWorld();
+    const dl1 = clone(await issue(w));
+    const r1 = w.issueLog[0];
+    assert.equal(r1.fmt, 2);
+    assert.equal(r1.hash.length, 16, '지문이 짧지 않다');
+    refund(w, '과학실험(A)');
+    const dl2 = clone(await issue(w));
+    const r2 = w.issueLog[1];
+    assert.ok(Object.values(r2.docs).some(d => d.sheets.some(s => s.ref)), '바뀌지 않은 시트가 참조로 저장되지 않았다');
+    for (const [rec, dl] of [[r1, dl1], [r2, dl2]]) for (const doc of Object.keys(rec.docs)) {
+        w.downloads = [];
+        await w.redownloadIssue(rec.id, doc);
+        assert.equal(JSON.stringify(w.downloads[0].model.sheets), JSON.stringify(fileOf(dl, doc).model.sheets), `${doc}: 다시 받은 파일이 그때와 다르다`);
+    }
+    const { saved } = await simulateRestore(backupText(w));
+    const w2 = await simulateReload(saved, ['app-utils.js', 'app-ui-export.js', 'app-xlsx.js', 'app-issue.js']);
+    stub(w2);
+    assert.equal(JSON.stringify(w2.issueLog), JSON.stringify(w.issueLog), '저장·불러오기 뒤 발행 기록(스냅샷 포함)이 원래와 다르다');
+    assert.ok(JSON.parse(backupText(w)).issueLog[1].snap.sbase, '백업에서 두 번째 스냅샷이 줄여지지 않았다');
+    for (const doc of Object.keys(r2.docs)) {
+        w2.downloads = [];
+        await w2.redownloadIssue(r2.id, doc);
+        assert.equal(JSON.stringify(w2.downloads[0].model.sheets), JSON.stringify(fileOf(dl2, doc).model.sheets), `백업 왕복 뒤 ${doc}`);
+    }
+});
+
+test('[F2] 예전 형식(형식 1) 기록을 불러오면 형식 2로 바꾸고, 내용·비교 결과는 그대로다', async () => {
+    const w = caseWorld();
+    refund(w, '과학실험(A)');
+    await issue(w);
+    refund(w, '영어(A)');
+    await issue(w);
+    const v1 = w.issueLog.map(r => {
+        const o = clone(r); delete o.fmt;
+        Object.keys(o.docs).forEach(k => { o.docs[k].sheets = clone(w.issueDocSheets(r, k)); });
+        o.hash = JSON.stringify([o.snap, o.docs]);    // 형식 1의 긴 지문
+        return o;
+    });
+    const before = v1.map(r => Object.keys(r.docs).map(k => JSON.stringify(r.docs[k].sheets)));
+    const sizeV1 = JSON.stringify(v1).length;
+    const roundBefore = w.refundItems(4).map(x => x.e.course + x.round).sort().join();
+    w.issueLog = clone(v1);
+    assert.ok(w.migrateIssueLog() > 0);
+    const sizeV2 = JSON.stringify(w.issueLog).length;
+    assert.ok(sizeV2 < sizeV1 * 0.6, `형식 2가 충분히 작지 않다: ${sizeV2} / ${sizeV1}`);
+    w.issueLog.forEach((r, i) => Object.keys(r.docs).forEach((k, j) => assert.equal(JSON.stringify(w.issueDocSheets(r, k)), before[i][j], `${i}번 기록 ${k}`)));
+    assert.equal(w.migrateIssueLog(), 0, '두 번 바꾸면 안 된다');
+    // 장부를 불러올 때(부팅·복구) 자동으로 바뀐다
+    const raw = JSON.parse(backupText(w)); raw.issueLog = clone(v1);
+    const { saved } = await simulateRestore(JSON.stringify(raw));
+    const w3 = await simulateReload(saved, ['app-utils.js', 'app-ui-export.js', 'app-xlsx.js', 'app-issue.js']);
+    assert.ok(w3.issueLog.every(r => r.fmt === 2 && r.hash.length === 16), '불러올 때 형식 2로 바뀌지 않았다');
+    w3.issueLog.forEach((r, i) => Object.keys(r.docs).forEach((k, j) => assert.equal(JSON.stringify(w3.issueDocSheets(r, k)), before[i][j], `불러온 뒤 ${i}번 기록 ${k}`)));
+    assert.equal(w.refundItems(4).map(x => x.e.course + x.round).sort().join(), roundBefore, '환불 회차가 바뀌었다');
+});
+
+test('[R1] 변동 사유: 환불·조정·상계·기타로 나누고, 정정 대조표에도 사유가 붙는다', async () => {
+    const w = caseWorld();
+    const stu = w.uid(5, 1, 1, '학생');
+    await issue(w);
+    const base = w.issueLog[0].snap;
+    refund(w, '과학실험(A)');
+    w.commitState(() => { w.SysSet.refundOffset = { [w.refundOffsetKey(4, stu)]: { at: 'x' } }; });
+    w.commitState(() => { w.E.find(e => e.course === '로봇과학(A)').adjusts.push({ title: '교재 미지급', amtT: 0, amtB: -10000, amtM: 0 }); });
+    const rs = w.issueChangeReasons(base, w.issueSnapshot(4));
+    const kinds = Object.fromEntries(rs.items.map(x => [x.c, x.kinds]));
+    assert.ok(kinds['과학실험(A)'].includes('환불'));
+    assert.ok(kinds['로봇과학(A)'].includes('조정'));
+    assert.ok(Object.values(kinds).every(k => k.includes('상계')), '상계 지정 학생의 줄에 상계 사유가 없다');
+    const text = w.issueReasonText(rs, w.issueSnapshot(4).names);
+    assert.match(text, /환불 1건\(과학실험\(A\) 개시전/); assert.match(text, /조정 1건/); assert.match(text, /상계 지정 1명/);
+    const dl = await issue(w);
+    const cmp = sheetIn(fileOf(dl, 'REFUND'), '정정대조표');
+    assert.ok(cmp.rows.length && cmp.rows.every(r => r['사유']), '정정 대조표에 사유가 빈 줄이 있다');
+    // 요금표만 바꾸면 '기타'
+    const w2 = caseWorld(); await issue(w2);
+    const b2 = w2.issueLog[0].snap;
+    w2.commitState(() => { w2.C['영어(A)'][4].t = 250000; });
+    const rs2 = w2.issueChangeReasons(b2, w2.issueSnapshot(4));
+    assert.ok(rs2.items.length && rs2.items.some(x => x.kinds.includes('기타')));
+});
+
+test('[R2] 무작위 편집: 바뀐 줄은 모두 사유를 받고, 환불·조정한 강좌는 그 사유를, 환불·조정만 했으면 기타는 없다 (30개 장부)', async () => {
+    const { buildScenario } = require('./fuzz-engine');
+    const vm = require('vm'), fs = require('fs'), path = require('path');
+    let n = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+        const w = buildScenario(seed);
+        ['app-xlsx.js', 'app-issue.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf-8'), w, { filename: f }));
+        stub(w); w.issueLog = [];
+        const q = [1, 2, 3, 4].find(x => w.E.filter(e => e.q === x).length >= 3); if (!q) continue;
+        const a = w.issueSnapshot(q);
+        let rnd = seed * 31; const pick = arr => arr[(rnd = (rnd * 1103515245 + 12345) % 2147483648) % arr.length];
+        const touched = { 환불: new Set(), 조정: new Set() };
+        for (let s = 0; s < 4; s++) {
+            const e = pick(w.E.filter(x => x.q === q)); const kind = pick(['환불', '조정']);
+            w.commitState(() => {
+                if (kind === '조정') e.adjusts.push({ title: 'x', amtT: pick([-5000, 10000]), amtB: 0, amtM: 0 });
+                else { w.captureEnrollmentBaseline(e); e.refunds.push({ sessIdx: 0, ty: 'BEFORE', ah: 0, bkRefTy: 'FULL', bkRefAmt: 0, bkRefAmtM: 0, rt: 0, rb: 0, rm: 0 }); w.updateFrozenSplit(e); }
+            });
+            touched[kind].add(w.uid(e.g, e.b, e.n, e.name) + '|' + e.course);
+        }
+        const rs = w.issueChangeReasons(a, w.issueSnapshot(q));
+        rs.items.forEach(x => {
+            assert.ok(x.kinds.length >= 1, `seed ${seed}: 사유 없는 변동`);
+            ['환불', '조정'].forEach(k => { if (touched[k].has(x.key)) assert.ok(x.kinds.includes(k), `seed ${seed} ${x.c}: ${k}했는데 사유에 없다(${x.kinds})`); });
+            assert.ok(!x.kinds.includes('기타'), `seed ${seed} ${x.c}: 환불·조정만 했는데 기타로 분류(${x.kinds})`);
+            n++;
+        });
+    }
+    assert.ok(n >= 40, `검사한 변동이 너무 적다: ${n}`);
+});
+
+test('[F3] 형식 2 왕복: 줄마다 칸이 달라도(없는 칸과 null 구분) 칸 순서까지 그대로 풀린다', () => {
+    const w = caseWorld();
+    const sheets = [{ name: 's', title: 't', rows: [{ a: 1, b: null, c: 'x' }, { a: 2, c: '\u0000y' }, { b: 0 }, {}], total: { label: '합계' } }, { name: 'empty', rows: [] }];
+    const set = { q: 4, cur: w.issueSnapshot(4), base: null, corr: null, files: [{ doc: 'EDU', file: 'x.xlsx', sheets: clone(sheets) }] };
+    const rec = w.recordIssueSet(set);
+    assert.equal(JSON.stringify(w.issueDocSheets(rec, 'EDU')), JSON.stringify(sheets));
+});
+
+test('[F4] 발행 사이에 학생이 빠져도 저장·불러오기 뒤 스냅샷이 그대로다(이름 목록 포함)', async () => {
+    const w = caseWorld();
+    w.commitState(() => { w.E.push({ g: 5, b: 1, n: 2, name: '둘째', q: 4, course: '영어(A)', refunds: [], adjusts: [], seq: 9 }); });
+    await issue(w);
+    w.commitState(() => { w.E = w.E.filter(e => e.name !== '둘째'); });
+    await issue(w);
+    assert.ok(!(w.uid(5, 1, 2, '둘째') in w.issueLog[1].snap.names));
+    const { saved } = await simulateRestore(backupText(w));
+    const w2 = await simulateReload(saved, ['app-utils.js', 'app-ui-export.js', 'app-xlsx.js', 'app-issue.js']);
+    assert.equal(JSON.stringify(w2.issueLog), JSON.stringify(w.issueLog));
 });

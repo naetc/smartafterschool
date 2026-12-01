@@ -66,7 +66,247 @@ window.issueSnapshot = function(q) {
         e.refunds.forEach((r, i) => refunds.push([id, e.course, i, r.ty, r.sessIdx || 0, r.ah || 0, r.bkRefTy || '', r.rt || 0, r.rb || 0, r.rm || 0]));
     });
     refunds.sort((a, b) => (a[0] + '|' + a[1] + '|' + a[2]).localeCompare(b[0] + '|' + b[1] + '|' + b[2]));
-    return { rows, refunds, names };
+    // 💡 [2026-12-01] 변동 사유용: 조정 건과 상계 지정. 이 둘이 없는 예전 기록은 사유를 '기타'로만 댄다.
+    const adj = [];
+    (window.E || []).filter(e => e.q === q && (e.adjusts || []).length).forEach(e => {
+        const id = window.uid(e.g, e.b, e.n, e.name);
+        e.adjusts.forEach((a, i) => adj.push([id, e.course, i, String(a.title || ''), a.amtT || 0, a.amtB || 0, a.amtM || 0]));
+    });
+    adj.sort((a, b) => (a[0] + '|' + a[1] + '|' + a[2]).localeCompare(b[0] + '|' + b[1] + '|' + b[2]));
+    const off = Object.keys((window.SysSet && window.SysSet.refundOffset) || {}).filter(k => k.startsWith(`${q}|`)).map(k => k.slice(String(q).length + 1)).sort();
+    return { rows, refunds, names, adj, off };
+};
+
+// ==========================================================================
+// 변동 사유 (2026-12-01): 두 스냅샷 사이에 금액이 바뀐 학생·강좌마다 왜 바뀌었는지.
+//   환불(새로·지워짐) / 조정 / 상계 지정·해제 / 지원금 재배분(같은 학생의 다른 강좌 변동 때문) / 기타(요금표·지원 정보·설정 등).
+//   바뀐 줄은 빠짐없이 하나 이상의 사유를 받는다(test: 사유 없는 변동 없음).
+// ==========================================================================
+window.issueChangeReasons = function(a, b) {
+    const d = window.issueSnapshotDiff(a, b);
+    const known = !!(a.adj && b.adj);                       // 조정·상계까지 비교할 수 있는가(예전 기록은 모름)
+    const rk = r => r.join('|');
+    const minus = (x, y) => { const s = new Set((y || []).map(rk)); return (x || []).filter(r => !s.has(rk(r))); };
+    const refAdd = minus(b.refunds, a.refunds), refDel = minus(a.refunds, b.refunds);
+    const adjAdd = known ? minus(b.adj, a.adj) : [], adjDel = known ? minus(a.adj, b.adj) : [];
+    const oa = new Set(a.off || []), ob = new Set(b.off || []);
+    const offOn = known ? [...ob].filter(x => !oa.has(x)) : [], offOff = known ? [...oa].filter(x => !ob.has(x)) : [];
+    const courses = list => new Set(list.map(r => r[0] + '|' + r[1]));
+    const refC = courses(refAdd.concat(refDel)), adjC = courses(adjAdd.concat(adjDel));
+    const offS = new Set(offOn.concat(offOff));
+    const evStu = new Set(refAdd.concat(refDel, adjAdd, adjDel).map(r => r[0]).concat(offOn, offOff));
+    const items = d.changed.map(ch => {
+        const k = ch.id + '|' + ch.c, kinds = [];
+        if (refC.has(k)) kinds.push('환불');
+        if (adjC.has(k)) kinds.push('조정');
+        if (offS.has(ch.id)) kinds.push('상계');
+        if (!kinds.length && evStu.has(ch.id)) kinds.push('지원금 재배분');
+        if (!kinds.length) kinds.push('기타');
+        return { ...ch, kinds };
+    });
+    return { d, items, refAdd, refDel, adjAdd, adjDel, offOn, offOff, known };
+};
+
+// 사유를 한 줄로: "환불 1건(영어 개시전 · 최두나) · 조정 2건(…) · 상계 지정 1명 · 기타 금액 변동 1건"
+window.issueReasonText = function(rs, names = {}) {
+    const nm = id => ((names[id] || [])[1]) || String(id).split('-').pop();
+    const first = (list, f) => list.length ? `(${f(list[0])}${list.length > 1 ? ` 외 ${list.length - 1}건` : ''})` : '';
+    const parts = [];
+    if (rs.refAdd.length) parts.push(`환불 ${rs.refAdd.length}건${first(rs.refAdd, r => `${r[1]} ${window.refTyName ? window.refTyName({ ty: r[3], sessIdx: r[4], ah: r[5] }) : r[3]} · ${nm(r[0])}`)}`);
+    if (rs.refDel.length) parts.push(`지워진 환불 ${rs.refDel.length}건${first(rs.refDel, r => `${r[1]} · ${nm(r[0])}`)}`);
+    const adjN = rs.adjAdd.length + rs.adjDel.length;
+    if (adjN) parts.push(`조정 ${adjN}건${first(rs.adjAdd.concat(rs.adjDel), r => `${r[1]}${r[3] ? ' ' + r[3] : ''} · ${nm(r[0])}`)}`);
+    if (rs.offOn.length) parts.push(`상계 지정 ${rs.offOn.length}명`);
+    if (rs.offOff.length) parts.push(`상계 해제 ${rs.offOff.length}명`);
+    const etc = rs.items.filter(x => x.kinds.includes('기타')).length;
+    if (etc) parts.push(`기타 금액 변동 ${etc}건${rs.known ? '(요금표·지원 정보·설정 등)' : '(조정·요금표·설정 등 — 예전 기록이라 자세히 모름)'}`);
+    return parts.join(' · ') || (rs.d.same ? '바뀐 금액 없음' : `금액 변동 ${rs.items.length}건`);
+};
+
+// ==========================================================================
+// 발행 기록 저장 형식 2 (2026-12-01) — 발행 1건이 백업 파일 전체만큼 커서 줄인다.
+//   · hash: 비교용 전체 글자 대신 16자리 지문(같은 내용이면 같은 지문)
+//   · 시트 행: 칸 이름은 한 번만(keys), 줄은 값만(vals). 풀면 원래 모양 그대로(칸 순서 포함).
+//   · 직전 발행(같은 분기)과 똑같은 시트는 { ref: [기록 id, 서류, 순번] }로만 적는다. 기록은 지우지 않으므로 끊기지 않는다.
+//   ⚠ 읽을 때는 반드시 issueDocSheets(rec, doc)로 푼 시트를 쓴다.
+// ==========================================================================
+window.ISSUE_FMT = 2;
+const issDigest = s => {
+    let h1 = 0x811c9dc5, h2 = 0x9747b28c ^ s.length;
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        h1 = Math.imul(h1 ^ c, 16777619);
+        h2 = Math.imul(h2 ^ c, 2246822519); h2 ^= h2 >>> 13;
+    }
+    return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+};
+window.issDigest = issDigest;
+const MISSING = '\u001f';   // 그 줄에 없던 칸(값 null과 구분)
+// 시트의 속성 순서를 그대로 둔다(rows 자리에 keys·vals) — 풀었을 때 원래 시트와 글자까지 같게
+const packSheet = sh => {
+    const out = {};
+    Object.keys(sh).forEach(k => {
+        if (k !== 'rows') { out[k] = sh[k]; return; }
+        const rows = sh.rows || [], keys = [];
+        rows.forEach(r => Object.keys(r).forEach(c => { if (!keys.includes(c)) keys.push(c); }));
+        out.keys = keys;
+        out.vals = rows.map(r => keys.map(c => (c in r ? (r[c] === undefined ? null : r[c]) : MISSING)));
+    });
+    return out;
+};
+const unpackSheet = p => {
+    const out = {};
+    Object.keys(p).forEach(k => {
+        if (k === 'vals') return;
+        if (k !== 'keys') { out[k] = p[k]; return; }
+        out.rows = (p.vals || []).map(v => { const o = {}; p.keys.forEach((c, i) => { if (v[i] !== MISSING) o[c] = v[i]; }); return o; });
+    });
+    return out;
+};
+const findRec = id => (window.issueLog || []).find(r => r.id === id);
+// 열 정의(머리글·색·너비)는 시트마다 반복돼 크다. 기록마다 서로 다른 것만 rec.cols에 한 번 담고, 시트에는 번호만 둔다.
+// 직전 발행과 열 정의 목록이 같으면 rec.cols = { ref: 그 기록 id }.
+//   표의 칸 하나는 열 정의 배열이거나, 앞 기록 표의 칸을 가리키는 { ref: [기록 id, 번호] }(같은 열 정의를 다시 적지 않는다).
+const colsOf = (rec, depth = 0) => {
+    const c = rec && rec.cols;
+    if (!Array.isArray(c) || depth > 50) return [];
+    return c.map(x => (Array.isArray(x) ? x : (colsOf(findRec(x.ref[0]), depth + 1)[x.ref[1]] || [])));
+};
+// 실제 열 정의를 가진 기록·번호(참조를 따라가 끝까지)
+const colsHome = (rec, i, depth = 0) => {
+    const x = rec && rec.cols && rec.cols[i];
+    if (!x || depth > 50) return null;
+    return Array.isArray(x) ? [rec.id, i] : colsHome(findRec(x.ref[0]), x.ref[1], depth + 1);
+};
+// 참조를 따라가 실제로 저장된 압축 시트와 그 시트를 가진 기록을 찾는다
+const storedSheet = (rec, doc, i, depth = 0) => {
+    const p = rec && rec.docs && rec.docs[doc] && rec.docs[doc].sheets[i];
+    if (!p || depth > 50) return null;
+    return p.ref ? storedSheet(findRec(p.ref[0]), p.ref[1], p.ref[2], depth + 1) : { p, owner: rec };
+};
+// 열 번호·줄 참조를 실제 값으로 되돌린 압축 시트(비교·풀기 공용)
+//   · columns가 번호면 그 기록의 열 정의 표에서
+//   · base가 있으면 vals의 숫자 칸은 "기준 시트의 그 번호 줄과 같음"(직전 발행과 같은 줄은 번호만 적는다)
+const fullPacked = (st, depth = 0) => {
+    if (!st || depth > 50) return null;
+    const p = st.p;
+    if (typeof p.columns !== 'number' && !p.base) return p;
+    let baseVals = null;
+    if (p.base) { const b = fullPacked(storedSheet(findRec(p.base[0]), p.base[1], p.base[2]), depth + 1); baseVals = b ? b.vals : []; }
+    const out = {};
+    Object.keys(p).forEach(k => {
+        if (k === 'base') return;
+        out[k] = k === 'columns' && typeof p.columns === 'number' ? colsOf(st.owner)[p.columns]
+            : k === 'vals' && baseVals ? p.vals.map(v => (typeof v === 'number' ? baseVals[v] : v))
+            : p[k];
+    });
+    return out;
+};
+const unpackCache = new Map();
+window.issueDocSheets = function(rec, doc) {
+    const d = rec && rec.docs && rec.docs[doc]; if (!d) return null;
+    if (rec.fmt !== 2) return d.sheets;                       // 형식 1(이전): 그대로
+    const key = rec.id + '|' + doc;
+    if (!unpackCache.has(key)) unpackCache.set(key, d.sheets.map((p, i) => { const s = fullPacked(storedSheet(rec, doc, i)); return s ? unpackSheet(s) : null; }));
+    return unpackCache.get(key);
+};
+// 직전 발행과 같은 시트는 참조로, 나머지는 압축해 담고 열 정의는 표로 모은다
+const packDocs = (rec, prev) => {
+    const cols = [], colIdx = new Map();
+    Object.entries(rec.docs).forEach(([doc, d]) => {
+        d.sheets = d.sheets.map((sh, i) => {
+            const p = packSheet(sh), js = JSON.stringify(p);
+            if (prev && prev.fmt === 2 && prev.docs && prev.docs[doc]) {
+                const j = prev.docs[doc].sheets.findIndex((_, k) => { const s = fullPacked(storedSheet(prev, doc, k)); return s && JSON.stringify(s) === js; });
+                if (j >= 0) { const s = prev.docs[doc].sheets[j]; return { ref: s.ref ? s.ref : [prev.id, doc, j] }; }
+                // 같은 이름·같은 칸의 시트가 있으면, 그 시트와 같은 줄은 줄 번호만 적는다
+                const k = prev.docs[doc].sheets.findIndex((_, x) => { const s = fullPacked(storedSheet(prev, doc, x)); return s && s.name === p.name && JSON.stringify(s.keys) === JSON.stringify(p.keys); });
+                if (k >= 0) {
+                    const bv = fullPacked(storedSheet(prev, doc, k)).vals, at = new Map();
+                    bv.forEach((v, x) => { const vj = JSON.stringify(v); if (!at.has(vj)) at.set(vj, x); });
+                    let hits = 0;
+                    const vals = p.vals.map(v => { const x = at.get(JSON.stringify(v)); if (x === undefined) return v; hits++; return x; });
+                    if (hits) {
+                        const st = storedSheet(prev, doc, k);
+                        const loc = prev.docs[doc].sheets[k].ref || [prev.id, doc, k];
+                        const q2 = {}; Object.keys(p).forEach(key => { q2[key] = key === 'vals' ? vals : p[key]; if (key === 'vals') q2.base = st ? loc : null; });
+                        Object.keys(q2).forEach(key => { p[key] = q2[key]; });
+                        Object.keys(p).forEach(key => { if (!(key in q2)) delete p[key]; });
+                    }
+                }
+            }
+            if (Array.isArray(p.columns)) {
+                const cj = JSON.stringify(p.columns);
+                if (!colIdx.has(cj)) { colIdx.set(cj, cols.length); cols.push(p.columns); }
+                p.columns = colIdx.get(cj);
+            }
+            return p;
+        });
+    });
+    if (cols.length) {
+        const prevCols = prev ? colsOf(prev).map(c => JSON.stringify(c)) : [];
+        rec.cols = cols.map(c => {
+            const j = prevCols.indexOf(JSON.stringify(c));
+            return j >= 0 ? { ref: colsHome(prev, j) } : c;
+        });
+    }
+    rec.fmt = 2;
+};
+// ── 스냅샷은 저장할 때만 줄인다 ─────────────────────────────────────────────
+//   계산(차이·정정·사유)이 rec.snap을 바로 쓰므로 메모리에서는 늘 온전한 스냅샷을 둔다.
+//   저장·백업할 때(issueLogForStore) 같은 분기 직전 기록과 같은 줄은 그 줄 번호로, 이름은 바뀐 것만 적고,
+//   불러올 때(migrateIssueLog → expandStoredSnaps) 되돌린다.
+window.issueLogForStore = function() {
+    const last = {};
+    return (window.issueLog || []).map(r => {
+        if (!r.snap) return r;
+        const prev = last[r.q]; last[r.q] = r;
+        if (!prev || r.form !== 'SET' || r.fmt !== 2 || r.snap.sbase) return r;
+        const at = new Map(prev.snap.rows.map((row, i) => [JSON.stringify(row), i]));
+        const rows = r.snap.rows.map(row => { const i = at.get(JSON.stringify(row)); return i === undefined ? row : i; });
+        const pn = prev.snap.names || {}, cn = r.snap.names || {};
+        const names = {}; Object.keys(cn).forEach(id => { if (JSON.stringify(pn[id]) !== JSON.stringify(cn[id])) names[id] = cn[id]; });
+        const nameDel = Object.keys(pn).filter(id => !(id in cn));
+        const snap = {}; Object.keys(r.snap).forEach(k => { snap[k] = k === 'rows' ? rows : k === 'names' ? names : r.snap[k]; });
+        snap.sbase = prev.id; if (nameDel.length) snap.nameDel = nameDel;
+        return { ...r, snap };
+    });
+};
+const expandStoredSnaps = log => {
+    let n = 0;
+    const byId = new Map();
+    log.forEach(r => {
+        const s = r.snap;
+        if (s && s.sbase) {
+            const b = byId.get(s.sbase);
+            if (b) {
+                const names = { ...(b.names || {}) };
+                (s.nameDel || []).forEach(id => { delete names[id]; });
+                Object.assign(names, s.names || {});
+                const full = {};
+                Object.keys(s).forEach(k => { if (k === 'sbase' || k === 'nameDel') return; full[k] = k === 'rows' ? s.rows.map(x => (typeof x === 'number' ? b.rows[x] : x)) : k === 'names' ? names : s[k]; });
+                r.snap = full; n++;
+            }
+        }
+        if (r.snap) byId.set(r.id, r.snap);
+    });
+    return n;
+};
+
+// 장부를 불러올 때 예전 형식의 기록을 형식 2로 바꾼다(내용은 그대로 — test: 바꾸기 전후 다시 받기가 같다)
+window.migrateIssueLog = function() {
+    const log = window.issueLog || [];
+    let changed = expandStoredSnaps(log);
+    log.forEach((rec, idx) => {
+        if (typeof rec.hash === 'string' && rec.hash.length > 32) { rec.hash = issDigest(rec.hash); changed++; }
+        if (rec.form !== 'SET' || rec.fmt === 2 || !rec.docs) return;
+        let prev = null;
+        for (let j = idx - 1; j >= 0; j--) if (log[j].q === rec.q && log[j].form === 'SET' && log[j].fmt === 2) { prev = log[j]; break; }
+        packDocs(rec, prev);
+        changed++;
+    });
+    if (changed) unpackCache.clear();
+    return changed;
 };
 
 // 두 스냅샷의 차이: 금액이 바뀐 학생·강좌, 새로 생기거나 사라진 환불 건
@@ -96,12 +336,11 @@ window.latestSubmittedIssue = function(q) {
 // 기준 기록에 찍힌 '분기 합산 청구서' 행. 모르면 null(예전 방식의 청구서 외 기록), 그때 청구 내역이 없었으면 [].
 const formSheetsOf = rec => rec.formSheets || (rec.kind !== '정정' ? rec.sheets : null);
 const baseInvoiceRows = rec => {
-    if (rec.form === 'SET') return rec.docs && rec.docs.INVOICE ? rec.docs.INVOICE.sheets[0].rows : [];
+    if (rec.form === 'SET') { const s = window.issueDocSheets(rec, 'INVOICE'); return s && s[0] ? s[0].rows : []; }
     if (rec.form === 'INVOICE' && rec.filter === 'ALL') { const f = formSheetsOf(rec); return f ? f[0].rows : null; }
     return null;
 };
 const issDesc = rec => rec.form === 'SET' ? '제출 서류' : `${window.ISSUE_FORMS[rec.form]}${issFilterLabel(rec.form, rec.filter) ? ' ' + issFilterLabel(rec.form, rec.filter) : ''}`;
-const diffText = d => `바뀐 학생 ${d.students}명 (강좌 ${d.changed.length}건${d.refundsAdded.length ? `, 새 환불 ${d.refundsAdded.length}건` : ''}${d.refundsRemoved.length ? `, 지워진 환불 ${d.refundsRemoved.length}건` : ''})`;
 
 // ==========================================================================
 // 환불 이력서: 발행 회차와 상계 학생의 '처리한 순서' 3분할 (헌법 제6조 3의3, 2026-12-01)
@@ -116,7 +355,7 @@ const diffText = d => `바뀐 학생 ${d.students}명 (강좌 ${d.changed.length
 // ==========================================================================
 window.issueRefundKey = (id, course, i, r) => [id, course, i, r.ty, r.sessIdx || 0, r.ah || 0, r.bkRefTy || '', r.rt || 0, r.rb || 0, r.rm || 0].join('|');
 const refundSheetOf = rec => {
-    if (rec.form === 'SET') return rec.docs && rec.docs.REFUND && rec.docs.REFUND.nBase ? rec.docs.REFUND.sheets[0] : null;
+    if (rec.form === 'SET') return rec.docs && rec.docs.REFUND && rec.docs.REFUND.nBase ? window.issueDocSheets(rec, 'REFUND')[0] : null;
     if (rec.form === 'REFUND') { const f = formSheetsOf(rec); return f ? f[0] : null; }
     return null;
 };
@@ -203,13 +442,17 @@ window.buildIssueSet = function(q, tag = '') {
     return { q, docs, cur, base, diff, corr, files };
 };
 
-// 발행 기록. 같은 숫자(스냅샷 + 세 서류)로 바로 앞에 발행한 기록이 있으면 시각만 더한다.
+// 발행 묶음의 지문: 스냅샷 + 세 서류의 시트 이름·행(안내문은 발행할 때마다 문구가 달라질 수 있어 뺀다)
+window.issueSetHash = function(set) {
+    const plain = set.files.map(f => [f.doc, (f.doc === 'REFUND' ? f.sheets.slice(0, f.nBase) : f.sheets).map(s => [s.name, s.rows])]);
+    return issDigest(JSON.stringify([set.cur.rows, set.cur.refunds, plain]));
+};
+
+// 발행 기록. 같은 숫자로 바로 앞에 '등록'(파일 없음)한 기록이 있으면 새 기록 없이 시각만 더한다.
 window.recordIssueSet = function(set, { manual = false } = {}) {
     window.issueLog = window.issueLog || [];
     const { q, cur, base, corr, files } = set;
-    // 비교는 시트 이름과 행만 — 안내문(발행 회차 설명 등)은 발행할 때마다 문구가 달라질 수 있다
-    const plain = files.map(f => [f.doc, (f.doc === 'REFUND' ? f.sheets.slice(0, f.nBase) : f.sheets).map(s => [s.name, s.rows])]);
-    const hash = JSON.stringify([cur.rows, cur.refunds, plain]);
+    const hash = window.issueSetHash(set);
     const now = new Date().toISOString();
     const last = window.latestSubmittedIssue(q);
     const lastAny = window.issueLog.filter(r => r.q === q).pop();   // 기준에서 뺀 기록이 그 뒤에 있으면 합치지 않는다
@@ -226,6 +469,9 @@ window.recordIssueSet = function(set, { manual = false } = {}) {
         kind: corr ? '정정' : '원본', baseId: base ? base.id : null,
         ver: window.APP_VERSION || '', hash, snap: cur, docs,
     };
+    // 형식 2로 담는다: 같은 분기 직전 발행과 같은 시트는 참조로
+    const prev = window.issueLog.filter(r => r.q === q && r.form === 'SET' && r.fmt === 2).pop() || null;
+    packDocs(rec, prev);
     window.issueLog.push(rec);
     if (typeof window.logActivity === 'function') window.logActivity(`서류 발행: ${q}분기${corr ? ' (정정 서류 포함)' : ''}${manual ? ' — 기존에 낸 서류 등록' : ''}`);
     if (typeof window.save === 'function') window.save();
@@ -238,11 +484,22 @@ window.issueDocuments = async function() {
     if (typeof window.buildEduTabs === 'function') window.buildEduTabs();
     let set = window.buildIssueSet(q);
     if (!set.files.length) return window.showAlert(`${q}분기에 발행할 서류가 없습니다(수납 대상·청구 내역·환불이 모두 없음).`);
+    // 💡 [2026-12-01] 지난 발행과 숫자가 같으면 다시 발행하지 않는다(같은 서류를 두 번 낼 일이 없다 — 사용자 결정).
+    //    그때 낸 파일이 필요하면 그대로 다시 받게 한다. 파일 없이 '등록'만 한 기록이면 파일을 받아야 하니 발행한다.
+    const b0 = set.base;
+    if (b0 && b0.form === 'SET' && !b0.manual && set.diff && set.diff.same && window.issueSetHash(set) === b0.hash) {
+        const ans = await window.showChoice(
+            `${q}분기 서류는 ${issTime(b0.at[0])}에 이미 발행했고, 그 뒤로 바뀐 금액이 없습니다.\n\n` +
+            `다시 발행할 필요가 없습니다. 그때 낸 파일이 필요하면 [그때 파일 다시 받기]를 누르세요(기록은 남지 않습니다).`,
+            { ok: '그때 파일 다시 받기', cancel: '닫기' });
+        if (ans === 'ok' && !window.__issueNoFile) for (const [k] of ISSUE_DOCS) if (b0.docs[k]) await window.redownloadIssue(b0.id, k);
+        return null;
+    }
     let mode = 'submit';
     if (set.corr) {
         const when = issTime(set.base.at[set.base.at.length - 1]);
         const ans = await window.showChoice(
-            `${q}분기 서류를 마지막으로 발행한 ${when} 이후 금액이 바뀌었습니다.\n· ${diffText(set.diff)}\n\n` +
+            `${q}분기 서류를 마지막으로 발행한 ${when} 이후 금액이 바뀌었습니다.\n· ${window.issueReasonText(window.issueChangeReasons(set.base.snap, set.cur), set.cur.names)}\n\n` +
             `[제출용으로 발행]\n세 서류와 함께, 바뀐 부분을 정리한 정정 서류(환불 이력서 파일 뒤쪽 시트)를 받고 이번 발행을 기록합니다. 다음 비교는 이번 발행이 기준이 됩니다.\n\n` +
             `[확인만 할게요]\n지금 숫자로 파일만 받아 봅니다. 기록하지 않으니 기준은 그대로입니다.`,
             { ok: '제출용으로 발행', alt: '확인만 할게요' });
@@ -272,13 +529,15 @@ window.pendingIssueQuarters = function() {
     const out = [];
     for (let q = 1; q <= 4; q++) {
         const rec = window.latestSubmittedIssue(q); if (!rec) continue;
-        const d = window.issueSnapshotDiff(rec.snap, window.issueSnapshot(q));
-        if (!d.same) out.push({ q, rec, d });
+        const cur = window.issueSnapshot(q);
+        const rs = window.issueChangeReasons(rec.snap, cur);
+        if (!rs.d.same) out.push({ q, rec, d: rs.d, rs, cur, text: window.issueReasonText(rs, cur.names) });
     }
     return out;
 };
+const issEsc = s => (window.escHtml ? window.escHtml(s) : String(s));
 const otherQuartersHtml = q => window.pendingIssueQuarters().filter(p => p.q !== q).map(p =>
-    `<div class="small text-danger mt-1"><i class="bi bi-exclamation-circle"></i> ${p.q}분기도 마지막 발행(${issTime(p.rec.at[p.rec.at.length - 1])}) 뒤 ${diffText(p.d)} — <button class="btn btn-sm btn-outline-danger py-0" onclick="setQTab(${p.q})">${p.q}분기로 바꾸기</button> 뒤 [서류 발행]</div>`).join('');
+    `<div class="small text-danger mt-1"><i class="bi bi-exclamation-circle"></i> ${p.q}분기도 마지막 발행(${issTime(p.rec.at[p.rec.at.length - 1])}) 뒤 바뀐 것: ${issEsc(p.text)} — <button class="btn btn-sm btn-outline-danger py-0" onclick="setQTab(${p.q})">${p.q}분기로 바꾸기</button> 뒤 [서류 발행]</div>`).join('');
 
 // ── 화면: 발행 상태 줄 ──────────────────────────────────────────────────────
 window.renderIssueStatus = function() {
@@ -290,11 +549,12 @@ window.renderIssueStatus = function() {
         box.innerHTML = `<span class="small text-muted"><i class="bi bi-clock-history"></i> ${q}분기 발행 기록 없음 — [서류 발행]을 누르면 첫 발행으로 기록됩니다.</span>` + others;
         return;
     }
-    const d = window.issueSnapshotDiff(rec.snap, window.issueSnapshot(q));
+    const cur = window.issueSnapshot(q);
+    const rs = window.issueChangeReasons(rec.snap, cur);
     const when = issTime(rec.at[rec.at.length - 1]);
-    box.innerHTML = d.same
-        ? `<span class="small text-success"><i class="bi bi-check-circle"></i> ${q}분기 마지막 발행 ${when} 이후 바뀐 금액이 없습니다.</span>`
-        : `<span class="small text-danger fw-bold"><i class="bi bi-exclamation-triangle"></i> ${q}분기 마지막 발행 ${when} 이후 ${diffText(d)} — 이미 낸 서류와 다릅니다. [서류 발행]을 누르면 정정 서류가 함께 만들어집니다.</span>`;
+    box.innerHTML = rs.d.same
+        ? `<span class="small text-success"><i class="bi bi-check-circle"></i> ${q}분기 마지막 발행 ${when} 이후 바뀐 금액이 없습니다 — 다시 발행할 필요가 없습니다.</span>`
+        : `<span class="small text-danger fw-bold"><i class="bi bi-exclamation-triangle"></i> ${q}분기 마지막 발행 ${when} 이후 바뀐 것: ${issEsc(window.issueReasonText(rs, cur.names))} — [서류 발행]을 누르면 정정 서류가 함께 나갑니다.</span>`;
     box.innerHTML += others;
 };
 
@@ -302,20 +562,27 @@ window.renderIssueStatus = function() {
 window.renderIssueLog = function() {
     const body = window.$ && window.$('prev_iss'); if (!body) return;
     const log = (window.issueLog || []).slice().reverse();
+    // 💡 [2026-12-01] 맨 위: 아직 발행하지 않은 변경(모든 분기). 기록 줄은 '구분'과 '변동 사유'(직전 발행 대비 이 발행에 담긴 변경).
+    const pend = window.pendingIssueQuarters();
+    const pendRows = pend.map(p => `<tr class="table-warning"><td>${p.q}분기</td><td><span class="badge bg-warning text-dark">미발행 변경</span></td><td>-</td>`
+        + `<td class="text-start" style="white-space:normal; min-width:260px;">${issEsc(p.text)}</td>`
+        + `<td colspan="2" class="text-start small">${p.q === window.gQ ? '위쪽 [서류 발행]을 누르면 정정 서류와 함께 나갑니다' : `<button class="btn btn-sm btn-outline-danger py-0" onclick="setQTab(${p.q})">${p.q}분기로 바꾸기</button> 뒤 [서류 발행]`}</td></tr>`).join('');
     if (!log.length) { body.innerHTML = `<tr><td colspan="6" class="py-5 text-muted bg-light">아직 발행 기록이 없습니다. [서류 발행]을 누르면 여기에 쌓입니다.</td></tr>`; return; }
-    const now = {};
-    body.innerHTML = log.map(r => {
-        now[r.q] = now[r.q] || window.issueSnapshot(r.q);
-        const d = window.issueSnapshotDiff(r.snap, now[r.q]);
-        // 가장 최근 기준 발행이 지금과 다르면 아직 안 낸 변경이 있다는 뜻 — 다음 발행 때 정정 서류가 나간다
-        const isBase = window.latestSubmittedIssue(r.q) === r;
-        const diff = d.same ? '<span class="text-success">없음</span>'
-            : `<span class="text-danger fw-bold">학생 ${d.students}명 / 강좌 ${d.changed.length}건</span>${isBase ? '<div class="small text-danger">다음 발행 때 정정 서류가 나갑니다</div>' : ''}`;
-        const kindBadge = r.kind === '정정' ? ' <span class="badge bg-danger-subtle text-danger border border-danger">정정 포함</span>' : '';
-        const manual = r.manual ? ' <span class="badge bg-light text-secondary border" title="[기존에 낸 서류 등록]으로 만든 기록(파일은 만들지 않음)">등록</span>' : '';
-        const what = r.form === 'SET'
-            ? `제출 서류${kindBadge}${manual}`
-            : `${window.ISSUE_FORMS[r.form] || r.form}${issFilterLabel(r.form, r.filter) ? ` <span class="small text-muted">(${issFilterLabel(r.form, r.filter)})</span>` : ''}${r.kind === '정정' ? ' <span class="badge bg-danger-subtle text-danger border border-danger">정정</span>' : ''}${manual} <span class="small text-muted">(이전 방식)</span>`;
+    body.innerHTML = pendRows + log.map(r => {
+        const base = r.baseId ? findRec(r.baseId) : null;
+        let what, reason;
+        if (r.form === 'SET') {
+            what = r.manual ? '<span class="badge bg-light text-secondary border" title="파일 없이 기록만 남긴 것">기존 서류 등록</span>'
+                : !base ? '<span class="badge bg-primary">첫 발행</span>'
+                : r.kind === '정정' ? '<span class="badge bg-danger">정정 발행</span>'
+                : '<span class="badge bg-secondary" title="금액은 같고 서식만 바뀌어 다시 낸 것">재발행(서식 갱신)</span>';
+            reason = r.manual ? '<span class="text-muted">이미 낸 서류의 숫자를 기준으로 등록</span>'
+                : !base ? '<span class="text-muted">-</span>'
+                : issEsc(window.issueReasonText(window.issueChangeReasons(base.snap, r.snap), r.snap.names));
+        } else {
+            what = `<span class="small">이전 방식 · ${window.ISSUE_FORMS[r.form] || r.form}${issFilterLabel(r.form, r.filter) ? ` (${issFilterLabel(r.form, r.filter)})` : ''}${r.kind === '정정' ? ' 정정' : ''}</span>`;
+            reason = base && base.snap ? issEsc(window.issueReasonText(window.issueChangeReasons(base.snap, r.snap), r.snap.names)) : '<span class="text-muted">-</span>';
+        }
         const btn = (doc, label, title) => `<button class="btn btn-sm btn-outline-primary py-0" onclick="window.runExport(this, () => window.redownloadIssue('${r.id}'${doc ? `, '${doc}'` : ''}))" title="${title}">${label}</button>`;
         const files = r.form === 'SET'
             ? ISSUE_DOCS.filter(([k]) => r.docs && r.docs[k]).map(([k, label]) => btn(k,
@@ -325,9 +592,9 @@ window.renderIssueLog = function() {
         const st = r.status === '미제출'
             ? `<span class="badge bg-light text-secondary border">빠짐</span> <button class="btn btn-sm btn-link py-0" onclick="window.toggleIssueStatus('${r.id}')">기준으로 되돌리기</button>`
             : `<button class="btn btn-sm btn-link text-secondary py-0" onclick="window.toggleIssueStatus('${r.id}')" title="결재에 쓰지 않은 발행이면 비교 기준에서 뺍니다(기록은 남음)">기준에서 빼기</button>`;
-        return `<tr${r.status === '미제출' ? ' class="text-muted"' : ''}><td>${r.q}분기</td><td class="text-start">${what}</td>` +
-            `<td>${issTime(r.at[0])}${r.at.length > 1 ? `<div class="small text-muted" title="숫자가 같아 새 기록 없이 시각만 더했습니다">같은 숫자로 ${r.at.length - 1}번 더 받음 (마지막 ${issTime(r.at[r.at.length - 1]).slice(5)})</div>` : ''}</td>` +
-            `<td>${diff}</td><td class="text-nowrap text-start">${r.manual && r.form === 'SET' ? '<span class="small text-muted">파일 없음(등록)</span> ' : ''}${files}</td><td class="text-nowrap">${st}</td></tr>`;
+        return `<tr${r.status === '미제출' ? ' class="text-muted"' : ''}><td>${r.q}분기</td><td>${what}</td>` +
+            `<td>${issTime(r.at[0])}</td>` +
+            `<td class="text-start" style="white-space:normal; min-width:260px;">${reason}</td><td class="text-nowrap text-start">${r.manual && r.form === 'SET' ? '<span class="small text-muted">파일 없음(등록)</span> ' : ''}${files}</td><td class="text-nowrap">${st}</td></tr>`;
     }).join('');
 };
 
@@ -345,7 +612,7 @@ window.redownloadIssue = async function(id, doc) {
     const stamp = issTime(r.at[0]).replace(/[-: ]/g, '').slice(2, 12);
     if (r.form === 'SET') {
         const d = r.docs && r.docs[doc]; if (!d) return;
-        return window.XL.download({ sheets: d.sheets }, d.file.replace(/\.xlsx$/, `_발행${stamp}.xlsx`));
+        return window.XL.download({ sheets: window.issueDocSheets(r, doc) }, d.file.replace(/\.xlsx$/, `_발행${stamp}.xlsx`));
     }
     const base = (r.file || `${r.q}분기_${window.ISSUE_FORMS[r.form]}.xlsx`).replace(/\.xlsx$/, '');
     const name = `${base}_발행${stamp}.xlsx`;
@@ -409,10 +676,12 @@ window.buildCorrectionModel = function(rec, q, curInvoiceRows = null) {
         { key: `${k}_a`, group: label, label: '정정', type: 'num', tone, width: 11 },
         { key: `${k}_d`, group: label, label: '증감', type: 'num', tone, width: 10 },
     ];
+    // 💡 [2026-12-01] 줄마다 변동 사유(환불·조정·상계·지원금 재배분·기타) — 행정실이 파일만 보고도 왜 바뀌었는지 알게
+    const why = new Map(window.issueChangeReasons(rec.snap, cur).items.map(x => [x.key, x.kinds.join('·')]));
     const cmpRows = d.changed.slice()
         .sort((x, y) => String(nameOf(x.id)[0]).localeCompare(String(nameOf(y.id)[0])) || x.c.localeCompare(y.c))
         .map(ch => {
-            const row = { '학적': nameOf(ch.id)[0], '이름': nameOf(ch.id)[1], '강좌명': ch.c };
+            const row = { '학적': nameOf(ch.id)[0], '이름': nameOf(ch.id)[1], '강좌명': ch.c, '사유': why.get(ch.key) || '' };
             ['bill', 'cho3', 'free', 'self'].forEach(k => {
                 const b = snapSum(ch.before, k), a = snapSum(ch.after, k);
                 row[`${k}_b`] = b; row[`${k}_a`] = a; row[`${k}_d`] = a - b;
@@ -447,10 +716,12 @@ window.buildCorrectionModel = function(rec, q, curInvoiceRows = null) {
     const sheets = [
         { name: '정정대조표', title: '방과후학교 정정 대조표', sub,
           columns: [T, N, { key: '강좌명', label: '강좌명', type: 'text', align: 'left', width: 18 },
+              { key: '사유', label: '사유', type: 'text', align: 'left', width: 14 },
               ...trio('bill', '청구액', 'base'), ...trio('cho3', '초3 지원금', 'cho3'), ...trio('free', '자유수강권', 'free'), ...trio('self', '자부담', 'self')],
           rows: cmpRows, total: { label: '합계' }, freezeCols: 3,
           emptyText: '당초 발행 이후 금액이 바뀐 학생·강좌가 없습니다.',
           notes: ['· 증감 = 정정 − 당초. 청구액이 줄어든 것은 환불·감액 조정, 지원금·자부담 사이 이동은 지원금 배분이 바뀐 결과입니다.',
+                  '· 사유: 환불 / 조정 / 상계(지정·해제) / 지원금 재배분(같은 학생의 다른 강좌가 바뀌어 지원금이 옮겨 감) / 기타(요금표·지원 정보·설정 변경 등).',
                   '· 어느 줄이든 청구액 = 초3 + 자유 + 자부담입니다.'] },
         { name: '과오납반환·추가징수', title: '수익자부담금 과오납 반환·추가 징수 명세', sub,
           columns: [T, N, { key: '관련 강좌', label: '관련 강좌', type: 'text', align: 'left', width: 26 },

@@ -149,6 +149,7 @@ window.applyLoadedData = function(d) {
     let migrated = false;
     // 💡 [2026-12-01] 발행 이력(app-issue.js). 장부와 같은 파일·같은 칸에 두되, 작업 기록(되돌리기) 대상은 아니다.
     window.issueLog = Array.isArray(d.issueLog) ? d.issueLog : [];
+    if (typeof window.migrateIssueLog === 'function') window.migrateIssueLog();   // 예전 형식 발행 기록을 형식 2로(app-issue.js)
     window.C = d.C || {};
     window.M = d.M || {};
     window.SysSet = d.SysSet || {};
@@ -206,7 +207,7 @@ window.save = async function() {
         // 💡 lastComputed: "사용자가 마지막으로 본 계산 결과"의 지문. 다음에 앱을 열 때
         //    이것과 대조해서, 엔진이 바뀌어 금액이 달라졌는지 알려준다(app-engine.js 참고).
         const raw = JSON.stringify({ C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet,
-            lastComputed: window.lastComputed || null, lastSaved: now, issueLog: window.issueLog || [] });
+            lastComputed: window.lastComputed || null, lastSaved: now, issueLog: (window.issueLogForStore ? window.issueLogForStore() : window.issueLog) || [] });
         await window.dbSet(window.slotKeyFor(window.SysSet), raw);   // 튜토리얼 데이터는 튜토리얼 칸에만
         // ⚠️ 순서 주의: markSaveState(true)로 실패 플래그를 먼저 해제해야 한다.
         //    반대로 하면 updateStorageUsage가 saveFailed 가드에 걸려 그냥 빠져나가고,
@@ -271,7 +272,7 @@ window.sysBackup = async function() {
     }
     if (!savedTo) {
         const payload = typeof window.backupPayload === 'function' ? window.backupPayload()
-            : JSON.stringify({C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet, lastComputed: window.lastComputed || null, issueLog: window.issueLog || []});
+            : JSON.stringify({C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet, lastComputed: window.lastComputed || null, issueLog: (window.issueLogForStore ? window.issueLogForStore() : window.issueLog) || []});
         const blob = new Blob([payload], {type:'application/json'});
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
         a.download = `방과후정산_백업_${new Date().toISOString().slice(0,10)}.json`; a.click();

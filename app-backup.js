@@ -35,7 +35,7 @@ const bkToday = () => bkStamp().slice(0, 10);
 
 // 백업 파일 내용 — [백업]과 자동 백업이 같은 것을 쓴다(복구는 app-db.js applyLoadedData가 읽는다)
 window.backupPayload = () => JSON.stringify({ C: window.C, M: window.M, F: window.F, E: window.E, SysSet: window.SysSet,
-    lastComputed: window.lastComputed || null, issueLog: window.issueLog || [] });
+    lastComputed: window.lastComputed || null, issueLog: (window.issueLogForStore ? window.issueLogForStore() : window.issueLog) || [] });   // 발행 기록은 저장용으로 줄여서(app-issue.js)
 
 // 쓰기 허락 확인. interactive면(사람이 버튼을 누른 흐름) 허락을 묻는다.
 window.ensureBackupPermission = async function(interactive) {
