@@ -90,6 +90,14 @@ window.renderHome = function() {
             + `</div><div class="small text-muted">금액은 4스텝 정산 결과 그대로입니다. 분기는 위쪽 분기 선택을 따릅니다.</div>`;
     }
     if ($('homeStatusQ')) $('homeStatusQ').textContent = `${q}분기`;
+    // 💡 [2026-12-01] 서류를 낸 뒤 금액이 바뀐 분기 — 정정 서류를 내야 한다(app-issue.js)
+    if (!sandbox && !empty && typeof window.pendingIssueQuarters === 'function') {
+        const pend = window.pendingIssueQuarters();
+        if (pend.length) $('homeStatus').innerHTML += `<div class="alert alert-danger py-2 mt-2 mb-0 small"><i class="bi bi-exclamation-triangle-fill"></i>
+            <strong>이미 낸 서류와 달라진 분기가 있습니다:</strong> ${pend.map(p => `${p.q}분기(학생 ${p.d.students}명)`).join(', ')}
+            — 그 분기를 고르고 5스텝 [서류 발행]을 누르면 정정 서류가 함께 나갑니다.
+            <button class="btn btn-sm btn-danger py-0 ms-1" onclick="goStep(5)">5스텝으로</button></div>`;
+    }
 
     // ── 백업 알림 (튜토리얼 중에는 필요 없다)
     if (sandbox) {
@@ -107,7 +115,8 @@ window.renderHome = function() {
                 : window.dirtySinceBackup ? '마지막 백업 이후 바뀐 내용이 있습니다.'
                 : days >= HOME_BACKUP_WARN_DAYS ? `백업한 지 ${days}일 지났습니다.` : '최근에 백업했습니다.'}
                 장부는 이 브라우저에만 저장되니, 캐시를 지우거나 PC를 바꾸기 전에 꼭 백업하세요.</div></div>
-            <button class="btn btn-sm ${warn ? 'btn-danger' : 'btn-outline-dark'} fw-bold" onclick="homeBackupNow()"><i class="bi bi-download"></i> 지금 백업</button></div>`;
+            <button class="btn btn-sm ${warn ? 'btn-danger' : 'btn-outline-dark'} fw-bold" onclick="homeBackupNow()"><i class="bi bi-download"></i> 지금 백업</button></div>`
+            + (typeof window.backupFolderStatusHtml === 'function' ? window.backupFolderStatusHtml() : '');
     }
 
     // ── 최근 작업(작업 기록 — 이름·시각만)

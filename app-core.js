@@ -654,12 +654,15 @@ window.addEventListener('DOMContentLoaded', () => {
                 // 빈 장부: 바로 시작한다. 시작 안내(회계 유형·튜토리얼)는 [홈] 탭이 보여 준다(예전 웰컴 창).
                 window.startupRoutines(); if (typeof window.updateStorageUsage === 'function') window.updateStorageUsage('');
                 if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
+                if (typeof window.autoBackupOnOpen === 'function') window.autoBackupOnOpen();   // 백업 폴더 상태(빈 장부는 백업하지 않음)
             } else {
                 window.startupRoutines(); if (typeof window.updateStorageUsage === 'function') window.updateStorageUsage(JSON.stringify({C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet}));
                 // 💡 시스템이 업데이트되어 같은 데이터인데 금액이 달라졌는지 대조한다.
                 //    startupRoutines가 첫 전체 재연산을 끝낸 뒤여야 하므로 여기서 부른다.
                 //    금액이 달라졌을 때만 모달이 뜬다(평소에는 조용하다).
                 if (typeof window.checkCalcResultChanged === 'function') window.checkCalcResultChanged();
+                // 💡 [2026-12-01] 그날 처음 열면 백업 폴더에 자동 백업(app-backup.js)
+                if (typeof window.autoBackupOnOpen === 'function') window.autoBackupOnOpen();
             }
         });
     }
@@ -714,9 +717,31 @@ window.addEventListener('DOMContentLoaded', () => {
                 : '🚨 경고: 기존 장부 데이터가 모두 지워지고 선택한 백업 파일로 덮어쓰기 됩니다.\n진행하시겠습니까?'))) { this.value = ''; return; }
             try {
                 const text = await window.readFileAsText(file); const d = JSON.parse(text);
+                // 💡 [2026-12-01] 덮어쓰기 전의 장부를 백업 폴더에 남긴다(폴더를 정해 두었을 때만)
+                if (!inSandbox && typeof window.autoBackup === 'function') {
+                    if (window.backupDir && !window.backupDirReady) await window.ensureBackupPermission(true);
+                    await window.autoBackup('복구전');
+                }
+                // 💡 [2026-12-01] 발행 기록은 이미 일어난 사실이라 복구로 사라지면 안 된다. 지금 장부에만 있는 발행
+                //    기록이 있으면(더 오래된 백업으로 되돌리는 경우) 남길지 묻는다. 남기면 다음 발행이 되돌린 만큼을 정정으로 잡는다.
+                const curLog = (!inSandbox && Array.isArray(window.issueLog)) ? window.issueLog : [];
+                const inFile = new Set((Array.isArray(d.issueLog) ? d.issueLog : []).map(r => r.id));
+                const onlyHere = curLog.filter(r => !inFile.has(r.id));
+                let keepLog = false;
+                if (onlyHere.length && !(d.SysSet && d.SysSet.isSandbox) && typeof window.showChoice === 'function') {
+                    const last = onlyHere[onlyHere.length - 1];
+                    const ans = await window.showChoice(
+                        `지금 장부에는 이 백업 파일에 없는 발행 기록이 ${onlyHere.length}건 있습니다(마지막: ${last.q}분기 ${String((last.at || [])[0] || '').slice(0, 16).replace('T', ' ')}).\n\n` +
+                        `[발행 기록 유지] 같은 학교 장부를 예전 시점으로 되돌리는 경우입니다. 이미 낸 서류 기록을 남겨 두면, 다음 [서류 발행] 때 되돌린 만큼이 정정 서류로 나갑니다.\n\n` +
+                        `[백업 파일 그대로] 다른 학교·다른 장부의 백업을 불러오는 경우입니다.`,
+                        { ok: '발행 기록 유지', alt: '백업 파일 그대로' });
+                    if (!ans) { this.value = ''; return; }
+                    keepLog = ans === 'ok';
+                }
                 // 💡 부팅(loadData)과 같은 함수로 읽는다 — 여기서 필드를 따로 골라 복사하면 목록에서
                 //    빠진 필드(예전엔 전입 한도)가 복구 때 조용히 사라진다(app-db.js applyLoadedData 참고).
                 window.applyLoadedData(d);
+                if (keepLog) window.issueLog = window.issueLog.concat(onlyHere).sort((a, b) => String((a.at || [])[0]).localeCompare(String((b.at || [])[0])));
                 window.SysSet.accType = window.SysSet.accType || 'INTEGRATED';
                 // 백업 파일에 계산 결과 지문이 있으면 함께 가져온다(없으면 첫 실행 때 새로 잡힌다).
                 window.lastComputed = d.lastComputed || null;

@@ -22,6 +22,7 @@
 | [app-ui-steps.js](app-ui-steps.js) | 단계별(Step) 입력 화면 UI |
 | [app-ui-settle.js](app-ui-settle.js) | 정산 결과 화면 UI |
 | [app-ui-export.js](app-ui-export.js) | 엑셀 등 결과 내보내기 UI (수납요구서·청구서·환불 이력서 서식 모델 포함) |
+| [app-backup.js](app-backup.js) | 백업 폴더 지정과 자동 백업(서류 발행 직후 · 매일 처음 열 때 · 복구 직전) — 크롬·엣지 폴더 접근 기능 |
 | [app-issue.js](app-issue.js) | 5스텝 [서류 발행] — 세 서류 발행, 발행 이력, 정정 서류 (설계: [설계_발행이력.md](설계_발행이력.md)) |
 | [app-tutorial.js](app-tutorial.js) | 샌드박스/튜토리얼(가상 데이터) 기능 |
 | [app-utils.js](app-utils.js) | 엑셀 처리 등 공용 유틸리티 |
@@ -75,6 +76,7 @@ npm test
 | [test/regression-2026-09-17.test.js](test/regression-2026-09-17.test.js) | 2026-09-17에 고친 결함들의 재발 방지 |
 | [test/settings-matrix.test.js](test/settings-matrix.test.js) | **환경설정 조합별 검증** (아래 참고) |
 | [test/services.test.js](test/services.test.js) | **부가 서비스(백업·복구·엑셀 서식)** — 2026-09-23 결함 재발 방지 + 무작위 150건 불변식 |
+| [test/backup-folder.test.js](test/backup-folder.test.js) | **백업 폴더·자동 백업**, 복구 때 발행 기록 유지, 모든 분기 미발행 변경 |
 | [test/issue-log.test.js](test/issue-log.test.js) | **서류 발행·발행 이력·정정 서류** — 실제 사례(상계 학생 나눠 환불) 재현, 무작위 30개 장부 연쇄 일치 |
 
 #### 환경설정 조합 검증

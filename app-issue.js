@@ -258,17 +258,36 @@ window.issueDocuments = async function() {
     window.renderIssueStatus(); window.renderIssueLog(); if (typeof window.renderPreviewRef === "function") window.renderPreviewRef();   // 환불 이력서 화면의 발행 여부
     if (window.__issueNoFile) return set;
     for (const f of set.files) await window.XL.download({ sheets: f.sheets }, f.file);
-    if (mode === 'submit') window.suggestQuarterLock(q);
+    if (mode === 'submit') {
+        // 💡 발행 기록이 담긴 백업을 바로 남긴다(백업 폴더를 정해 두었을 때, app-backup.js)
+        if (typeof window.autoBackup === 'function') await window.autoBackup('서류발행');
+        window.suggestQuarterLock(q);
+    }
     return set;
 };
+
+// 💡 [2026-12-01] 발행한 뒤 금액이 바뀐 분기들(모든 분기). 4분기를 작업하다 3분기 학생을 환불하면
+//    3분기를 따로 열어 보기 전까지 정정 서류를 내야 한다는 걸 모를 수 있어서 둔다.
+window.pendingIssueQuarters = function() {
+    const out = [];
+    for (let q = 1; q <= 4; q++) {
+        const rec = window.latestSubmittedIssue(q); if (!rec) continue;
+        const d = window.issueSnapshotDiff(rec.snap, window.issueSnapshot(q));
+        if (!d.same) out.push({ q, rec, d });
+    }
+    return out;
+};
+const otherQuartersHtml = q => window.pendingIssueQuarters().filter(p => p.q !== q).map(p =>
+    `<div class="small text-danger mt-1"><i class="bi bi-exclamation-circle"></i> ${p.q}분기도 마지막 발행(${issTime(p.rec.at[p.rec.at.length - 1])}) 뒤 ${diffText(p.d)} — <button class="btn btn-sm btn-outline-danger py-0" onclick="setQTab(${p.q})">${p.q}분기로 바꾸기</button> 뒤 [서류 발행]</div>`).join('');
 
 // ── 화면: 발행 상태 줄 ──────────────────────────────────────────────────────
 window.renderIssueStatus = function() {
     const box = window.$ && window.$('issStatus'); if (!box) return;
     const q = window.gQ;
+    const others = otherQuartersHtml(q);
     const rec = window.latestSubmittedIssue(q);
     if (!rec) {
-        box.innerHTML = `<span class="small text-muted"><i class="bi bi-clock-history"></i> ${q}분기 발행 기록 없음 — [서류 발행]을 누르면 첫 발행으로 기록됩니다.</span>`;
+        box.innerHTML = `<span class="small text-muted"><i class="bi bi-clock-history"></i> ${q}분기 발행 기록 없음 — [서류 발행]을 누르면 첫 발행으로 기록됩니다.</span>` + others;
         return;
     }
     const d = window.issueSnapshotDiff(rec.snap, window.issueSnapshot(q));
@@ -276,6 +295,7 @@ window.renderIssueStatus = function() {
     box.innerHTML = d.same
         ? `<span class="small text-success"><i class="bi bi-check-circle"></i> ${q}분기 마지막 발행 ${when} 이후 바뀐 금액이 없습니다.</span>`
         : `<span class="small text-danger fw-bold"><i class="bi bi-exclamation-triangle"></i> ${q}분기 마지막 발행 ${when} 이후 ${diffText(d)} — 이미 낸 서류와 다릅니다. [서류 발행]을 누르면 정정 서류가 함께 만들어집니다.</span>`;
+    box.innerHTML += others;
 };
 
 // ── 화면: [발행 이력] 탭 ────────────────────────────────────────────────────

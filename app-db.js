@@ -264,16 +264,27 @@ window.sysBackup = async function() {
     // 튜토리얼 중의 [백업]은 가상 데이터다. 실무 백업으로 착각해 보관하지 않도록 먼저 묻는다.
     if (window.SysSet && window.SysSet.isSandbox
         && !(await window.showConfirm('지금은 튜토리얼(가상 데이터) 중입니다.\n이 백업 파일에는 실무 장부가 아니라 가상 데이터가 담깁니다. 그래도 받을까요?'))) return;
-    const blob = new Blob([JSON.stringify({C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet, lastComputed: window.lastComputed || null, issueLog: window.issueLog || []})], {type:'application/json'}); 
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); 
-    a.download = `방과후정산_백업_${new Date().toISOString().slice(0,10)}.json`; a.click();
+    // 💡 [2026-12-01] 백업 폴더를 정해 두었으면 그 폴더에 쓴다(app-backup.js). 못 쓰면 예전처럼 다운로드로 받는다.
+    let savedTo = null;
+    if (window.backupDir && typeof window.ensureBackupPermission === 'function' && await window.ensureBackupPermission(true)) {
+        savedTo = await window.writeBackupToFolder();
+    }
+    if (!savedTo) {
+        const payload = typeof window.backupPayload === 'function' ? window.backupPayload()
+            : JSON.stringify({C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet, lastComputed: window.lastComputed || null, issueLog: window.issueLog || []});
+        const blob = new Blob([payload], {type:'application/json'});
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+        a.download = `방과후정산_백업_${new Date().toISOString().slice(0,10)}.json`; a.click();
+    } else if (typeof window.showToast === 'function') {
+        window.showToast(`💾 백업 폴더(${window.backupDir.name})에 저장했습니다: ${savedTo}`);
+    }
     // 이 시점의 파일이 최신이므로 종료 경고를 끈다. 이후 편집이 생기면 commitState가 다시 켠다.
     window.dirtySinceBackup = false;
     // [홈] 마지막 백업 알림용 시각(튜토리얼 백업은 기록하지 않는다). 저장 실패는 백업 자체와 무관하니 조용히 넘긴다.
     if (!(window.SysSet && window.SysSet.isSandbox)) {
         window.lastBackupAt = Date.now();
         try { window.dbSet(window.backupAtKey(), window.lastBackupAt).catch(() => {}); } catch (e) { /* 저장소 없음 */ }
-        window.logActivity('백업 파일 받음');
+        window.logActivity(savedTo ? `백업 폴더에 저장: ${savedTo}` : '백업 파일 받음');
     }
 };
 
