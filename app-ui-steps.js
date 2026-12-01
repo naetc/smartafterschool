@@ -893,15 +893,17 @@ window.applyContactCols = function(e, r) {
 // 💡 [2026-11-27] 명단 확인·수정 모달
 //   업로드 직후 자동으로 열려 결과(신규·연락처 갱신·변경 없음·건너뛴 줄과 이유)를 보여 주고,
 //   2스텝의 [명단 확인·연락처 수정] 버튼으로도 연다(그때는 지금 분기).
-//   고칠 수 있는 칸은 금액과 무관한 연락처·귀가방법(학생 단위)뿐이다(사용자 결정 2026-11-27).
+//   고칠 수 있는 칸은 금액과 무관한 연락처(학생 단위)·귀가방법(강좌별, 2026-12-01 사용자 결정)뿐이다(2026-11-27).
 //   비고(적요 e.mm)는 정산 관련 내용으로 제한해 2스텝 명단에서만 다룬다 — 이 모달과 업로드 양식에서는 뺐다.
 //   맨 위 강좌 목록을 누르면 그 강좌 수강생만 보인다(강좌별 확인).
 //   학년·반·번호·이름은 학생을 구분하는 열쇠라 여기서 바꾸지 않는다 — 자유·초3 매칭과 환불·조정 이력이 끊길 수 있다.
 //   마감된 분기에서도 고칠 수 있다(금액과 무관).
 // ==========================================================================
 // 저장 본체(화면과 분리 — 테스트가 직접 부른다).
-//   stuEdits: [{ uid, phone?, goHome? }]  — 값이 있는 키만 바꾼다. 빈 문자열이면 그 칸을 지운다.
-//             그 분기 그 학생의 모든 수강 등록에 같이 적용한다(학생 단위).
+//   stuEdits: [{ uid, phone?, goHome?, goHomeByCourse? }]  — 값이 있는 키만 바꾼다. 빈 문자열이면 그 칸을 지운다.
+//             연락처(phone)는 학생 단위: 그 분기 그 학생의 모든 수강 등록에 같이 적용한다.
+//             귀가방법은 강좌 단위(2026-12-01): goHomeByCourse = { 강좌명: 값 } 이면 그 강좌 등록에만.
+//             (goHome 하나만 주면 예전처럼 모든 강좌에 — 화면은 더 이상 이렇게 보내지 않는다)
 window.applyRosterEdits = function(q, stuEdits) {
     const setOrDel = (e, k, v) => { if (v) e[k] = v; else delete e[k]; };
     let nStu = 0;
@@ -912,6 +914,7 @@ window.applyRosterEdits = function(q, stuEdits) {
                 if (e.q !== q || window.uid(e.g, e.b, e.n, e.name) !== c.uid) return;
                 if ('phone' in c) setOrDel(e, 'phone', window.normPhone(c.phone));
                 if ('goHome' in c) setOrDel(e, 'goHome', String(c.goHome || '').trim());
+                if (c.goHomeByCourse && e.course in c.goHomeByCourse) setOrDel(e, 'goHome', String(c.goHomeByCourse[e.course] || '').trim());
                 hit = true;
             });
             if (hit) nStu++;
@@ -927,10 +930,11 @@ window.rosterCourseStats = function(q) {
         if (!m.has(e.course)) m.set(e.course, new Set());
         m.get(e.course).add(window.uid(e.g, e.b, e.n, e.name));
     });
-    // '연락처 있음'은 학생 단위: 그 학생의 이번 분기 등록 중 하나라도 값이 있으면 있음(표의 학생 줄과 같은 기준)
-    const has = new Set(window.E.filter(e => e.q === q && (e.phone || e.goHome)).map(e => window.uid(e.g, e.b, e.n, e.name)));
+    // 💡 [2026-12-01] '빠진 학생'은 그 강좌의 귀가방법(이번 분기 그 강좌 등록에 저장된 값)이 없는 학생.
+    //    귀가방법은 강좌마다 다를 수 있어 다른 강좌 값으로 채워진 것으로 보지 않는다.
+    const has = new Set(window.E.filter(e => e.q === q && e.goHome).map(e => `${e.course}|${window.uid(e.g, e.b, e.n, e.name)}`));
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([course, ids]) => ({ course, n: ids.size, missing: [...ids].filter(id => !has.has(id)).length }));
+        .map(([course, ids]) => ({ course, n: ids.size, missing: [...ids].filter(id => !has.has(`${course}|${id}`)).length }));
 };
 
 // 이번 분기(q)에는 없고 다른 분기 등록에만 있는 연락처·귀가방법. 칸마다 가장 최근 분기 값과 그 분기.
@@ -995,7 +999,8 @@ window.renderRosterCheck = function() {
     const sameQ = (s, k) => { const e = s.list.find(x => x[k]); return e ? String(e[k]) : ''; };
     let nHas = 0, nOth = 0;
     const body = stus.map(s => {
-        const ph = window.normPhone(sameQ(s, 'phone')), gh = sameQ(s, 'goHome');   // 예전에 0이 지워진 채 저장된 값도 바르게 보인다
+        const ph = window.normPhone(sameQ(s, 'phone'));   // 예전에 0이 지워진 채 저장된 값도 바르게 보인다
+        const gh = s.list.some(e => e.goHome);
         const other = window.otherQuarterContact(s.g, s.b, s.n, s.name, q);
         if (ph || gh) nHas++;
         // 이번 분기 칸이 비어 있고 다른 분기 값이 있으면, 칸 아래에 '3분기 값 사용 중: …' + [이번 분기로 가져오기]
@@ -1005,13 +1010,25 @@ window.renderRosterCheck = function() {
             nOth++;
             return `<div class="rc-oth small text-muted text-start mt-1" style="white-space:normal; line-height:1.3;" data-v="${esc(o.v)}">${o.q}분기 값 사용 중: <span class="text-dark">${esc(o.v)}</span> <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none" onclick="window.rcTake(this)">이번 분기로 가져오기</button></div>`;
         };
+        // 💡 [2026-12-01] 귀가방법은 강좌마다 입력칸 하나(강좌별 저장). 다른 분기 안내는 같은 강좌 값만.
+        const ghCells = s => {
+            const list = s.list.slice().sort((a, b) => a.course.localeCompare(b.course));
+            const cells = list.map(e => {
+                const v = String(e.goHome || '');
+                const o = window.otherQuarterGoHome(e);
+                return `<div class="rc-ghrow mb-1" data-course="${esc(e.course)}"><div class="d-flex align-items-center gap-1">`
+                    + (list.length > 1 ? `<span class="small text-muted text-truncate" style="width:80px;" title="${esc(e.course)}">${esc(e.course)}</span>` : '')
+                    + `<input class="form-control form-control-sm rc-gh" style="min-width:100px;" data-orig="${esc(v)}" value="${esc(v)}" oninput="window.markRosterDirty()"></div>${oth(v, o)}</div>`;
+            }).join('');
+            return cells + (list.length > 1 ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none rc-ghfill" onclick="window.rcFillGoHome(this)" title="이 학생의 첫 번째로 채워진 귀가방법을 빈 강좌 칸에 넣습니다(저장은 [저장]으로)">빈 강좌 칸 같은 값으로 채우기</button>` : '');
+        };
         const cs = s.list.map(e => e.course).sort((a, b) => a.localeCompare(b));
         st.rowCourses[s.id] = cs;      // 강좌별 보기용. 속성에 넣지 않고 메모리에 둔다(강좌명이 그대로 비교되게)
         const courses = cs.map(c => `<span class="badge rc-cb ${c === '미배정(누락)' ? 'bg-warning text-dark' : 'bg-light text-dark border'} text-nowrap me-1" data-course="${esc(c)}">${esc(c)}</span>`).join('');
         return `<tr data-uid="${esc(s.id)}" data-search="${esc(`${s.g}-${s.b}-${s.n} ${s.name} ${cs.join(' ')}`)}" data-has="${ph || gh ? 1 : 0}">`
             + `<td class="text-nowrap">${window.dsp(s.g, s.b, s.n)}</td><td class="fw-bold text-nowrap">${esc(s.name)}</td><td class="text-start">${courses}</td>`
             + `<td><input class="form-control form-control-sm rc-ph" style="min-width:130px;" data-orig="${esc(ph)}" value="${esc(ph)}" oninput="window.markRosterDirty()">${oth(ph, other.phone)}</td>`
-            + `<td><input class="form-control form-control-sm rc-gh" style="min-width:110px;" data-orig="${esc(gh)}" value="${esc(gh)}" oninput="window.markRosterDirty()">${oth(gh, other.goHome)}</td></tr>`;
+            + `<td class="text-start">${ghCells(s)}</td></tr>`;
     }).join('');
     if (window.$('rcBody')) window.$('rcBody').innerHTML = body || `<tr><td colspan="5" class="py-5 text-muted">${q}분기에 등록된 수강생이 없습니다.</td></tr>`;
     if (window.$('rcSummary')) window.$('rcSummary').textContent = `학생 ${stus.length}명 · 수강 ${stus.reduce((a, s) => a + s.list.length, 0)}건 · 연락처·귀가방법 있는 학생 ${nHas}명`;
@@ -1045,6 +1062,16 @@ window.rcTakeAll = function() {
     });
 };
 
+// [빈 강좌 칸 같은 값으로 채우기]: 그 학생 줄에서 처음 채워진 귀가방법을 빈 칸에 넣는다(사람이 누를 때만)
+window.rcFillGoHome = function(btn) {
+    const td = btn.closest('td'); if (!td) return;
+    const ins = [...td.querySelectorAll('.rc-gh')];
+    const v = (ins.find(i => i.value.trim()) || {}).value;
+    if (!v) return;
+    ins.forEach(i => { if (!i.value.trim()) i.value = v.trim(); });
+    window.markRosterDirty();
+};
+
 window.pickRosterCourse = function(i) {
     const st = window.rcState; if (!st) return;
     st.course = i >= 0 && st.courses[i] ? st.courses[i].course : null;
@@ -1062,6 +1089,8 @@ window.filterRosterCheck = function() {
         const ok = (!course || (window.rcState.rowCourses[tr.dataset.uid] || []).includes(course)) && (!kw || tr.dataset.search.includes(kw)) && (!only || tr.dataset.has === '0');
         tr.style.display = ok ? '' : 'none';
         if (ok) shown++;
+        tr.querySelectorAll('.rc-ghrow').forEach(d => { d.style.display = !course || d.dataset.course === course ? '' : 'none'; });
+        tr.querySelectorAll('.rc-ghfill').forEach(b => { b.style.display = course ? 'none' : ''; });
     });
     const ci = course ? (window.rcState.courses || []).findIndex(c => c.course === course) : -1;
     document.querySelectorAll('#rcCourses .rc-chip').forEach(b => {
@@ -1073,17 +1102,20 @@ window.filterRosterCheck = function() {
         b.classList.toggle('bg-success', !!on); b.classList.toggle('text-white', !!on);
         if (b.dataset.course !== '미배정(누락)') { b.classList.toggle('bg-light', !on); b.classList.toggle('text-dark', !on); }
     });
-    if (window.$('rcCourseNote')) window.$('rcCourseNote').textContent = course ? `'${course}' 수강생 ${shown}명을 보고 있습니다. 연락처·귀가방법을 고치면 그 학생의 이번 분기 다른 강좌에도 함께 저장됩니다.` : '';
+    if (window.$('rcCourseNote')) window.$('rcCourseNote').textContent = course ? `'${course}' 수강생 ${shown}명을 보고 있습니다. 귀가방법은 이 강좌에만 저장되고, 연락처는 그 학생의 이번 분기 다른 강좌에도 함께 저장됩니다.` : '';
 };
 
 window.collectRosterEdits = function() {
     const stuEdits = [];
     document.querySelectorAll('#rcBody tr[data-uid]').forEach(tr => {
-        const ph = tr.querySelector('.rc-ph'), gh = tr.querySelector('.rc-gh');
+        const ph = tr.querySelector('.rc-ph');
         const c = { uid: tr.dataset.uid };
         if (ph && ph.value.trim() !== ph.dataset.orig) c.phone = ph.value.trim();
-        if (gh && gh.value.trim() !== gh.dataset.orig) c.goHome = gh.value.trim();
-        if ('phone' in c || 'goHome' in c) stuEdits.push(c);
+        tr.querySelectorAll('.rc-ghrow').forEach(d => {
+            const gh = d.querySelector('.rc-gh');
+            if (gh && gh.value.trim() !== gh.dataset.orig) (c.goHomeByCourse = c.goHomeByCourse || {})[d.dataset.course] = gh.value.trim();
+        });
+        if ('phone' in c || c.goHomeByCourse) stuEdits.push(c);
     });
     return { stuEdits };
 };

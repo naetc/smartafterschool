@@ -199,16 +199,17 @@ test('[명단 확인] 저장: 연락처·귀가는 학생 단위로 그 분기 �
     assert.equal(w.undoLabel.startsWith('명단 확인·수정(4분기)'), true, '되돌리기 한 번으로 취소할 수 있다');
 });
 
-test('[명단 확인] 강좌별 확인: 강좌마다 수강 학생 수와 연락처 없는 학생 수(학생 단위 기준)', () => {
+// 2026-12-01: 귀가방법이 강좌별이 되면서 '빠진 학생'은 그 강좌의 귀가방법 기준이다(연락처·다른 강좌 값은 세지 않음)
+test('[명단 확인] 강좌별 확인: 강좌마다 수강 학생 수와 그 강좌 귀가방법 없는 학생 수', () => {
     const w = world();
     w.E = [
         { q: 4, g: 1, b: 1, n: 1, name: '가', course: '축구', refunds: [], adjusts: [], phone: '010-1' },
-        { q: 4, g: 1, b: 1, n: 1, name: '가', course: '미술', refunds: [], adjusts: [] },          // 같은 학생: 다른 강좌에 연락처 있음 → 있음
+        { q: 4, g: 1, b: 1, n: 1, name: '가', course: '미술', refunds: [], adjusts: [] },          // 연락처는 있어도 미술 귀가방법은 없음 → 빠짐
         { q: 4, g: 1, b: 1, n: 2, name: '나', course: '미술', refunds: [], adjusts: [] },
         { q: 4, g: 1, b: 1, n: 3, name: '다', course: '미술', refunds: [], adjusts: [], goHome: '도보' },
         { q: 3, g: 1, b: 1, n: 4, name: '라', course: '미술', refunds: [], adjusts: [] },          // 다른 분기는 세지 않음
     ];
-    assert.deepEqual([...w.rosterCourseStats(4)].map(c => [c.course, c.n, c.missing]), [['미술', 3, 1], ['축구', 1, 0]]);
+    assert.deepEqual([...w.rosterCourseStats(4)].map(c => [c.course, c.n, c.missing]), [['미술', 3, 2], ['축구', 1, 1]]);
 });
 
 // 엑셀 칸이 숫자 서식이면 01012345678이 1012345678로 올라온다(2026-11-27 실무 보고). 0을 되살리고 꼴을 맞춘다.

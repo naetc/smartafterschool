@@ -84,10 +84,12 @@ test('[수강현황 종합] 취소도 명단에 남고 신청·취소·수강으
 test('[수강현황 종합] 수강생 명단에 연락처가 있으면 연락처·귀가방법 열이 생긴다', () => {
     const w = scenario();
     const e = w.E.find(x => x.name === '학생41' && x.course === '영어');
-    e.phone = '010-0000-0000'; e.goHome = '돌봄';                                      // 다른 강좌(영어)에만 저장 → 과학 줄에도 나온다
+    e.phone = '010-0000-0000'; e.goHome = '돌봄';                                      // 영어에만 저장: 연락처는 학생 단위로 과학 줄에도, 귀가방법은 강좌별이라 영어 줄에만(2026-12-01)
     const list = exportBook(w, 'exEnrollReport', { q: 4 }).sheets[2].rows;
-    const r = list.find(x => x['이름'] === '학생41');
-    assert.equal(r['연락처'], '010-0000-0000'); assert.equal(r['귀가방법'], '돌봄');
+    const mine = list.filter(x => x['이름'] === '학생41');
+    assert.ok(mine.every(r => r['연락처'] === '010-0000-0000'));
+    assert.equal(mine.find(r => r['강좌명'] === '영어')['귀가방법'], '돌봄');
+    assert.ok(mine.filter(r => r['강좌명'] !== '영어').every(r => r['귀가방법'] === null), '다른 강좌 줄에 영어의 귀가방법이 찍혔다');
     assert.equal(list.find(x => x['이름'] === '학생42')['연락처'], null);
 });
 

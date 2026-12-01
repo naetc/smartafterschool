@@ -870,7 +870,7 @@ window.enrollReportModel = function(q) {
             const obj = { ...stuBase(r, i), '부서': r.dept, '강좌명': r.c, '지원구분': r.tg, '상태': r.st };
             if (withContact) {
                 const ct = window.studentContact(r.g, r.ban, r.n, r.nm, q);
-                obj['연락처'] = ct.phone || null; obj['귀가방법'] = ct.goHome || null;
+                obj['연락처'] = ct.phone || null; obj['귀가방법'] = window.enrollGoHome(r.h && r.h.e) || null;   // 귀가방법은 강좌별
             }
             return fillMoney(obj, [r], ALL_BKS.filter(b => b[0] !== 'sup'), true);
         }),
@@ -878,7 +878,7 @@ window.enrollReportModel = function(q) {
         notes: [
             `· 머리행의 거름 단추로 부서·강좌·상태별로 골라 볼 수 있습니다(예: 부서 = 과학실험 → 과학실험 부서 명단).`,
             `· 상태: 정상 / 취소(개시 전) / 환불(중도) / 조정. 취소는 4스텝에서 [개시전(전액환불)]로 처리한 수강으로, 수강료는 0원이 되고 교재비를 반환하지 않았으면 '교재비 남음'으로 그 금액이 남습니다.`,
-            withContact ? `· 연락처·귀가방법은 2스텝 수강생 명단에 함께 올린 값입니다. 개인정보이니 파일 관리에 주의하세요.`
+            withContact ? `· 연락처·귀가방법은 2스텝 수강생 명단에 함께 올린 값입니다(귀가방법은 강좌마다 따로, 비어 있으면 같은 강좌의 다른 분기 값). 개인정보이니 파일 관리에 주의하세요.`
                 : `· 연락처·귀가방법 열은 2스텝 수강생 명단 양식의 두 열(선택)을 채워 올리면 함께 들어갑니다.`,
             `· ${sumNote}`,
         ],
@@ -1214,16 +1214,41 @@ window.studentContact = function(g, b, n, name, preferQ) {
 };
 window.hasAnyContact = () => (window.E || []).some(e => e.phone || e.goHome);
 
+// 💡 [2026-12-01] 귀가방법은 강좌마다 다를 수 있다(수업 요일·시간이 달라 하원 방법이 다르다 — 사용자 결정).
+//    그래서 학생 단위(studentContact)가 아니라 수강 등록(e) 단위로 찾는다.
+//    ① 이 분기 이 강좌의 값 → ② 같은 강좌의 다른 분기 값(가까운 이전 분기 먼저) → ③ 빈칸.
+//    다른 강좌의 값은 빌려 오지 않는다 — 틀린 귀가방법(다른 차량 등)보다 빈칸이 안전하다.
+const ghName = s => String(s || '').replace(/\s+/g, '');
+window.otherQuarterGoHome = function(e) {
+    if (!e) return null;
+    const nm = ghName(e.name);
+    const c = (window.E || []).filter(x => x !== e && x.q !== e.q && x.course === e.course && x.goHome && x.g == e.g && x.b == e.b && x.n == e.n && ghName(x.name) === nm)
+        .sort((x, y) => ((y.q < e.q) - (x.q < e.q)) || (x.q < e.q ? y.q - x.q : x.q - y.q));
+    return c.length ? { v: String(c[0].goHome), q: c[0].q } : null;
+};
+window.enrollGoHome = function(e) {
+    if (!e) return '';
+    if (e.goHome) return String(e.goHome);
+    const o = window.otherQuarterGoHome(e);
+    return o ? o.v : '';
+};
+
 // 스마트 출석부 화면의 '연락처·귀가방법' 상태 뱃지: 지금 분기 수강생 중 몇 명이 값을 가졌는지
 window.renderAttContactStatus = function() {
     const el = window.$ ? window.$('attContactStatus') : null;
     if (!el) return;
     const q = window.gQ;
     const ids = new Map();
-    (window.E || []).filter(e => e.q === q).forEach(e => { const id = window.uid(e.g, e.b, e.n, e.name); if (!ids.has(id)) ids.set(id, e); });
-    const has = [...ids.values()].filter(e => { const c = window.studentContact(e.g, e.b, e.n, e.name, q); return c.phone || c.goHome; }).length;
-    el.textContent = ids.size ? `${q}분기 ${ids.size}명 중 ${has}명 등록` : `${q}분기 수강생 없음`;
-    el.className = 'badge ms-1 ' + (has ? 'bg-success' : 'bg-light text-secondary border');
+    const enr = (window.E || []).filter(e => e.q === q && e.course !== '미배정(누락)');
+    enr.forEach(e => { const id = window.uid(e.g, e.b, e.n, e.name); if (!ids.has(id)) ids.set(id, e); });
+    const hasPh = [...ids.values()].filter(e => window.studentContact(e.g, e.b, e.n, e.name, q).phone).length;
+    // 귀가방법은 강좌별: 출석부에 빈칸으로 나갈 수강을 강좌마다 센다
+    const miss = {};
+    enr.forEach(e => { if (!window.enrollGoHome(e)) miss[e.course] = (miss[e.course] || 0) + 1; });
+    const nMiss = Object.values(miss).reduce((a, b) => a + b, 0);
+    el.textContent = ids.size ? `${q}분기 연락처 ${hasPh}/${ids.size}명 · 귀가방법 빈 수강 ${nMiss}건` : `${q}분기 수강생 없음`;
+    el.title = nMiss ? '귀가방법이 없는 수강(출석부에 빈칸): ' + Object.entries(miss).sort((a, b) => a[0].localeCompare(b[0])).map(([c, n]) => `${c} ${n}명`).join(', ') + ' — 2스텝 [명단 확인·연락처 수정]에서 강좌별로 채울 수 있습니다.' : '';
+    el.className = 'badge ms-1 ' + (!ids.size ? 'bg-light text-secondary border' : nMiss ? 'bg-warning text-dark' : 'bg-success');
 };
 let currentTemplateBuffer = null;
 let foundCustomTags = [];
@@ -1651,7 +1676,7 @@ window.generateAllAttendanceBooks = async function() {
                         .split('[반]').join(String(student.e.b || ''))
                         .split('[번호]').join(String(student.e.n || ''))
                         .split('[연락처]').join(masterInfo.phone)
-                        .split('[귀가방법]').join(masterInfo.goHome); // 💡 귀가방법 치환
+                        .split('[귀가방법]').join(window.enrollGoHome(student.e)); // 💡 귀가방법은 그 강좌의 값(강좌별, 2026-12-01)
                         
                     currentRow.getCell(Number(colNumber)).value = newVal;
                 });

@@ -850,7 +850,7 @@
     </div>
 </div>
 
-<!-- 💡 [2026-11-27] 명단 확인·수정: 업로드 결과 + 강좌별 확인 + 연락처·귀가방법(학생 단위) 수정 -->
+<!-- 💡 [2026-11-27] 명단 확인·수정: 업로드 결과 + 강좌별 확인 + 연락처(학생 단위)·귀가방법(강좌별, 2026-12-01) 수정 -->
 <!-- 💡 [2026-11-30] 작업 이력 · 되돌리기 · 다시 적용 (app-ui-home.js openHistory). 마감·해제가 경계다. -->
 <div class="modal fade" id="mdlHistory" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
@@ -885,7 +885,7 @@
                     <button id="rcTakeAllBtn" type="button" class="btn btn-sm btn-outline-success py-0 d-none" onclick="rcTakeAll()" title="이번 분기 칸이 비어 있는 학생에게 다른 분기에 저장된 값을 채웁니다. [저장]을 눌러야 저장됩니다."><i class="bi bi-box-arrow-in-down"></i> 다른 분기 값 모두 가져오기</button>
                     <span id="rcSummary" class="small text-muted ms-auto"></span>
                 </div>
-                <div class="small text-muted mb-2" style="word-break:keep-all;"><i class="bi bi-info-circle"></i> 연락처·귀가방법은 <strong>학생 단위</strong>로, 그 학생이 이 분기에 듣는 모든 강좌에 함께 저장됩니다. 금액과 무관한 칸이라 마감된 분기에서도 고칠 수 있습니다. 학년·반·번호·이름이 틀렸으면 삭제 후 다시 등록하세요(환불·조정 이력 보호를 위해 여기서는 바꾸지 않습니다).</div>
+                <div class="small text-muted mb-2" style="word-break:keep-all;"><i class="bi bi-info-circle"></i> <strong>연락처는 학생 단위</strong>로 그 학생이 이 분기에 듣는 모든 강좌에 함께 저장되고, <strong>귀가방법은 강좌마다 따로</strong> 저장됩니다(강좌 요일·시간에 따라 다를 수 있어서). 위에서 강좌를 고르면 그 강좌의 귀가방법만 보입니다. 금액과 무관한 칸이라 마감된 분기에서도 고칠 수 있습니다. 학년·반·번호·이름이 틀렸으면 삭제 후 다시 등록하세요(환불·조정 이력 보호를 위해 여기서는 바꾸지 않습니다).</div>
                 <div id="rcCourseNote" class="small fw-bold text-success mb-1"></div>
                 <div class="table-responsive" style="max-height:55vh; overflow-y:auto;">
                     <table class="table table-sm table-bordered align-middle text-center mb-0">
