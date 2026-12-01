@@ -473,6 +473,7 @@
                         <button class="nav-link text-start py-2 mb-1" data-bs-toggle="pill" data-bs-target="#v-edu"><i class="bi bi-bank"></i> 에듀파인 수납요구서</button>
                         <button class="nav-link text-start py-2 mb-1" data-bs-toggle="pill" data-bs-target="#v-inv"><i class="bi bi-receipt"></i> 교육비 청구서 (업체)</button>
                         <button class="nav-link text-start py-2 mb-1" data-bs-toggle="pill" data-bs-target="#v-ref"><i class="bi bi-arrow-return-left"></i> 환불 이력서</button>
+                        <button class="nav-link text-start py-2 mb-1" data-bs-toggle="pill" data-bs-target="#v-iss" onclick="window.renderIssueLog()"><i class="bi bi-clock-history"></i> 발행 이력</button>
                         <button class="nav-link text-start py-2 mb-1" data-bs-toggle="pill" data-bs-target="#v-ros"><i class="bi bi-people"></i> 증빙 명단 (엑셀)</button>
 						<button class="nav-link text-start py-2 mb-1" data-bs-toggle="pill" data-bs-target="#v-att"><i class="bi bi-journal-check"></i> 스마트 출석부</button>
                         <button class="nav-link text-start py-2 mb-1 fw-bold" data-bs-toggle="pill" data-bs-target="#v-rpt" onclick="window.initStep5Report()"><i class="bi bi-file-earmark-bar-graph"></i> 운영 보고서 (A4 인쇄)</button>
@@ -499,6 +500,7 @@
                                 <div><h5 class="fw-bold mb-0 text-dark">K-에듀파인 수납요구서 생성</h5><span class="small text-muted">선택된 분기의 <strong>'자부담 발생분'</strong>만 추출되어 학과별 시트로 분리됩니다.</span></div>
                                 <button class="btn btn-primary" onclick="runExport(this, exEdu)"><i class="bi bi-file-earmark-excel"></i> 엑셀 파일 생성</button>
                             </div>
+                            <div id="issStatus_EDU" class="iss-status mb-2"></div>
                             <div id="eduSheetTabs" class="d-flex flex-wrap mb-2 p-2 bg-light rounded border"></div>
                             <div class="table-responsive" style="max-height: 500px; overflow-y: auto;"><table class="table table-sm table-bordered text-center bg-white align-middle"><thead class="table-light"><tr><th>학적</th><th>이름</th><th>대상금액(자부담)</th><th>적용시트(학과)</th></tr></thead><tbody id="prev_edu"></tbody></table></div>
                         </div>
@@ -508,6 +510,7 @@
                                 <div><h5 class="fw-bold mb-0 text-dark">교육비 청구서 (강사/업체 대조용)</h5><div class="mt-2 d-flex align-items-center gap-2"><select id="p_sInvoice" class="form-select form-select-sm w-auto" onchange="renderPreviewInvoice()"><option value="ALL">분기 전체 합산</option><option value="1">1차수만</option><option value="2">2차수만</option><option value="3">3차수만</option></select></div></div>
                                 <button class="btn btn-primary" onclick="runExport(this, exInvoice)"><i class="bi bi-file-earmark-excel"></i> 엑셀 파일 생성</button>
                             </div>
+                            <div id="issStatus_INVOICE" class="iss-status mb-2"></div>
                             <div class="border rounded bg-light px-3 py-2 mb-3 small text-muted" style="line-height:1.7;">
                                 <div><i class="bi bi-info-circle text-primary"></i> <strong class="text-dark">부서명을 누르면 상세보기</strong>가 열립니다. 같은 부서 안에서 금액이 같은 학생끼리 한 줄로 묶은 <strong class="text-dark">케이스별</strong> 내역(1인 단가 × 인원)이 먼저 보이니, 행정망 품의에 줄을 나눠 입력할 때 쓰세요. 케이스를 누르면 그 학생들이 보이고, [학생별]로 바꾸면 전체 학생을 볼 수 있습니다.</div>
                                 <div>· 엑셀 파일에도 <strong class="text-dark">[케이스별 상세]</strong> 시트가 함께 들어갑니다. 케이스 줄을 부서별로 더하면 [청구서] 시트의 부서 금액과 같습니다.</div>
@@ -523,10 +526,23 @@
 
                         <div class="tab-pane fade" id="v-ref">
                             <div class="d-flex justify-content-between align-items-center mb-3">
-                                <div><h5 class="fw-bold mb-0 text-dark">환불 이력서</h5><span class="small text-muted">이번 분기에 발생한 모든 금액 예외 상황과 <strong>사유(메모)</strong>가 출력됩니다. 표 왼쪽 체크박스로 원하는 건만 선택해 엑셀로 받을 수 있습니다.</span></div>
+                                <div><h5 class="fw-bold mb-0 text-dark">환불 이력서</h5><span class="small text-muted">이번 분기에 발생한 모든 환불과 <strong>사유</strong>가 출력됩니다. 늘 분기 전체를 냅니다(지난번 이후 달라진 것은 [발행 이력]의 정정 서식으로).</span></div>
                                 <div class="d-flex align-items-center gap-2"><span id="refSelCount" class="small text-muted"></span><button class="btn btn-primary" onclick="runExport(this, exRef)"><i class="bi bi-file-earmark-excel"></i> 엑셀 파일 생성</button></div>
                             </div>
+                            <div id="issStatus_REFUND" class="iss-status mb-2"></div>
                             <div class="table-responsive" style="max-height: 600px; overflow-y: auto;"><table class="table table-sm table-bordered text-center bg-white align-middle" style="white-space:nowrap;"><thead class="table-light" style="position: sticky; top: 0; z-index: 2; white-space:normal; word-break:keep-all;"><tr><th>분기</th><th>강좌명</th><th>학적</th><th>이름</th><th class="text-danger">환불(수강료)</th><th class="text-danger">환불(교재비)</th><th>상세 사유(메모)</th></tr></thead><tbody id="prev_ref"></tbody></table></div>
+                        </div>
+
+                        <div class="tab-pane fade" id="v-iss">
+                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                <div><h5 class="fw-bold mb-0 text-dark">발행 이력</h5><span class="small text-muted">수납요구서·교육비 청구서·환불 이력서의 [엑셀 파일 생성]을 누를 때마다, 그때 서식에 찍힌 숫자를 그대로 기록합니다. 같은 숫자로 다시 받으면 기존 기록에 시각만 더합니다.</span></div>
+                                <button class="btn btn-outline-secondary btn-sm" onclick="window.recordCurrentAsIssued()"><i class="bi bi-journal-check"></i> 지금 숫자를 '이미 낸 것'으로 기록</button>
+                            </div>
+                            <div class="border rounded bg-light px-3 py-2 mb-3 small text-muted" style="line-height:1.7;">
+                                <div><i class="bi bi-info-circle text-primary"></i> 결재에 쓰지 않은 확인용 다운로드는 <strong class="text-dark">[미제출]</strong>로 표시하세요. 미제출 기록은 목록에 남지만, "지난 발행 이후 바뀐 것"을 셀 때 기준에서 빠집니다.</div>
+                                <div>· 기록은 지우지 않습니다. 되돌리기(작업 기록)로 편집을 취소해도 "그 서류를 냈다"는 기록은 남습니다.</div>
+                            </div>
+                            <div class="table-responsive" style="max-height: 600px; overflow-y: auto;"><table class="table table-sm table-bordered text-center bg-white align-middle" style="white-space:nowrap;"><thead class="table-light" style="position: sticky; top: 0; z-index: 2;"><tr><th>분기</th><th>서식</th><th>처음 발행</th><th>다시 받음</th><th>상태</th><th>지금과 차이</th><th>파일</th><th></th></tr></thead><tbody id="prev_iss"></tbody></table></div>
                         </div>
 
                         <div class="tab-pane fade" id="v-ros">
@@ -1219,6 +1235,7 @@
 <script src="app-ui-settle.js?v=261130c"></script>
 <script src="app-ui-export.js?v=261130c"></script>
 <script src="app-xlsx.js?v=261130c"></script>
+<script src="app-issue.js?v=261130c"></script>
 <script src="app-report.js?v=261130c"></script>
 <script src="app-utils.js?v=261130c"></script>
 <script src="app-ui-home.js?v=261130c"></script>

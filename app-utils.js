@@ -606,7 +606,7 @@ window.sortStu = function(col) { if (window.sortState.col === col) window.sortSt
 // 가상 데이터 샌드박스 생성기 (실제 시스템의 이월 Validation 완벽 모방 적용)
 window.generateDummyData = function(is3D = false) {
     try {
-        window.C = {}; window.M = {}; window.F = []; window.E = []; 
+        window.C = {}; window.M = {}; window.F = []; window.E = []; window.issueLog = [];
         
         // 3D 모드일 경우 가상의 재료비 금액을 세팅하는 헬퍼 함수
         const mVal = (val) => is3D ? val : 0;

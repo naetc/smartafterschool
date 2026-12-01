@@ -102,6 +102,7 @@ window.escAttr = function(s) {
 
 // 2. 시스템 상태 및 비즈니스 데이터 저장소 선언
 window.C = {}; window.M = {}; window.F = []; window.E = []; window.Ld = {}; window.Hs = [];
+window.issueLog = [];   // 발행 이력(app-issue.js)
 
 // 2-1. 예산 기본값 상수 (core-rules.md 제1조 '주머니 이론'의 기본 한도).
 //      연도별 정책 변경에 대응하기 위해 실제 연산(app-engine.js, app-ui-steps.js)은
@@ -569,7 +570,7 @@ window.exitSandboxAndReset = async function() {
 // 튜토리얼 칸과 '튜토리얼 중' 표시를 지운다. 메모리의 가상 데이터·되돌리기도 비워 실무 칸으로 새어 나가지 않게 한다.
 window.leaveSandbox = async function() {
     window.clearUndoHistory();
-    window.C = {}; window.M = {}; window.F = []; window.E = [];
+    window.C = {}; window.M = {}; window.F = []; window.E = []; window.issueLog = [];
     await window.dbDelete(window.sandboxKey());
     await window.dbDelete(window.modeKey());
 };

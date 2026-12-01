@@ -71,6 +71,9 @@ window.initStep5 = function() {
     window.renderPreviewEnroll();
     window.renderAttContactStatus();
     if (typeof window.buildEduTabs === 'function') window.buildEduTabs();
+    // 발행 이력(app-issue.js): 서식 탭마다 "지난 발행 이후 바뀐 것"을 보여 준다.
+    if (typeof window.renderIssueStatus === 'function') window.renderIssueStatus();
+    if (typeof window.renderIssueLog === 'function') window.renderIssueLog();
 };
 
 /* --------------------------------------------------------------------------
@@ -136,7 +139,12 @@ window.exEdu = function() {
         ws['!cols'] = [{ wch: 16 }, { wch: 7 }, { wch: 6 }, { wch: 7 }, { wch: 10 }, { wch: 12 }];
         XLSX.utils.book_append_sheet(wb, ws, sn.substring(0, 31));
     }); 
-    XLSX.writeFile(wb, `${q}분기_에듀파인_수납요구서.xlsx`); 
+    const fileName = `${q}분기_에듀파인_수납요구서.xlsx`;
+    // 💡 [2026-12-01] 발행 이력: 파일을 만드는 순간이 곧 발행이다(설계메모 결정 3).
+    if (window.recordIssue) window.recordIssue({ form: 'EDU', q, filter: 'ALL', file: fileName,
+        model: { sheets: Object.keys(sg).map(sn => ({ name: sn.substring(0, 31), rows: sg[sn] })) } });
+    if (window.__issueNoFile) return;
+    XLSX.writeFile(wb, fileName);
     window.suggestQuarterLock(q);
 };
 
@@ -290,9 +298,11 @@ window.fmtCaseCounts = function(obj) {
     return ents.map(([k, n]) => `${k} ${n}`).join(' · ');
 };
 
-window.renderPreviewInvoice = function() { 
+window.renderPreviewInvoice = function() {
     const q = window.gQ; // 💡 상단 전역 분기 선택을 따르도록 통일 (죽은 참조 p_qInvoice 제거)
     const sFilt = window.val('p_sInvoice') || 'ALL';
+    // 차수 필터가 바뀌면 그 필터의 발행 상태를 다시 보여 준다("분기 전체"와 "N차수만"은 다른 서류)
+    if (typeof window.renderIssueStatus === 'function') window.renderIssueStatus('INVOICE');
     
     const cGroup = {};
 
@@ -525,8 +535,12 @@ window.exInvoice = function() {
             '· 같은 금액끼리 묶은 내역은 [케이스별 상세] 시트, 학생별 내역은 시스템 5스텝 [교육비 청구서] 화면에서 부서명을 눌러 확인할 수 있습니다.',
         ],
     }, window.invoiceCaseSheet(q, sFilt, sessLabel)] };
+    const fileName = `방과후_강사비청구서_${q}분기${sFilt === 'ALL' ? '' : '_' + sFilt + '차수'}.xlsx`;
+    // 💡 [2026-12-01] 발행 이력: "분기 전체"와 "N차수만"은 서로 다른 서류로 따로 기록한다.
+    if (window.recordIssue) window.recordIssue({ form: 'INVOICE', q, filter: String(sFilt), file: fileName, model });
+    if (window.__issueNoFile) return;
     window.suggestQuarterLock(q);
-    return window.XL.download(model, `방과후_강사비청구서_${q}분기.xlsx`);
+    return window.XL.download(model, fileName);
 };
 
 /* --------------------------------------------------------------------------
@@ -943,7 +957,7 @@ window.renderPreviewRef = function() {
     ls.sort((a,b) => a.e.course.localeCompare(b.e.course) || a.e.g-b.e.g || a.e.b-b.e.b || a.e.n-b.e.n);
 
     let h = '';
-    if (!ls.length) h = `<tr><td colspan="${is3D ? 19 : 15}" class="py-5 text-muted bg-light">해당 분기에 환불 내역이 없습니다.</td></tr>`;
+    if (!ls.length) h = `<tr><td colspan="${is3D ? 18 : 14}" class="py-5 text-muted bg-light">해당 분기에 환불 내역이 없습니다.</td></tr>`;
     else {
         let totT = 0, totB = 0, totM = 0;
         let totCho3T = 0, totCho3B = 0, totCho3M = 0, totFreeT = 0, totFreeB = 0, totFreeM = 0, totSelfT = 0, totSelfB = 0, totSelfM = 0;
@@ -952,7 +966,7 @@ window.renderPreviewRef = function() {
         const thFreeM = is3D ? `<th class="bg-free text-success">재료비</th>` : '';
         const thSelfM = is3D ? `<th class="table-secondary">재료비</th>` : '';
         // 💡 건(행) 단위로 선택해 부분 다운로드할 수 있도록, 행마다 체크박스를 붙인다.
-        if(window.$('prev_ref')) window.$('prev_ref').parentElement.querySelector('thead').innerHTML = `<tr><th><input type="checkbox" id="chkAllRef" class="form-check-input" checked onclick="window.toggleAllRefChk(this)"></th><th>분기</th><th>학적/이름</th><th>강좌명</th><th>사유/기준</th><th title="환불 지원금 처리 방식(학생 콘솔에서 학생·분기별로 지정)">처리</th><th class="bg-danger bg-opacity-10 text-danger">수강료 환불</th><th class="bg-danger bg-opacity-10 text-danger">교재비 환불</th>${thM}<th class="bg-cho3 text-primary">초3 공제분(수강료)</th><th class="bg-cho3 text-primary">초3 공제분(교재비)</th>${thCho3M}<th class="bg-free text-success">자유 공제분(수강료)</th><th class="bg-free text-success">자유 공제분(교재비)</th>${thFreeM}<th class="table-secondary">자부담분(수강료)</th><th class="table-secondary">자부담분(교재비)</th>${thSelfM}<th>합계</th></tr>`;
+        if(window.$('prev_ref')) window.$('prev_ref').parentElement.querySelector('thead').innerHTML = `<tr><th>분기</th><th>학적/이름</th><th>강좌명</th><th>사유/기준</th><th title="환불 지원금 처리 방식(학생 콘솔에서 학생·분기별로 지정)">처리</th><th class="bg-danger bg-opacity-10 text-danger">수강료 환불</th><th class="bg-danger bg-opacity-10 text-danger">교재비 환불</th>${thM}<th class="bg-cho3 text-primary">초3 공제분(수강료)</th><th class="bg-cho3 text-primary">초3 공제분(교재비)</th>${thCho3M}<th class="bg-free text-success">자유 공제분(수강료)</th><th class="bg-free text-success">자유 공제분(교재비)</th>${thFreeM}<th class="table-secondary">자부담분(수강료)</th><th class="table-secondary">자부담분(교재비)</th>${thSelfM}<th>합계</th></tr>`;
 
         ls.forEach(x => {
             totT += x.r.rt||0; totB += x.r.rb||0; totM += x.r.rm||0;
@@ -965,15 +979,14 @@ window.renderPreviewRef = function() {
             const tdCho3M = is3D ? `<td class="bg-cho3 text-primary">${window.fmt(split.cho3M)}</td>` : '';
             const tdFreeM = is3D ? `<td class="bg-free text-success">${window.fmt(split.freeM)}</td>` : '';
             const tdSelfM = is3D ? `<td class="table-secondary">${window.fmt(split.selfM)}</td>` : '';
-            const tdChk = `<td><input type="checkbox" class="form-check-input ref-row-chk" data-key="${x.key}" checked onchange="window.updateRefSelCount()"></td>`;
-            h += `<tr>${tdChk}<td>${x.e.q}분기</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(x.e.g,x.e.b,x.e.n)} ${window.escHtml(x.e.name)}</span></td><td class="text-start">${window.escHtml(x.e.course)}</td><td>${window.refTyName(x.r)}</td><td>${window.refundModeLabel(x.e) === '상계' ? '<span class="badge bg-info text-dark">상계</span>' : '<span class="badge bg-light text-secondary border">이월</span>'}</td><td class="text-danger">${window.fmt(x.r.rt||0)}</td><td class="text-danger">${window.fmt(x.r.rb||0)}</td>${tdM}<td class="bg-cho3 text-primary">${window.fmt(split.cho3T)}</td><td class="bg-cho3 text-primary">${window.fmt(split.cho3B)}</td>${tdCho3M}<td class="bg-free text-success">${window.fmt(split.freeT)}</td><td class="bg-free text-success">${window.fmt(split.freeB)}</td>${tdFreeM}<td class="table-secondary">${window.fmt(split.selfT)}</td><td class="table-secondary">${window.fmt(split.selfB)}</td>${tdSelfM}<td class="fw-bold text-danger">${window.fmt((x.r.rt||0)+(x.r.rb||0)+(x.r.rm||0))}</td></tr>`;
+            h += `<tr><td>${x.e.q}분기</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(x.e.g,x.e.b,x.e.n)} ${window.escHtml(x.e.name)}</span></td><td class="text-start">${window.escHtml(x.e.course)}</td><td>${window.refTyName(x.r)}</td><td>${window.refundModeLabel(x.e) === '상계' ? '<span class="badge bg-info text-dark">상계</span>' : '<span class="badge bg-light text-secondary border">이월</span>'}</td><td class="text-danger">${window.fmt(x.r.rt||0)}</td><td class="text-danger">${window.fmt(x.r.rb||0)}</td>${tdM}<td class="bg-cho3 text-primary">${window.fmt(split.cho3T)}</td><td class="bg-cho3 text-primary">${window.fmt(split.cho3B)}</td>${tdCho3M}<td class="bg-free text-success">${window.fmt(split.freeT)}</td><td class="bg-free text-success">${window.fmt(split.freeB)}</td>${tdFreeM}<td class="table-secondary">${window.fmt(split.selfT)}</td><td class="table-secondary">${window.fmt(split.selfB)}</td>${tdSelfM}<td class="fw-bold text-danger">${window.fmt((x.r.rt||0)+(x.r.rb||0)+(x.r.rm||0))}</td></tr>`;
         });
 
         const sumM = is3D ? `<td class="text-danger">${window.fmt(totM)}</td>` : '';
         const sumCho3M = is3D ? `<td class="text-primary">${window.fmt(totCho3M)}</td>` : '';
         const sumFreeM = is3D ? `<td class="text-success">${window.fmt(totFreeM)}</td>` : '';
         const sumSelfM = is3D ? `<td>${window.fmt(totSelfM)}</td>` : '';
-        h += `<tr class="total-row fw-bold sticky-total-row"><td colspan="6" class="text-warning text-end">환불 총합계</td><td class="text-danger">${window.fmt(totT)}</td><td class="text-danger">${window.fmt(totB)}</td>${sumM}<td class="text-primary">${window.fmt(totCho3T)}</td><td class="text-primary">${window.fmt(totCho3B)}</td>${sumCho3M}<td class="text-success">${window.fmt(totFreeT)}</td><td class="text-success">${window.fmt(totFreeB)}</td>${sumFreeM}<td>${window.fmt(totSelfT)}</td><td>${window.fmt(totSelfB)}</td>${sumSelfM}<td class="text-danger">${window.fmt(totT+totB+totM)}</td></tr>`;
+        h += `<tr class="total-row fw-bold sticky-total-row"><td colspan="5" class="text-warning text-end">환불 총합계</td><td class="text-danger">${window.fmt(totT)}</td><td class="text-danger">${window.fmt(totB)}</td>${sumM}<td class="text-primary">${window.fmt(totCho3T)}</td><td class="text-primary">${window.fmt(totCho3B)}</td>${sumCho3M}<td class="text-success">${window.fmt(totFreeT)}</td><td class="text-success">${window.fmt(totFreeB)}</td>${sumFreeM}<td>${window.fmt(totSelfT)}</td><td>${window.fmt(totSelfB)}</td>${sumSelfM}<td class="text-danger">${window.fmt(totT+totB+totM)}</td></tr>`;
     }
     if(window.$('prev_ref')) window.$('prev_ref').innerHTML = h;
     window.updateRefSelCount();
@@ -1005,16 +1018,10 @@ window.exRef = function() {
     });
     if (!ls.length) return window.showAlert('추출할 환불 내역이 없습니다.');
 
-    // 💡 미리보기 표의 건(행) 단위 체크박스로 선택한 건만 추출한다. 체크박스가 아직 그려지지 않은
-    //    경우(다른 화면에서 바로 호출 등)에는 전체를 대상으로 한다.
-    const allChks = document.querySelectorAll('.ref-row-chk');
-    let selectedKeys = null;
-    if (allChks.length) {
-        selectedKeys = new Set(Array.from(allChks).filter(c => c.checked).map(c => c.dataset.key));
-        if (selectedKeys.size === 0) return window.showAlert('선택된 항목이 없습니다.');
-    }
-    const filteredLs = selectedKeys ? ls.filter(x => selectedKeys.has(x.key)) : ls;
-    if (!filteredLs.length) return window.showAlert('선택된 항목을 찾을 수 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
+    // 💡 [2026-12-01] 건 단위 체크박스로 일부만 골라 받는 기능은 없앴다(설계메모 결정 7). 정정 서식이
+    //    없던 시절 필요한 환불만 발췌하려고 만든 것인데, 발췌본과 전체본이 따로 나가면 숫자가 어긋난다.
+    //    이제 늘 분기 전체를 내고, 지난번 이후 달라진 것은 발행 이력의 정정 서식이 대신한다.
+    const filteredLs = ls;
     filteredLs.sort((a,b) => a.e.course.localeCompare(b.e.course) || a.e.g-b.e.g || a.e.b-b.e.b || a.e.n-b.e.n);
 
     // 환불 건마다 예산별 3분할을 한 번만 계산해 전체 시트/예산별 시트에서 재사용
@@ -1023,7 +1030,7 @@ window.exRef = function() {
 
     // 💡 행의 키 이름(초3공제_수강료 등)은 퍼즈(B6)가 붙잡는 계약이다. 화면에 찍히는 머리글은
     //    아래 columns의 group/label이다.
-    const isPartial = selectedKeys && selectedKeys.size < ls.length;
+    const isPartial = false;
     const items3 = is3D ? [['수강료', 'T'], ['교재비', 'B'], ['재료비', 'M']] : [['수강료', 'T'], ['교재비', 'B']];
     const baseCols = [
         { key: '연번', label: '연번', type: 'int', width: 6 },
@@ -1102,10 +1109,12 @@ window.exRef = function() {
         });
     });
 
-    // 💡 전체가 아니라 일부 건만 골라 받은 경우, 파일명만 보고도 부분 추출본임을 알 수 있게 표시한다.
-    const suffix = isPartial ? `_선택${selectedKeys.size}건` : '';
+    const fileName = `방과후_환불이력서_${q}분기.xlsx`;
+    // 💡 [2026-12-01] 발행 이력: 파일을 만드는 순간이 곧 발행이다(설계메모 결정 3).
+    if (window.recordIssue) window.recordIssue({ form: 'REFUND', q, filter: 'ALL', file: fileName, model: { sheets } });
+    if (window.__issueNoFile) return;
     window.suggestQuarterLock(q);
-    return window.XL.download({ sheets }, `방과후_환불이력서_${q}분기${suffix}.xlsx`);
+    return window.XL.download({ sheets }, fileName);
 };
 
 // 💡 [2026-11-27] 학생 연락처·귀가방법 조회. 2스텝 수강생 명단과 함께 저장된 값(e.phone / e.goHome)만 쓴다.

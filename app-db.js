@@ -147,6 +147,8 @@ window.loadData = async function() {
 //    반환값: 옛 형식을 바꿨으면 true(저장이 필요함).
 window.applyLoadedData = function(d) {
     let migrated = false;
+    // 💡 [2026-12-01] 발행 이력(app-issue.js). 장부와 같은 파일·같은 칸에 두되, 작업 기록(되돌리기) 대상은 아니다.
+    window.issueLog = Array.isArray(d.issueLog) ? d.issueLog : [];
     window.C = d.C || {};
     window.M = d.M || {};
     window.SysSet = d.SysSet || {};
@@ -204,7 +206,7 @@ window.save = async function() {
         // 💡 lastComputed: "사용자가 마지막으로 본 계산 결과"의 지문. 다음에 앱을 열 때
         //    이것과 대조해서, 엔진이 바뀌어 금액이 달라졌는지 알려준다(app-engine.js 참고).
         const raw = JSON.stringify({ C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet,
-            lastComputed: window.lastComputed || null, lastSaved: now });
+            lastComputed: window.lastComputed || null, lastSaved: now, issueLog: window.issueLog || [] });
         await window.dbSet(window.slotKeyFor(window.SysSet), raw);   // 튜토리얼 데이터는 튜토리얼 칸에만
         // ⚠️ 순서 주의: markSaveState(true)로 실패 플래그를 먼저 해제해야 한다.
         //    반대로 하면 updateStorageUsage가 saveFailed 가드에 걸려 그냥 빠져나가고,
@@ -262,7 +264,7 @@ window.sysBackup = async function() {
     // 튜토리얼 중의 [백업]은 가상 데이터다. 실무 백업으로 착각해 보관하지 않도록 먼저 묻는다.
     if (window.SysSet && window.SysSet.isSandbox
         && !(await window.showConfirm('지금은 튜토리얼(가상 데이터) 중입니다.\n이 백업 파일에는 실무 장부가 아니라 가상 데이터가 담깁니다. 그래도 받을까요?'))) return;
-    const blob = new Blob([JSON.stringify({C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet, lastComputed: window.lastComputed || null})], {type:'application/json'}); 
+    const blob = new Blob([JSON.stringify({C:window.C, M:window.M, F:window.F, E:window.E, SysSet:window.SysSet, lastComputed: window.lastComputed || null, issueLog: window.issueLog || []})], {type:'application/json'}); 
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); 
     a.download = `방과후정산_백업_${new Date().toISOString().slice(0,10)}.json`; a.click();
     // 이 시점의 파일이 최신이므로 종료 경고를 끈다. 이후 편집이 생기면 commitState가 다시 켠다.
