@@ -17,7 +17,7 @@
    · 기록 1건 = 발행 1회. 그 분기 전체 스냅샷과 세 파일에 찍힌 숫자를 그대로 둔다. 같은 숫자로 다시
      발행하면 새 기록 없이 시각만 더한다. 정정 서류는 "직전 기록 → 이번 발행"으로 만들어 기록 안에 들어
      있으므로, [발행 이력]에서 언제든 그 파일 그대로 다시 받을 수 있다.
-   · 기록은 지우지 않는다. 결재에 안 쓴 것은 [기준에서 빼기]로 비교 기준에서만 뺀다.
+   · 기록은 지우지 않는다. 다만 행정실에 내지 않은 발행은 그 분기의 가장 최근 발행일 때 [발행 취소]로 지운다(2026-12-02).
    · 예전(서식별 버튼 시절) 기록은 그대로 읽고 비교 기준으로도 쓴다.
 
    [어디에] window.issueLog. 장부와 같은 칸·같은 백업 파일에 들어가지만, 작업 기록(되돌리기) 대상이
@@ -372,12 +372,13 @@ const splitFromRow = row => {
 window.applyIssueOrder = function(q, items) {
     const recs = (window.issueLog || []).filter(r => r.q === q && r.status !== '미제출' && r.snap);
     const sets = recs.map(r => new Set((r.snap.refunds || []).map(x => x.join('|'))));
-    const stmts = recs.map((r, i) => i).filter(i => refundSheetOf(recs[i]));
+    // 회차 = 환불 이력서 파일(환불 줄이든 정정 서류만이든)이 나간 발행의 순번. 예전 방식의 수납요구서·청구서만 받은 기록은 세지 않는다.
+    const stmts = recs.map((r, i) => i).filter(i => recs[i].form === 'SET' ? !!(recs[i].docs && recs[i].docs.REFUND) : recs[i].form === 'REFUND');
     const used = new Map();
     const stored = (from, x) => {
         for (const j of stmts) {
             if (j < from) continue;
-            const sh = refundSheetOf(recs[j]);
+            const sh = refundSheetOf(recs[j]); if (!sh) continue;
             const u = used.get(sh) || new Set(); used.set(sh, u);
             const idx = sh.rows.findIndex((row, i) => !u.has(i) && row['학년'] == x.e.g && row['반'] == x.e.b && row['번호'] == x.e.n &&
                 row['이름'] === x.e.name && row['강좌명'] === x.e.course && row['환불사유'] === window.refTyName(x.r) &&
@@ -389,11 +390,19 @@ window.applyIssueOrder = function(q, items) {
     const cur = window.issueSnapshot(q);
     items.forEach(x => {
         x.ikey = window.issueRefundKey(x.stuUid, x.e.course, x.rIdx, x.r);
-        const firstStmt = stmts.findIndex(i => sets[i].has(x.ikey));
+        // 💡 [2026-12-02] '처음 실린 발행'이 아니라 '지금까지 끊기지 않고 실려 온 구간의 시작'을 본다.
+        //    환불을 지웠다가(되돌리기·삭제) 같은 내용으로 다시 넣으면, 그 사이 발행에서 '지워진 환불'로 정정됐으므로
+        //    다시 넣은 환불은 아직 안 낸 새 환불이다(예전엔 첫 발행 기록을 찾아 '1회 발행'으로 잘못 표시).
+        let runStart = -1;
+        if (recs.length && sets[recs.length - 1].has(x.ikey)) {
+            runStart = recs.length - 1;
+            while (runStart > 0 && sets[runStart - 1].has(x.ikey)) runStart--;
+        }
+        const firstStmt = runStart < 0 ? -1 : stmts.findIndex(i => i >= runStart);
         x.round = (firstStmt >= 0 ? firstStmt : stmts.length) + 1;
         x.inStatement = firstStmt >= 0;
         x.issuedAtText = x.inStatement ? issTime(recs[stmts[firstStmt]].at[0]) : '';   // 그 환불 이력서를 처음 낸 시각
-        x.firstAny = sets.findIndex(s => s.has(x.ikey));      // 처음 반영된 발행(서식 무관), 없으면 -1
+        x.firstAny = runStart;                                 // 지금 구간이 처음 반영된 발행(서식 무관), 없으면 -1
     });
     items.forEach(x => {
         if (window.refundModeLabel(x.e) !== '상계') return;
@@ -473,6 +482,11 @@ window.recordIssueSet = function(set, { manual = false } = {}) {
     const prev = window.issueLog.filter(r => r.q === q && r.form === 'SET' && r.fmt === 2).pop() || null;
     packDocs(rec, prev);
     window.issueLog.push(rec);
+    // 💡 [2026-12-02] 발행은 새 시점이다. 그 전에 되돌린 작업을 발행 뒤에 [다시 적용]하면 낸 숫자가 말없이 바뀌므로 목록을 비운다.
+    if (Array.isArray(window.undoHistory) && window.undoPos < window.undoHistory.length) {
+        window.undoHistory.length = window.undoPos; window.undoTip = null;
+        if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
+    }
     if (typeof window.logActivity === 'function') window.logActivity(`서류 발행: ${q}분기${corr ? ' (정정 서류 포함)' : ''}${manual ? ' — 기존에 낸 서류 등록' : ''}`);
     if (typeof window.save === 'function') window.save();
     return rec;
@@ -589,21 +603,48 @@ window.renderIssueLog = function() {
                 k === 'REFUND' && r.kind === '정정' ? (r.docs.REFUND.nBase ? '환불·정정' : '정정 서류') : label,
                 `${window.escHtml(r.docs[k].file)} — 그때 찍힌 숫자 그대로 다시 받습니다(새 기록을 만들지 않음)`)).join(' ')
             : btn(null, '다시 받기', '그때 서식에 찍힌 숫자 그대로 다시 받습니다(새 기록을 만들지 않음)');
+        // 💡 [2026-12-02] 발행 = 행정실에 내서 결재를 받은 것(사용자 정의). 내지 않은 발행은 남길 이유가 없어
+        //    [기준에서 빼기] 대신 그 분기의 가장 최근 발행만 [발행 취소](삭제)할 수 있다. 더 오래된 발행은 이미
+        //    다음 정정의 기준으로 쓰였으므로(= 냈다) 취소할 수 없고, 뒤 기록이 참조하므로 지울 수도 없다.
         const st = r.status === '미제출'
-            ? `<span class="badge bg-light text-secondary border">빠짐</span> <button class="btn btn-sm btn-link py-0" onclick="window.toggleIssueStatus('${r.id}')">기준으로 되돌리기</button>`
-            : `<button class="btn btn-sm btn-link text-secondary py-0" onclick="window.toggleIssueStatus('${r.id}')" title="결재에 쓰지 않은 발행이면 비교 기준에서 뺍니다(기록은 남음)">기준에서 빼기</button>`;
+            ? '<span class="badge bg-light text-secondary border" title="예전 [기준에서 빼기]로 표시한 기록">제출 안 함(이전)</span>'
+            : window.canCancelIssue(r) ? `<button class="btn btn-sm btn-link text-danger py-0" onclick="window.cancelIssue('${r.id}')" title="행정실에 내지 않은 발행이면 취소합니다(기록 삭제). 가장 최근 발행만 취소할 수 있습니다.">발행 취소</button>` : '';
         return `<tr${r.status === '미제출' ? ' class="text-muted"' : ''}><td>${r.q}분기</td><td>${what}</td>` +
             `<td>${issTime(r.at[0])}</td>` +
             `<td class="text-start" style="white-space:normal; min-width:260px;">${reason}</td><td class="text-nowrap text-start">${r.manual && r.form === 'SET' ? '<span class="small text-muted">파일 없음(등록)</span> ' : ''}${files}</td><td class="text-nowrap">${st}</td></tr>`;
     }).join('');
 };
 
-window.toggleIssueStatus = function(id) {
-    const r = (window.issueLog || []).find(x => x.id === id); if (!r) return;
-    r.status = r.status === '미제출' ? '제출' : '미제출';
+// 그 분기의 가장 최근 기록(상태와 무관)일 때만 취소할 수 있다
+window.canCancelIssue = function(r) {
+    const log = window.issueLog || [];
+    return !!r && log.filter(x => x.q === r.q).pop() === r;
+};
+window.cancelIssue = async function(id) {
+    const log = window.issueLog || [];
+    const r = log.find(x => x.id === id);
+    if (!r || !window.canCancelIssue(r)) return window.showAlert('가장 최근 발행만 취소할 수 있습니다.');
+    const ok = await window.showConfirm(
+        `${r.q}분기 ${issTime(r.at[0])} 발행을 취소합니다.\n\n` +
+        `· 행정실에 내지 않은(결재받지 않은) 서류일 때만 취소하세요. 그때 받은 파일은 쓰지 마세요.\n` +
+        `· 발행 기록이 지워지고, 그 앞 발행이 다시 비교 기준이 됩니다. 다음 [서류 발행]은 그 앞 발행과 비교해 정정 서류를 만듭니다.\n\n취소할까요?`);
+    if (!ok) return;
+    window.issueLog = log.filter(x => x !== r);
+    unpackCache.clear();
+    if (typeof window.logActivity === 'function') window.logActivity(`발행 취소: ${r.q}분기 ${issTime(r.at[0])} 발행`);
     if (typeof window.save === 'function') window.save();
-    window.renderIssueLog(); if (typeof window.renderPreviewRef === "function") window.renderPreviewRef();
-    window.renderIssueStatus();
+    window.renderIssueLog(); window.renderIssueStatus();
+    if (typeof window.renderPreviewRef === 'function') window.renderPreviewRef();
+    if (typeof window.showToast === 'function') window.showToast(`${r.q}분기 ${issTime(r.at[0])} 발행을 취소했습니다.`);
+};
+
+// 💡 [2026-12-02] 되돌리기와 발행: 되돌리려는 작업 중 이미 발행한 서류에 들어간 것이 있으면 알린다(막지는 않는다 —
+//    되돌린 만큼이 다음 발행 때 정정 서류로 나간다). since = 되돌릴 작업 중 가장 이른 작업 시각.
+window.undoIssueWarning = function(since) {
+    const hit = {};
+    (window.issueLog || []).forEach(r => { if (r.status !== '미제출' && Date.parse(r.at[0]) > since) hit[r.q] = r.at[0]; });
+    const qs = Object.keys(hit).sort();
+    return qs.length ? `\n\n⚠ 이 중에는 이미 발행한 서류에 들어간 작업이 있습니다(${qs.map(q => `${q}분기 ${issTime(hit[q])} 발행`).join(', ')}).\n되돌리면 그 서류와 장부가 달라지고, 다음 [서류 발행] 때 정정 서류가 나갑니다.` : '';
 };
 
 // 그때 파일 다시 받기 — 저장된 숫자 그대로 만든다(서식 코드가 바뀌어도 그때 숫자가 나온다). 새 기록은 만들지 않는다.

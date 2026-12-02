@@ -205,18 +205,25 @@ test('[N2] [확인만 할게요]는 기록하지 않고, 취소는 아무것도 
     assert.equal(sheetIn(fileOf(dl3, 'REFUND'), '정정대조표').rows.length, sheetIn(fileOf(dl, 'REFUND'), '정정대조표').rows.length);
 });
 
-test('[N3] [기준에서 빼기] 한 발행은 비교 기준에서 빠진다', async () => {
+test('[N3] [발행 취소]: 가장 최근 발행만 취소(삭제)되고, 그 앞 발행이 다시 기준이 된다', async () => {
     const w = caseWorld();
     await issue(w);
     const first = w.issueLog[0];
     refund(w, '과학실험(A)');
     await issue(w);
-    w.toggleIssueStatus(w.issueLog[1].id);
+    const second = w.issueLog[1];
+    assert.equal(w.canCancelIssue(first), false, '뒤에 발행이 있는 기록을 취소할 수 있게 했다');
+    await w.cancelIssue(first.id);
+    assert.equal(w.issueLog.length, 2, '가장 최근이 아닌 발행이 취소됐다');
+    await w.cancelIssue(second.id);
+    assert.equal(w.issueLog.length, 1);
     assert.equal(w.latestSubmittedIssue(4), first);
     const dl = await issue(w);
-    assert.equal(w.issueLog.length, 3, '빠진 기록에 합쳐 버렸다');
-    assert.equal(w.issueLog[2].baseId, first.id);
+    assert.equal(w.issueLog.length, 2);
+    assert.equal(w.issueLog[1].baseId, first.id);
     assert.ok(sheetIn(fileOf(dl, 'REFUND'), '정정대조표').rows.some(r => r['강좌명'] === '과학실험(A)'));
+    // 다른 분기의 발행은 상관없다
+    assert.equal(w.canCancelIssue(w.issueLog[1]), true);
 });
 
 test('[N4] [기존에 낸 서류 등록]은 파일 없이 기록하고, 다음 발행의 정정 기준이 된다', async () => {
@@ -465,8 +472,8 @@ test('[O5] 환불 이력서 화면: 발행 전엔 미발행(다음 회차), 발�
     // [확인만]은 발행이 아니다
     w.answer = 'alt'; await issue(w);
     assert.equal(w.refundItems(4).find(x => x.e.course === '영어(A)').inStatement, false);
-    // [기준에서 빼기] 한 발행에 실린 환불은 다시 미발행으로 본다
-    w.toggleIssueStatus(w.issueLog[0].id);
+    // [발행 취소]한 발행에 실린 환불은 다시 미발행으로 본다
+    await w.cancelIssue(w.issueLog[0].id);
     assert.ok(w.refundItems(4).every(x => x.inStatement === false));
 });
 
@@ -603,4 +610,44 @@ test('[F4] 발행 사이에 학생이 빠져도 저장·불러오기 뒤 스냅�
     const { saved } = await simulateRestore(backupText(w));
     const w2 = await simulateReload(saved, ['app-utils.js', 'app-ui-export.js', 'app-xlsx.js', 'app-issue.js']);
     assert.equal(JSON.stringify(w2.issueLog), JSON.stringify(w.issueLog));
+});
+
+// ── 되돌리기와 발행 이력 (2026-12-02) ─────────────────────────────────────────
+test('[U1] 지웠다가 같은 내용으로 다시 넣은 환불은 새 환불이다(예전 발행 회차·3분할을 가져오지 않는다)', async () => {
+    const w = caseWorld();
+    refund(w, '과학실험(A)');
+    await issue(w);                                                    // 1회: 과학 환불
+    w.commitState(() => { w.E.find(e => e.course === '과학실험(A)').refunds = []; });
+    await issue(w);                                                    // 2회: 지워진 환불 정정
+    refund(w, '과학실험(A)');                                           // 같은 환불을 다시
+    const it = w.refundItems(4).find(x => x.e.course === '과학실험(A)');
+    assert.equal(it.inStatement, false, '다시 넣은 환불을 이미 낸 것으로 표시했다');
+    assert.equal(it.round, 3);
+    assert.match(w.pendingIssueQuarters()[0].text, /환불 1건/);
+    const dl = await issue(w);
+    assert.equal(refRow(fileOf(dl, 'REFUND'), '과학실험(A)')['발행회차'], '3회');
+});
+
+test('[U2] 발행하면 [다시 적용] 목록을 비운다(발행 뒤에 되돌린 작업이 말없이 돌아오지 않게)', async () => {
+    const w = caseWorld();
+    w.updateUndoButton = () => {}; w.renderAll = () => {};
+    refund(w, '과학실험(A)');
+    w.undoTo(w.undoPos - 1);
+    assert.ok(w.canRedoTo(w.undoPos), '되돌린 작업을 다시 적용할 수 있어야 한다(전제)');
+    await issue(w);
+    assert.equal(w.canRedoTo(w.undoPos), false, '발행한 뒤에도 다시 적용할 수 있다');
+    assert.ok(w.undoPos >= 0);
+});
+
+test('[U3] 이미 발행한 서류에 들어간 작업을 되돌리려 하면 알린다', async () => {
+    const w = caseWorld();
+    refund(w, '과학실험(A)');
+    const opAt = w.undoHistory[w.undoHistory.length - 1].at;
+    assert.equal(w.undoIssueWarning(opAt), '', '발행 전에는 경고하지 않는다');
+    await new Promise(r => setTimeout(r, 5));
+    await issue(w);
+    assert.match(w.undoIssueWarning(opAt), /4분기 .* 발행/);
+    await new Promise(r => setTimeout(r, 5));
+    refund(w, '영어(A)');
+    assert.equal(w.undoIssueWarning(w.undoHistory[w.undoHistory.length - 1].at), '', '발행 뒤에 한 작업은 경고하지 않는다');
 });

@@ -359,7 +359,8 @@ window.undoLastAction = async function() {
     }
     // 💡 실행 전에 "무엇을" 되돌리는지 먼저 보여주고 사용자가 직접 결정하게 한다.
     const labelText = window.undoHistory[i].label;
-    if (!(await window.showConfirm(`되돌릴 작업: "${labelText}"\n\n이 작업 이전 상태로 되돌리시겠습니까?`))) return;
+    const warn = typeof window.undoIssueWarning === 'function' ? window.undoIssueWarning(window.undoHistory[i].at) : '';
+    if (!(await window.showConfirm(`되돌릴 작업: "${labelText}"\n\n이 작업 이전 상태로 되돌리시겠습니까?${warn}`))) return;
     window.undoTo(i);
     if (typeof window.showToast === 'function') window.showToast(`"${labelText}" 작업을 되돌렸어요.`);
 };

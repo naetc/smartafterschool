@@ -188,7 +188,8 @@ window.renderHistory = function() {
 window.histUndo = async function(i) {
     if (!window.canUndoTo(i)) return window.renderHistory();
     const labels = window.undoHistory.slice(i, window.undoPos).map(e => e.label).reverse();
-    if (!(await window.showConfirm(`다음 작업 ${labels.length}개를 취소합니다:\n\n${labels.map(l => '· ' + l).join('\n')}\n\n취소한 작업은 새 작업을 하기 전까지 [다시 적용]할 수 있습니다.`))) return;
+    const warn = typeof window.undoIssueWarning === 'function' ? window.undoIssueWarning(Math.min(...window.undoHistory.slice(i, window.undoPos).map(e => e.at))) : '';
+    if (!(await window.showConfirm(`다음 작업 ${labels.length}개를 취소합니다:\n\n${labels.map(l => '· ' + l).join('\n')}\n\n취소한 작업은 새 작업을 하기 전까지 [다시 적용]할 수 있습니다.${warn}`))) return;
     window.undoTo(i);
     if (window.showToast) window.showToast(`작업 ${labels.length}개를 되돌렸어요.`);
     window.renderHistory();
