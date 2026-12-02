@@ -246,7 +246,9 @@ function checkXlFile(book, file) {
             if (sh.types[c] !== 'num' || (sh.nosum && sh.nosum[c])) return; // 단가처럼 더하지 않는 열
             const v = ws.getCell(tr, c + 1).value || {};
             const L = ws.getColumn(c + 1).letter;
-            if (v.formula !== `SUM(${L}${ds}:${L}${tr - 1})`) bad.push(`${sh.name} ${key}: 합계 수식 ${v.formula}`);
+            // 거름 단추가 있는 시트는 SUBTOTAL(109, …) — 거른 줄만 더한다(app-xlsx.js)
+            const want = ws.autoFilter ? `SUBTOTAL(109,${L}${ds}:${L}${tr - 1})` : `SUM(${L}${ds}:${L}${tr - 1})`;
+            if (v.formula !== want) bad.push(`${sh.name} ${key}: 합계 수식 ${v.formula}`);
             const sum = sh.rows.reduce((a, _, i) => a + (Number(ws.getCell(ds + i, c + 1).value) || 0), 0);
             if ((v.result ?? 0) !== sum) bad.push(`${sh.name} ${key}: 합계 값 ${v.result} != ${sum}`);
         });

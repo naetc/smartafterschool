@@ -17,7 +17,7 @@
      autoFilter: true면 머리행에 거름(필터) 단추 — 긴 명단을 부서·강좌별로 골라 보게
      plain: true면 제목 줄 없이 1행부터 머리글 — 시스템에 다시 올리는 업로드 양식용
      rows: [{ [key]: 값 }]                 ← 테스트가 붙잡는 값이 바로 이것이다
-     total: { label } | null               ← 합계 행. 숫자 열마다 SUM 수식으로 넣는다
+     total: { label } | null               ← 합계 행. 숫자 열마다 SUM 수식(autoFilter 시트는 SUBTOTAL(109))
    ⚠ 이 파일은 금액을 계산하지 않는다. 합계 행도 화면에 보일 값(result)은 rows를 더한 것이고,
      엑셀에서 열면 SUM 수식으로 다시 계산된다. 두 값은 같아야 하며 테스트가 확인한다.
    ========================================================================== */
@@ -141,7 +141,10 @@ window.XL = (function () {
                 if (c.type === 'num' && c.sum !== false) {
                     const L = ws.getColumn(i + 1).letter;
                     const result = sh.rows.reduce((a, row) => a + (Number(row[c.key]) || 0), 0);
-                    cell.value = { formula: `SUM(${L}${dataStart}:${L}${dataEnd})`, result };
+                    // 거름 단추가 있는 시트는 SUBTOTAL(109)로 — 거른 뒤 보이는 줄만 더한다(예: 환불 이력서를
+                    // 발행 회차 = 2회로 거르면 2회 합계). 거르지 않으면 SUM과 같은 값이다(2026-12-02).
+                    const fn = sh.autoFilter ? 'SUBTOTAL(109,' : 'SUM(';
+                    cell.value = { formula: `${fn}${L}${dataStart}:${L}${dataEnd})`, result };
                     cell.numFmt = S.NUM;
                     cell.alignment = { vertical: 'middle', horizontal: 'right' };
                 } else {

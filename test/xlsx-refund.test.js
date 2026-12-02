@@ -49,6 +49,26 @@ test('[환불 이력서] 학년·반·번호·연번은 숫자로 저장하되 �
     assert.equal(ws.getCell(ws.views[0].ySplit - 1, 9).value, '발행 회차');
 });
 
+test('[환불 이력서] 발행 회차 등으로 거를 수 있고, 합계는 거른 줄만 더한다(SUBTOTAL 109)', async () => {
+    const { w, q } = refundCases(15)[0];
+    const file = await exportFile(w, 'exRef', { q });
+    file.wb.worksheets.forEach(ws => {
+        const head = ws.views[0].ySplit;
+        const ds = head + 1;
+        let tr = ds; while (tr <= ws.rowCount && ws.getCell(tr, 1).value !== '합계') tr++;
+        if (tr > ws.rowCount) return; // 내역 없는 시트
+        assert.ok(ws.autoFilter, `${ws.name}: 거름 단추가 없다`);
+        // ExcelJS는 거름 범위를 "A6:R7" 꼴 문자열로 둔다
+        const m = String(ws.autoFilter).match(/^A(\d+):([A-Z]+)(\d+)$/);
+        assert.ok(m, `${ws.name}: 거름 범위 형식 ${ws.autoFilter}`);
+        assert.equal(Number(m[1]), head, `${ws.name}: 거름 단추가 머리행에 없다`);
+        assert.equal(Number(m[3]), tr - 1, `${ws.name}: 거름 범위에 합계 행이 들어갔거나 데이터가 빠졌다`);
+        assert.ok(ws.getColumn(m[2]).number >= 9, `${ws.name}: 발행 회차(9열)가 거름 범위 밖이다`);
+        assert.equal(ws.getCell(head, 9).value, '발행 회차');
+        assert.match(String((ws.getCell(tr, 10).value || {}).formula), /^SUBTOTAL\(109,/, `${ws.name}: 합계가 거른 줄만 더하지 않는다`);
+    });
+});
+
 test('[환불 이력서] 예산에서 나간 환불이 없는 시트는 안내 문구를 띄운다', async () => {
     // 초3 대상이 아닌 학생만 있는 시나리오를 찾는다
     for (const { w, q } of refundCases(40)) {
