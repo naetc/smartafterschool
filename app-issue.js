@@ -327,9 +327,10 @@ window.issueSnapshotDiff = function(a, b) {
 };
 
 // 비교 기준: 그 분기의 가장 최근 기록 중 기준에서 빼지 않은 것. 예전 서식별 기록도 스냅샷은 분기 전체라 그대로 쓴다.
+// 💡 [2026-12-02] 청구서 발행 기록(form 'INV')은 차수별 청구 장부라 여기서 빼고 따로 본다(invoiceLedger).
 window.latestSubmittedIssue = function(q) {
     const log = window.issueLog || [];
-    for (let i = log.length - 1; i >= 0; i--) if (log[i].q === q && log[i].status !== '미제출') return log[i];
+    for (let i = log.length - 1; i >= 0; i--) if (log[i].q === q && log[i].status !== '미제출' && log[i].form !== 'INV') return log[i];
     return null;
 };
 
@@ -424,10 +425,11 @@ window.applyIssueOrder = function(q, items) {
     return stmts.map(i => `${issTime(recs[i].at[0])} 발행`).concat(items.some(x => !x.inStatement) ? ['이번 발행'] : []);
 };
 
-// 지금 장부로 세 서류의 모델을 만든다(파일·기록 없음). 내역이 없는 서류는 null.
+// 지금 장부로 분기 서류의 모델을 만든다(파일·기록 없음). 내역이 없는 서류는 null.
+// 💡 [2026-12-02] 교육비 청구서는 차수마다 [청구서 발행]으로 따로 낸다(헌법 제5조 6항). 분기 서류는 수납요구서·환불 이력서.
 window.issueDocsNow = function(q) {
     const ref = window.refundSheets(q);
-    return { EDU: window.eduModel(q), INVOICE: window.invoiceModel(q), REFUND: ref ? { sheets: ref } : null };
+    return { EDU: window.eduModel(q), REFUND: ref ? { sheets: ref } : null };
 };
 
 // 발행 묶음을 만든다: 파일 목록([doc, file, sheets])과 정정 여부. 기록·다운로드는 하지 않는다.
@@ -436,12 +438,11 @@ window.buildIssueSet = function(q, tag = '') {
     const cur = window.issueSnapshot(q);
     const base = window.latestSubmittedIssue(q);
     const diff = base ? window.issueSnapshotDiff(base.snap, cur) : null;
-    const corr = diff && !diff.same
-        ? window.buildCorrectionModel(base, q, docs.INVOICE ? docs.INVOICE.sheets[0].rows : [])
-        : null;
+    // 💡 [2026-12-02] 교육비청구서정정 시트는 더 넣지 않는다 — 강사비 변동은 다음 청구서의 '이전 차수 정정분'으로 나간다.
+    //    두 서류에 같은 정정이 찍히면 행정실에서 두 번 반영할 수 있다(사용자 결정: 안내 한 줄만 남김).
+    const corr = diff && !diff.same ? window.buildCorrectionModel(base, q, null) : null;
     const files = [];
     if (docs.EDU) files.push({ doc: 'EDU', file: window.issueFileName('EDU', q, '', tag), sheets: docs.EDU.sheets });
-    if (docs.INVOICE) files.push({ doc: 'INVOICE', file: window.issueFileName('INVOICE', q, '', tag), sheets: docs.INVOICE.sheets });
     if (docs.REFUND || corr) {
         const kind = docs.REFUND && corr ? 'both' : corr ? 'corr' : 'refund';
         files.push({ doc: 'REFUND', file: window.issueFileName('REFUND', q, kind, tag),
@@ -492,6 +493,277 @@ window.recordIssueSet = function(set, { manual = false } = {}) {
     return rec;
 };
 
+// ==========================================================================
+// 교육비 청구서 = 차수별 청구 (2026-12-02, 헌법 제5조 6항 — 설계_발행이력.md §14)
+//   [왜] 교육비 청구서만 차수마다 행정실에 낸다(사용자). 낸 뒤 그 차수 금액이 바뀌면 낸 청구서를 다시 내지 않고,
+//   다음 청구서에서 '이전 차수 정정분'으로 더하거나 뺀다(사용자 결정 2026-12-02 — "나 방법으로 가자").
+//   [무엇을] · [N차수 청구서 발행] 1회 = 기록 1건(form 'INV'): 이번에 청구한 차수의 부서별 금액(bill), 함께 실은
+//              정정분(corr), 그때 받은 파일. 발행하면 그 분기 1~N차수를 잠근다(발행 = 마감).
+//            · 파일은 지금처럼 분기 합산 + 1·2·3차수를 모두 담되, 이번 청구 차수를 맨 앞에 두고 탭마다 상태
+//              (이번 청구 / 청구함 / 예정 / 참고용)를 제목에 적는다(사용자 결정 — "분기별 차수별 탭으로 한번에").
+//            · 청구한 금액 = 예전 방식 발행(분기 청구서 파일 안의 차수별 청구서) + INV 기록의 bill + corr.
+//            · 정정분 = 지금 청구서 금액 − 청구한 금액(청구한 차수만, 이번 청구서의 분기까지).
+//            · 모든 차수를 청구한 분기의 정정분은 다음 분기 첫 청구서에 싣는다. 다음 분기가 없으면(4분기)
+//              정정분만 담은 '정정 청구서'를 따로 낸다.
+//   ⚠ 금액을 계산하지 않는다. 청구서 행(invoiceDeptRows)을 옮기고 빼기만 한다.
+// ==========================================================================
+const INV_KEYS = ['청구인원', '원가_수강료(계)', '원가_강사료', '원가_수용비', '초3공제_수강료(계)', '초3공제_강사료', '초3공제_수용비',
+    '자유공제_수강료(계)', '자유공제_강사료', '자유공제_수용비', '자부담_최종청구(계)', '자부담_강사료', '자부담_수용비'];
+window.INV_KEYS = INV_KEYS;
+const invZero = () => INV_KEYS.map(() => 0);
+const rowsToMap = rows => { const m = {}; (rows || []).forEach(r => { m[r['부서명']] = INV_KEYS.map(k => r[k] || 0); }); return m; };
+const addMap = (into, m, sign = 1) => {
+    Object.entries(m || {}).forEach(([d, v]) => { const t = (into[d] = into[d] || invZero()); v.forEach((x, i) => { t[i] += sign * (x || 0); }); });
+    return into;
+};
+const sessKey = (q, s) => `${q}|${s}`;
+const fmtW = n => (window.fmt ? window.fmt(n) : String(n));
+const signW = n => `${n > 0 ? '+' : ''}${fmtW(n)}`;
+
+// 청구 장부: billed = { 'q|s': { 부서: [INV_KEYS 값] } }(청구한 차수는 내역이 없어도 열쇠가 있다), when = { 'q|s': 처음 청구 시각 }
+window.invoiceLedger = function() {
+    const billed = {}, when = {};
+    const log = (window.issueLog || []).filter(r => r.status !== '미제출');
+    for (let q = 1; q <= 4; q++) {
+        // 예전 방식(v261201a~e): 분기 [서류 발행] 파일 하나에 분기 합산과 차수별 청구서를 모두 담아 냈다 → 가장 최근 것이 청구한 금액
+        const legacy = log.filter(r => r.q === q && r.form === 'SET' && r.docs && r.docs.INVOICE).pop();
+        if (!legacy) continue;
+        (window.issueDocSheets(legacy, 'INVOICE') || []).forEach(sh => {
+            const m = sh && /^청구서\((\d+)차수\)$/.exec(sh.name);
+            if (m) { billed[sessKey(q, +m[1])] = rowsToMap(sh.rows); when[sessKey(q, +m[1])] = issTime(legacy.at[0]); }
+        });
+    }
+    log.filter(r => r.form === 'INV').forEach(r => {
+        Object.entries(r.bill || {}).forEach(([k, m]) => { billed[k] = addMap(billed[k] || {}, m); if (!when[k]) when[k] = issTime(r.at[0]); });
+        Object.entries(r.corr || {}).forEach(([k, m]) => { billed[k] = addMap(billed[k] || {}, m); });
+    });
+    return { billed, when };
+};
+window.billedSessions = function(q, billed = window.invoiceLedger().billed) {
+    return Object.keys(billed).filter(k => k.startsWith(q + '|')).map(k => +k.split('|')[1]).sort((a, b) => a - b);
+};
+// 다음에 청구할 차수(1부터). 다 청구했으면 0.
+window.nextInvoiceSess = function(q, billed = window.invoiceLedger().billed) {
+    const done = window.billedSessions(q, billed);
+    const next = (done.length ? done[done.length - 1] : 0) + 1;
+    return window.invoiceSessionNos(q).includes(next) ? next : 0;
+};
+// 이전 차수 정정분: 청구한 차수 중 지금 청구서 금액이 청구한 금액과 다른 부서(upToQ 분기까지)
+window.pendingInvoiceCorrections = function(upToQ = 4, billed = window.invoiceLedger().billed) {
+    const out = [];
+    Object.keys(billed).map(k => k.split('|').map(Number)).filter(([q]) => q <= upToQ)
+        .sort((a, b) => a[0] - b[0] || a[1] - b[1]).forEach(([q, s]) => {
+            const b = billed[sessKey(q, s)] || {}, a = rowsToMap(window.invoiceDeptRows(q, s));
+            [...new Set([...Object.keys(b), ...Object.keys(a)])].sort().forEach(dept => {
+                const bv = b[dept] || invZero(), av = a[dept] || invZero();
+                const delta = av.map((x, i) => x - bv[i]);
+                if (delta.some(x => x !== 0)) out.push({ q, s, dept, before: bv, after: av, delta });
+            });
+        });
+    return out;
+};
+const corrCost = corr => corr.reduce((a, c) => a + c.delta[1], 0);   // 원가(계) 증감 합
+const laterQuarterHasSess = q => { for (let x = q + 1; x <= 4; x++) if (window.invoiceSessionNos(x).length) return true; return false; };
+
+// [이전 차수 정정분] 시트
+const INV_GROUPS = [['원가', '원가_수강료(계)', '수강료 원가', 'base'], ['초3공제', '초3공제_수강료(계)', '초3 공제', 'cho3'],
+    ['자유공제', '자유공제_수강료(계)', '자유 공제', 'free'], ['자부담', '자부담_최종청구(계)', '자부담(수납액)', 'self']];
+const vIdx = k => INV_KEYS.indexOf(k);
+window.invoiceCorrSheet = function(corr, sub) {
+    const rows = corr.map(c => {
+        const row = { '분기': `${c.q}분기`, '차수': `${c.s}차수`, '부서명': c.dept, '인원_b': c.before[0], '인원_a': c.after[0] };
+        INV_GROUPS.forEach(([p, sumKey]) => {
+            row[`${p}_b`] = c.before[vIdx(sumKey)]; row[`${p}_a`] = c.after[vIdx(sumKey)]; row[`${p}_d`] = c.delta[vIdx(sumKey)];
+            row[`${p}_i`] = c.delta[vIdx(`${p}_강사료`)]; row[`${p}_m`] = c.delta[vIdx(`${p}_수용비`)];
+        });
+        return row;
+    });
+    const grp = (p, label, tone) => [
+        { key: `${p}_b`, group: label, label: '당초(계)', type: 'num', tone, width: 11 },
+        { key: `${p}_a`, group: label, label: '정정(계)', type: 'num', tone, width: 11 },
+        { key: `${p}_d`, group: label, label: '증감(계)', type: 'num', tone, width: 10 },
+        { key: `${p}_i`, group: label, label: '강사료 증감', type: 'num', tone, width: 10 },
+        { key: `${p}_m`, group: label, label: '수용비 증감', type: 'num', tone, width: 10 },
+    ];
+    return {
+        name: '이전 차수 정정분', title: '교육비 청구서 — 이전 차수 정정분', sub,
+        columns: [
+            { key: '분기', label: '분기', type: 'text', width: 7 },
+            { key: '차수', label: '차수', type: 'text', width: 7 },
+            { key: '부서명', label: '부서명', type: 'text', align: 'left', width: 16 },
+            { key: '인원_b', group: '청구인원', label: '당초', type: 'num', width: 7 },
+            { key: '인원_a', group: '청구인원', label: '정정', type: 'num', width: 7 },
+            ...INV_GROUPS.flatMap(([p, , label, tone]) => grp(p, label, tone)),
+        ],
+        rows, total: { label: '합계' }, freezeCols: 3,
+        emptyText: '청구한 뒤 금액이 바뀐 차수가 없습니다.',
+        notes: [
+            '· 당초 = 그 차수에 이미 청구한 금액(전에 정정분을 실었으면 그것까지 더한 금액), 정정 = 지금 금액. 증감만큼 이번 지급액에 더하거나 뺍니다.',
+            '· 청구한 뒤 잠금을 풀고 환불·조정 등을 하면 생깁니다. 이미 낸 청구서는 다시 내지 않습니다.',
+        ],
+    };
+};
+// [지급액 요약] 시트: 부서마다 이번 청구 + 이전 차수 정정분 = 이번 지급액
+window.invoicePaySheet = function(billRows, corr, label, sub) {
+    const cur = rowsToMap(billRows), cm = {};
+    corr.forEach(c => addMap(cm, { [c.dept]: c.delta }));
+    const depts = [...new Set([...Object.keys(cur), ...Object.keys(cm)])].sort();
+    const mk = (dept, kind, v) => { const r = { '부서명': dept, '구분': kind }; INV_KEYS.forEach((k, i) => { if (i) r[k] = v[i]; }); return r; };
+    const rows = [], tc = invZero(), tk = invZero(), tp = invZero();
+    depts.forEach(d => {
+        const c = cur[d] || invZero(), k = cm[d] || invZero(), p = c.map((x, i) => x + k[i]);
+        rows.push(mk(d, label, c));
+        if (cm[d]) rows.push(mk(d, '이전 차수 정정분', k));
+        rows.push(mk(d, '이번 지급액', p));
+        c.forEach((x, i) => { tc[i] += x; tk[i] += k[i]; tp[i] += p[i]; });
+    });
+    rows.push(mk('합계', label, tc), mk('합계', '이전 차수 정정분', tk), mk('합계', '이번 지급액', tp));
+    const trio = (prefix, sumKey, group, tone) => [
+        { key: sumKey, group, label: '계', type: 'num', tone, width: 12 },
+        { key: `${prefix}_강사료`, group, label: '강사료', type: 'num', tone, width: 11 },
+        { key: `${prefix}_수용비`, group, label: '수용비', type: 'num', tone, width: 10 },
+    ];
+    return {
+        name: '지급액 요약', title: '교육비 청구서 — 이번 지급액 요약', sub,
+        columns: [
+            { key: '부서명', label: '부서명', type: 'text', align: 'left', width: 16 },
+            { key: '구분', label: '구분', type: 'text', align: 'left', width: 16 },
+            ...INV_GROUPS.flatMap(([p, sumKey, glabel, tone]) => trio(p, sumKey, glabel, tone)),
+        ],
+        rows, total: null, freezeCols: 2,
+        notes: ['· 부서마다 이번 지급액 = 이번 청구 + 이전 차수 정정분. 맨 아래 세 줄이 전체 합계입니다.'],
+    };
+};
+
+// 청구서 파일: 이번 청구 차수 → (정정분 → 지급액 요약) → 나머지 차수 → 분기 합산(참고용). 탭 제목에 상태를 적는다.
+//   billed·when은 이번 발행 전의 청구 장부. 내역이 하나도 없으면 null.
+window.invoiceIssueModel = function(q, N, corr, billed, when = {}) {
+    const sheets = [];
+    const tag = (pair, text) => { pair.forEach(sh => { sh.title = `${sh.title} 【${text}】`; }); return pair; };
+    const sub0 = `${q}분기 · ${N ? `${N}차수 청구` : '정정 청구(청구할 차수 없음)'} · 단위: 원`;
+    if (N) { const b = window.invoiceSheets(q, N); if (b) sheets.push(...tag(b, '이번 청구')); }
+    if (corr.length) {
+        sheets.push(window.invoiceCorrSheet(corr, sub0));
+        sheets.push(window.invoicePaySheet(N ? window.invoiceDeptRows(q, N) : [], corr, N ? `${N}차수 청구` : '이번 청구 없음', sub0));
+    }
+    const nos = window.invoiceSessionNos(q);
+    nos.filter(s => s !== N).forEach(s => {
+        const b = window.invoiceSheets(q, s); if (!b) return;
+        const k = sessKey(q, s);
+        sheets.push(...tag(b, billed[k] ? `청구함${when[k] ? ` · ${when[k]}` : ''}` : '예정 — 아직 청구하지 않음, 바뀔 수 있음'));
+    });
+    const all = window.invoiceSheets(q, 'ALL');
+    if (all) {
+        const done = nos.filter(s => s === N || billed[sessKey(q, s)]);
+        const cost = s => window.invoiceDeptRows(q, s).reduce((a, r) => a + (r['원가_수강료(계)'] || 0), 0);
+        const doneCost = done.reduce((a, s) => a + cost(s), 0), allCost = all[0].rows.reduce((a, r) => a + (r['원가_수강료(계)'] || 0), 0);
+        all[0].notes = all[0].notes.concat([`· 참고용: 이 분기에서 청구한 차수(${done.length ? done.map(s => s + '차수').join('·') : '없음'})의 지금 원가 합계 ${fmtW(doneCost)}원` +
+            (allCost !== doneCost ? `, 아직 청구하지 않은 차수 ${fmtW(allCost - doneCost)}원.` : ' — 분기 합산과 같습니다.')]);
+        sheets.push(...tag(all, '분기 합산 · 참고용'));
+    }
+    return sheets.length ? { sheets } : null;
+};
+window.invoiceIssueFileName = function(q, N, tag = '') {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    return `${q}분기_교육비청구서_${N ? `${N}차수` : '정정'}_${p(d.getMonth() + 1)}${p(d.getDate())}${tag}.xlsx`;
+};
+
+// 지금 청구 상태(화면·버튼용)
+window.invoiceIssuePlan = function(q) {
+    const { billed, when } = window.invoiceLedger();
+    const N = window.nextInvoiceSess(q, billed);
+    const corr = window.pendingInvoiceCorrections(q, billed);
+    const corrAll = window.pendingInvoiceCorrections(4, billed);
+    const canCorrOnly = !N && corr.length > 0 && !laterQuarterHasSess(q);
+    return { q, N, corr, corrAll, billed, when, canCorrOnly, nos: window.invoiceSessionNos(q) };
+};
+
+// 청구 기록을 남기고, 청구한 차수를 잠근다(이번 분기까지, 분기마다 청구한 마지막 차수까지).
+window.recordInvoiceIssue = function(q, N, corr, model, file, { manual = false } = {}) {
+    window.issueLog = window.issueLog || [];
+    const bill = {};
+    if (N) bill[sessKey(q, N)] = rowsToMap(window.invoiceDeptRows(q, N));
+    const c = {};
+    corr.forEach(x => { const k = sessKey(x.q, x.s); c[k] = addMap(c[k] || {}, { [x.dept]: x.delta }); });
+    const rec = {
+        id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        form: 'INV', q, sess: N || 0, at: [new Date().toISOString()], status: '제출', manual: !!manual,
+        ver: window.APP_VERSION || '', bill, corr: c,
+        docs: model ? { INVOICE: { file, sheets: JSON.parse(JSON.stringify(model.sheets)) } } : {},
+    };
+    rec.hash = issDigest(JSON.stringify([bill, c]));
+    const prev = window.issueLog.filter(r => r.q === q && r.form === 'INV' && r.fmt === 2 && r.docs && r.docs.INVOICE).pop() || null;
+    packDocs(rec, prev);
+    window.issueLog.push(rec);
+    if (Array.isArray(window.undoHistory) && window.undoPos < window.undoHistory.length) {
+        window.undoHistory.length = window.undoPos; window.undoTip = null;
+        if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
+    }
+    // 발행 = 마감: 분기마다 청구한 마지막 차수까지 잠근다(풀었던 차수도 다시 잠긴다)
+    const billedNow = window.invoiceLedger().billed;
+    rec.locked = [];
+    for (let x = 1; x <= q; x++) {
+        const ss = window.billedSessions(x, billedNow);
+        if (ss.length) rec.locked.push(...window.lockSessionsUpTo(x, ss[ss.length - 1], `${x}분기 1~${ss[ss.length - 1]}차수 잠금(청구서 발행)`));
+    }
+    if (typeof window.logActivity === 'function') window.logActivity(`청구서 발행: ${q}분기 ${N ? `${N}차수` : '정정'}${corr.length ? ` (이전 차수 정정분 ${corr.length}건)` : ''}${manual ? ' — 기존에 낸 청구서 등록' : ''}`);
+    if (typeof window.save === 'function') window.save();
+    return rec;
+};
+
+// ── [N차수 청구서 발행] 버튼 ───────────────────────────────────────────────
+window.issueInvoice = async function() {
+    const q = window.gQ;
+    const plan = window.invoiceIssuePlan(q);
+    const { N, corr, billed, when } = plan;
+    if (!N && !plan.canCorrOnly) {
+        const last = (window.issueLog || []).filter(r => r.q === q && r.form === 'INV' && r.docs && r.docs.INVOICE).pop();
+        return window.showAlert(!plan.nos.length ? `${q}분기에 청구할 내역이 없습니다.`
+            : corr.length ? `${q}분기는 모든 차수를 청구했습니다.\n\n청구한 뒤 바뀐 금액(정정분 ${corr.length}건, 원가 ${signW(corrCost(corr))}원)은 다음 분기 첫 청구서에 "이전 차수 정정분"으로 실립니다.`
+            : `${q}분기는 모든 차수를 청구했고, 청구한 뒤 바뀐 금액도 없습니다.${last ? '\n\n그때 받은 파일은 [발행 이력]에서 다시 받을 수 있습니다.' : ''}`);
+    }
+    const model = window.invoiceIssueModel(q, N, corr, billed, when);
+    if (!model) return window.showAlert(`${q}분기에 청구할 내역이 없습니다.`);
+    // 잠길 차수(분기마다 청구한 마지막 차수까지, 아직 안 잠긴 것)
+    const closed = (window.SysSet && window.SysSet.closedSess) || {};
+    const lockText = [];
+    for (let x = 1; x <= q; x++) {
+        const ss = window.billedSessions(x, billed).concat(x === q && N ? [N] : []);
+        if (!ss.length) continue;
+        const top = Math.max(...ss), todo = [];
+        for (let s = 1; s <= top; s++) if (!closed[`${x}_${s - 1}`]) todo.push(s);
+        if (todo.length) lockText.push(`${x}분기 ${todo.join('·')}차수`);
+    }
+    const what = N ? `${q}분기 ${N}차수 교육비 청구서` : `${q}분기 정정 청구서(이전 차수 정정분만)`;
+    const ans = await window.showChoice(
+        `${what}를 발행합니다.\n` +
+        (corr.length ? `· 이전 차수 정정분 ${corr.length}건(원가 ${signW(corrCost(corr))}원)을 함께 싣습니다.\n` : '') +
+        (lockText.length ? `· 발행하면 ${lockText.join(', ')}가 잠깁니다. 잠긴 차수를 고치려 하면 풀지 묻습니다.\n` : '') +
+        `\n[청구서 발행]\n파일을 받고 발행을 기록합니다.\n\n[확인만 할게요]\n지금 숫자로 파일만 받아 봅니다. 기록하지 않고 잠그지도 않습니다.`,
+        { ok: '청구서 발행', alt: '확인만 할게요' });
+    if (!ans) return null;
+    let file = window.invoiceIssueFileName(q, N);
+    let rec = null;
+    if (ans === 'ok') {
+        rec = window.recordInvoiceIssue(q, N, corr, model, file);
+    } else {
+        file = window.invoiceIssueFileName(q, N, '_확인용');
+        model.sheets.forEach(sh => { sh.title = `(확인용 — 제출 기록 없음) ${sh.title || ''}`; });
+    }
+    window.renderIssueStatus(); window.renderIssueLog();
+    if (window.__issueNoFile) return rec;
+    await window.XL.download(model, file);
+    if (rec && typeof window.autoBackup === 'function') await window.autoBackup('청구서발행');
+    return rec;
+};
+
+// 이 기능 전에 이미 낸 청구서: 아직 청구 기록이 없는 차수를 지금 숫자로 '청구함' 등록(파일 없음)하고 잠근다.
+window.recordInvoiceAsIssued = function(q) {
+    let n = 0, N;
+    while ((N = window.nextInvoiceSess(q, window.invoiceLedger().billed))) { window.recordInvoiceIssue(q, N, [], null, '', { manual: true }); n++; }
+    return n;
+};
+
 // ── [서류 발행] 버튼 ────────────────────────────────────────────────────────
 window.issueDocuments = async function() {
     const q = window.gQ;
@@ -501,12 +773,12 @@ window.issueDocuments = async function() {
     // 💡 [2026-12-01] 지난 발행과 숫자가 같으면 다시 발행하지 않는다(같은 서류를 두 번 낼 일이 없다 — 사용자 결정).
     //    그때 낸 파일이 필요하면 그대로 다시 받게 한다. 파일 없이 '등록'만 한 기록이면 파일을 받아야 하니 발행한다.
     const b0 = set.base;
-    if (b0 && b0.form === 'SET' && !b0.manual && set.diff && set.diff.same && window.issueSetHash(set) === b0.hash) {
+    if (b0 && b0.form === 'SET' && !b0.manual && set.diff && set.diff.same && sameAsIssued(set, b0)) {
         const ans = await window.showChoice(
             `${q}분기 서류는 ${issTime(b0.at[0])}에 이미 발행했고, 그 뒤로 바뀐 금액이 없습니다.\n\n` +
             `다시 발행할 필요가 없습니다. 그때 낸 파일이 필요하면 [그때 파일 다시 받기]를 누르세요(기록은 남지 않습니다).`,
             { ok: '그때 파일 다시 받기', cancel: '닫기' });
-        if (ans === 'ok' && !window.__issueNoFile) for (const [k] of ISSUE_DOCS) if (b0.docs[k]) await window.redownloadIssue(b0.id, k);
+        if (ans === 'ok' && !window.__issueNoFile) for (const k of ['EDU', 'REFUND']) if (b0.docs[k]) await window.redownloadIssue(b0.id, k);
         return null;
     }
     let mode = 'submit';
@@ -514,7 +786,7 @@ window.issueDocuments = async function() {
         const when = issTime(set.base.at[set.base.at.length - 1]);
         const ans = await window.showChoice(
             `${q}분기 서류를 마지막으로 발행한 ${when} 이후 금액이 바뀌었습니다.\n· ${window.issueReasonText(window.issueChangeReasons(set.base.snap, set.cur), set.cur.names)}\n\n` +
-            `[제출용으로 발행]\n세 서류와 함께, 바뀐 부분을 정리한 정정 서류(환불 이력서 파일 뒤쪽 시트)를 받고 이번 발행을 기록합니다. 다음 비교는 이번 발행이 기준이 됩니다.\n\n` +
+            `[제출용으로 발행]\n수납요구서·환불 이력서와 함께, 바뀐 부분을 정리한 정정 서류(환불 이력서 파일 뒤쪽 시트)를 받고 이번 발행을 기록합니다. 다음 비교는 이번 발행이 기준이 됩니다.\n(강사비 변동은 여기가 아니라 다음 교육비 청구서의 "이전 차수 정정분"으로 나갑니다.)\n\n` +
             `[확인만 할게요]\n지금 숫자로 파일만 받아 봅니다. 기록하지 않으니 기준은 그대로입니다.`,
             { ok: '제출용으로 발행', alt: '확인만 할게요' });
         if (!ans) return;
@@ -532,9 +804,18 @@ window.issueDocuments = async function() {
     if (mode === 'submit') {
         // 💡 발행 기록이 담긴 백업을 바로 남긴다(백업 폴더를 정해 두었을 때, app-backup.js)
         if (typeof window.autoBackup === 'function') await window.autoBackup('서류발행');
-        window.suggestQuarterLock(q);
     }
     return set;
+};
+
+// 지금 만든 분기 서류가 그때 낸 서류와 같은가(청구서는 빼고 — 예전 기록엔 함께 들어 있다)
+const sameAsIssued = (set, b) => {
+    const mine = set.files.map(f => [f.doc, (f.doc === 'REFUND' ? f.sheets.slice(0, f.nBase) : f.sheets).map(s => [s.name, s.rows])]);
+    const theirs = ['EDU', 'REFUND'].filter(k => b.docs && b.docs[k]).map(k => {
+        const sh = window.issueDocSheets(b, k) || [];
+        return [k, sh.slice(0, k === 'REFUND' ? b.docs.REFUND.nBase : sh.length).map(s => [s.name, s.rows])];
+    }).filter(([k, sh]) => sh.length);
+    return JSON.stringify(mine) === JSON.stringify(theirs);
 };
 
 // 💡 [2026-12-01] 발행한 뒤 금액이 바뀐 분기들(모든 분기). 4분기를 작업하다 3분기 학생을 환불하면
@@ -557,7 +838,7 @@ const otherQuartersHtml = q => window.pendingIssueQuarters().filter(p => p.q !==
 window.renderIssueStatus = function() {
     const box = window.$ && window.$('issStatus'); if (!box) return;
     const q = window.gQ;
-    const others = otherQuartersHtml(q);
+    const others = otherQuartersHtml(q) + invoiceStatusHtml(q);
     const rec = window.latestSubmittedIssue(q);
     if (!rec) {
         box.innerHTML = `<span class="small text-muted"><i class="bi bi-clock-history"></i> ${q}분기 발행 기록 없음 — [서류 발행]을 누르면 첫 발행으로 기록됩니다.</span>` + others;
@@ -572,6 +853,23 @@ window.renderIssueStatus = function() {
     box.innerHTML += others;
 };
 
+// 청구 상태 줄과 [청구서 발행] 버튼 글자
+const invoiceStatusHtml = q => {
+    const p = window.invoiceIssuePlan(q);
+    const btn = window.$ && window.$('btnIssueInvoice');
+    if (btn && btn.dataset.busy !== '1') btn.innerHTML = `<i class="bi bi-receipt"></i> ${p.N ? `${p.N}차수 청구서 발행` : p.canCorrOnly ? '정정 청구서 발행' : '청구서 발행'}`;
+    if (!p.nos.length) return '';
+    const chips = p.nos.map(s => {
+        const k = sessKey(q, s);
+        return p.billed[k] ? `<span class="badge bg-success bg-opacity-75" title="${issEsc(p.when[k] || '')} 청구">${s}차수 청구함</span>`
+            : s === p.N ? `<span class="badge bg-primary">${s}차수 다음 청구</span>` : `<span class="badge bg-light text-secondary border">${s}차수 예정</span>`;
+    }).join(' ');
+    const others = p.corrAll.filter(c => c.q > q);
+    const corrTxt = p.corr.length ? ` · <span class="text-danger fw-bold">이전 차수 정정분 ${p.corr.length}건(원가 ${signW(corrCost(p.corr))}원) — ${p.N ? `${p.N}차수 청구서에 함께 실립니다` : p.canCorrOnly ? '[정정 청구서 발행]으로 냅니다' : '다음 분기 첫 청구서에 실립니다'}</span>` : '';
+    const otherTxt = others.length ? ` · <span class="text-danger">${[...new Set(others.map(c => c.q))].join('·')}분기에도 정정분이 있습니다</span>` : '';
+    return `<div class="small mt-1"><i class="bi bi-receipt text-primary"></i> ${q}분기 교육비 청구서: ${chips}${corrTxt}${otherTxt}</div>`;
+};
+
 // ── 화면: [발행 이력] 탭 ────────────────────────────────────────────────────
 window.renderIssueLog = function() {
     const body = window.$ && window.$('prev_iss'); if (!body) return;
@@ -581,11 +879,20 @@ window.renderIssueLog = function() {
     const pendRows = pend.map(p => `<tr class="table-warning"><td>${p.q}분기</td><td><span class="badge bg-warning text-dark">미발행 변경</span></td><td>-</td>`
         + `<td class="text-start" style="white-space:normal; min-width:260px;">${issEsc(p.text)}</td>`
         + `<td colspan="2" class="text-start small">${p.q === window.gQ ? '위쪽 [서류 발행]을 누르면 정정 서류와 함께 나갑니다' : `<button class="btn btn-sm btn-outline-danger py-0" onclick="setQTab(${p.q})">${p.q}분기로 바꾸기</button> 뒤 [서류 발행]`}</td></tr>`).join('');
-    if (!log.length) { body.innerHTML = `<tr><td colspan="6" class="py-5 text-muted bg-light">아직 발행 기록이 없습니다. [서류 발행]을 누르면 여기에 쌓입니다.</td></tr>`; return; }
-    body.innerHTML = pendRows + log.map(r => {
+    const pc = window.pendingInvoiceCorrections(4);
+    const pcRow = pc.length ? `<tr class="table-warning"><td>${[...new Set(pc.map(c => c.q))].join('·')}분기</td><td><span class="badge bg-warning text-dark">청구 정정분 대기</span></td><td>-</td>`
+        + `<td class="text-start" style="white-space:normal; min-width:260px;">${issEsc(corrText(pc))}</td><td colspan="2" class="text-start small">다음 [청구서 발행] 때 "이전 차수 정정분"으로 실립니다</td></tr>` : '';
+    if (!log.length) { body.innerHTML = `<tr><td colspan="6" class="py-5 text-muted bg-light">아직 발행 기록이 없습니다. [서류 발행]·[청구서 발행]을 누르면 여기에 쌓입니다.</td></tr>`; return; }
+    body.innerHTML = pendRows + pcRow + log.map(r => {
         const base = r.baseId ? findRec(r.baseId) : null;
         let what, reason;
-        if (r.form === 'SET') {
+        if (r.form === 'INV') {
+            what = r.manual ? '<span class="badge bg-light text-secondary border" title="파일 없이 기록만 남긴 것">기존 청구 등록</span>'
+                : r.sess ? `<span class="badge bg-info text-dark">${r.sess}차수 청구서</span>` : '<span class="badge bg-danger">정정 청구서</span>';
+            const cs = [];
+            Object.entries(r.corr || {}).forEach(([k, m]) => { const [cq, cs2] = k.split('|'); Object.entries(m).forEach(([dept, v]) => cs.push({ q: +cq, s: +cs2, dept, delta: v })); });
+            reason = cs.length ? issEsc('이전 차수 정정분 ' + corrText(cs)) : r.manual ? '<span class="text-muted">이미 낸 청구서의 숫자를 청구한 금액으로 등록</span>' : '<span class="text-muted">-</span>';
+        } else if (r.form === 'SET') {
             what = r.manual ? '<span class="badge bg-light text-secondary border" title="파일 없이 기록만 남긴 것">기존 서류 등록</span>'
                 : !base ? '<span class="badge bg-primary">첫 발행</span>'
                 : r.kind === '정정' ? '<span class="badge bg-danger">정정 발행</span>'
@@ -598,7 +905,9 @@ window.renderIssueLog = function() {
             reason = base && base.snap ? issEsc(window.issueReasonText(window.issueChangeReasons(base.snap, r.snap), r.snap.names)) : '<span class="text-muted">-</span>';
         }
         const btn = (doc, label, title) => `<button class="btn btn-sm btn-outline-primary py-0" onclick="window.runExport(this, () => window.redownloadIssue('${r.id}'${doc ? `, '${doc}'` : ''}))" title="${title}">${label}</button>`;
-        const files = r.form === 'SET'
+        const files = r.form === 'INV'
+            ? (r.docs && r.docs.INVOICE ? btn('INVOICE', '교육비 청구서', `${window.escHtml(r.docs.INVOICE.file)} — 그때 찍힌 숫자 그대로 다시 받습니다(새 기록을 만들지 않음)`) : '')
+            : r.form === 'SET'
             ? ISSUE_DOCS.filter(([k]) => r.docs && r.docs[k]).map(([k, label]) => btn(k,
                 k === 'REFUND' && r.kind === '정정' ? (r.docs.REFUND.nBase ? '환불·정정' : '정정 서류') : label,
                 `${window.escHtml(r.docs[k].file)} — 그때 찍힌 숫자 그대로 다시 받습니다(새 기록을 만들지 않음)`)).join(' ')
@@ -611,26 +920,38 @@ window.renderIssueLog = function() {
             : window.canCancelIssue(r) ? `<button class="btn btn-sm btn-link text-danger py-0" onclick="window.cancelIssue('${r.id}')" title="행정실에 내지 않은 발행이면 취소합니다(기록 삭제). 가장 최근 발행만 취소할 수 있습니다.">발행 취소</button>` : '';
         return `<tr${r.status === '미제출' ? ' class="text-muted"' : ''}><td>${r.q}분기</td><td>${what}</td>` +
             `<td>${issTime(r.at[0])}</td>` +
-            `<td class="text-start" style="white-space:normal; min-width:260px;">${reason}</td><td class="text-nowrap text-start">${r.manual && r.form === 'SET' ? '<span class="small text-muted">파일 없음(등록)</span> ' : ''}${files}</td><td class="text-nowrap">${st}</td></tr>`;
+            `<td class="text-start" style="white-space:normal; min-width:260px;">${reason}</td><td class="text-nowrap text-start">${r.manual && (r.form === 'SET' || r.form === 'INV') ? '<span class="small text-muted">파일 없음(등록)</span> ' : ''}${files}</td><td class="text-nowrap">${st}</td></tr>`;
     }).join('');
 };
+// "2건(4분기 1차수 과학실험 원가 −100,000 외 1건)"
+const corrText = cs => `${cs.length}건(${cs[0].q}분기 ${cs[0].s}차수 ${cs[0].dept} 원가 ${signW(cs[0].delta[1])}원${cs.length > 1 ? ` 외 ${cs.length - 1}건` : ''}) · 합계 원가 ${signW(corrCost(cs))}원`;
 
-// 그 분기의 가장 최근 기록(상태와 무관)일 때만 취소할 수 있다
+// 그 분기의 가장 최근 기록(상태와 무관)일 때만 취소할 수 있다.
+// 💡 [2026-12-02] 청구서 기록(INV)은 분기와 상관없이 가장 최근 청구서만 — 다음 청구서의 정정분이 앞 청구서를 기준으로 셈했기 때문.
 window.canCancelIssue = function(r) {
     const log = window.issueLog || [];
-    return !!r && log.filter(x => x.q === r.q).pop() === r;
+    if (!r) return false;
+    if (r.form === 'INV') return log.filter(x => x.form === 'INV').pop() === r;
+    return log.filter(x => x.q === r.q && x.form !== 'INV').pop() === r;
 };
 window.cancelIssue = async function(id) {
     const log = window.issueLog || [];
     const r = log.find(x => x.id === id);
     if (!r || !window.canCancelIssue(r)) return window.showAlert('가장 최근 발행만 취소할 수 있습니다.');
+    const isInv = r.form === 'INV';
+    const lockKeys = isInv ? (r.locked || []).filter(k => window.SysSet && window.SysSet.closedSess && window.SysSet.closedSess[k]) : [];
     const ok = await window.showConfirm(
-        `${r.q}분기 ${issTime(r.at[0])} 발행을 취소합니다.\n\n` +
+        `${r.q}분기 ${issTime(r.at[0])} ${isInv ? (r.sess ? `${r.sess}차수 청구서` : '정정 청구서') : '서류'} 발행을 취소합니다.\n\n` +
         `· 행정실에 내지 않은(결재받지 않은) 서류일 때만 취소하세요. 그때 받은 파일은 쓰지 마세요.\n` +
-        `· 발행 기록이 지워지고, 그 앞 발행이 다시 비교 기준이 됩니다. 다음 [서류 발행]은 그 앞 발행과 비교해 정정 서류를 만듭니다.\n\n취소할까요?`);
+        (isInv
+            ? `· 발행 기록이 지워지고, 이 청구서에 실린 차수·정정분은 다시 "청구 안 함"으로 돌아갑니다.\n` +
+              (lockKeys.length ? `· 이 발행이 건 잠금(${lockKeys.map(k => `${k.split('_')[0]}분기 ${+k.split('_')[1] + 1}차수`).join(', ')})도 풉니다.\n` : '')
+            : `· 발행 기록이 지워지고, 그 앞 발행이 다시 비교 기준이 됩니다. 다음 [서류 발행]은 그 앞 발행과 비교해 정정 서류를 만듭니다.\n`) +
+        `\n취소할까요?`);
     if (!ok) return;
     window.issueLog = log.filter(x => x !== r);
     unpackCache.clear();
+    if (lockKeys.length) window.commitState(() => { lockKeys.forEach(k => { delete window.SysSet.closedSess[k]; }); }, null, `청구서 발행 취소로 잠금 풀기(${r.q}분기)`);
     if (typeof window.logActivity === 'function') window.logActivity(`발행 취소: ${r.q}분기 ${issTime(r.at[0])} 발행`);
     if (typeof window.save === 'function') window.save();
     window.renderIssueLog(); window.renderIssueStatus();
@@ -651,7 +972,7 @@ window.undoIssueWarning = function(since) {
 window.redownloadIssue = async function(id, doc) {
     const r = (window.issueLog || []).find(x => x.id === id); if (!r) return;
     const stamp = issTime(r.at[0]).replace(/[-: ]/g, '').slice(2, 12);
-    if (r.form === 'SET') {
+    if (r.form === 'SET' || r.form === 'INV') {
         const d = r.docs && r.docs[doc]; if (!d) return;
         return window.XL.download({ sheets: window.issueDocSheets(r, doc) }, d.file.replace(/\.xlsx$/, `_발행${stamp}.xlsx`));
     }
@@ -677,22 +998,24 @@ window.recordCurrentAsIssued = async function() {
     const q = window.gQ;
     const ok = await window.showConfirm(
         `${q}분기의 지금 숫자를 '이미 낸 서류'로 등록합니다.\n\n` +
-        `· 대상: 수납요구서, 교육비 청구서, 환불 이력서\n` +
-        `· 파일은 만들지 않고 기록만 남깁니다. 다음 [서류 발행] 때 이 숫자와 비교해 정정 서류를 만듭니다.\n\n` +
+        `· 대상: 수납요구서, 환불 이력서, 그리고 교육비 청구서(아직 청구 기록이 없는 차수 전부)\n` +
+        `· 파일은 만들지 않고 기록만 남깁니다. 다음 [서류 발행] 때 이 숫자와 비교해 정정 서류를 만듭니다.\n` +
+        `· 청구서로 등록한 차수는 잠깁니다(발행 = 마감).\n\n` +
         `⚠ 이 분기 서류를 낸 뒤에 조정·환불·요금 수정을 한 적이 있다면 지금 숫자는 그때 낸 숫자와 다릅니다. 그런 경우에는 등록하지 마세요.\n\n등록할까요?`);
     if (!ok) return;
     if (typeof window.buildEduTabs === 'function') window.buildEduTabs();
     const set = window.buildIssueSet(q);
-    if (!set.files.length && !set.corr) return window.showAlert(`${q}분기에 등록할 서류가 없습니다.`);
+    if (!set.files.length && !set.corr && !window.nextInvoiceSess(q)) return window.showAlert(`${q}분기에 등록할 서류가 없습니다.`);
     // 정정 서류는 "발행 → 발행" 사이에만 만든다. 등록은 그때 낸 숫자를 적어 두는 것뿐이다.
     set.corr = null;
     set.files = set.files.map(f => f.doc === 'REFUND' ? { ...f, sheets: f.sheets.slice(0, f.nBase), file: window.issueFileName('REFUND', q) } : f)
         .filter(f => f.sheets.length);
     const before = (window.issueLog || []).length;
-    window.recordIssueSet(set, { manual: true });
+    if (set.files.length) window.recordIssueSet(set, { manual: true });
+    const nInv = window.recordInvoiceAsIssued(q);
     window.renderIssueLog(); window.renderIssueStatus(); if (typeof window.renderPreviewRef === "function") window.renderPreviewRef();
     window.showAlert(window.issueLog.length > before
-        ? `✅ ${q}분기 서류를 '이미 낸 서류'로 등록했습니다.`
+        ? `✅ ${q}분기 서류를 '이미 낸 서류'로 등록했습니다.${nInv ? ` (교육비 청구서 ${nInv}개 차수 포함 — 잠겼습니다)` : ''}`
         : `${q}분기는 이미 같은 숫자로 기록돼 있어 시각만 더했습니다.`);
 };
 
@@ -763,7 +1086,8 @@ window.buildCorrectionModel = function(rec, q, curInvoiceRows = null) {
           emptyText: '당초 발행 이후 금액이 바뀐 학생·강좌가 없습니다.',
           notes: ['· 증감 = 정정 − 당초. 청구액이 줄어든 것은 환불·감액 조정, 지원금·자부담 사이 이동은 지원금 배분이 바뀐 결과입니다.',
                   '· 사유: 환불 / 조정 / 상계(지정·해제) / 지원금 재배분(같은 학생의 다른 강좌가 바뀌어 지원금이 옮겨 감) / 기타(요금표·지원 정보·설정 변경 등).',
-                  '· 어느 줄이든 청구액 = 초3 + 자유 + 자부담입니다.'] },
+                  '· 어느 줄이든 청구액 = 초3 + 자유 + 자부담입니다.',
+                  '· 업체(강사) 쪽 금액 변동은 이 파일에 싣지 않습니다. 이미 청구한 차수의 변동은 다음 교육비 청구서의 [이전 차수 정정분]으로 더하거나 뺍니다.'] },
         { name: '과오납반환·추가징수', title: '수익자부담금 과오납 반환·추가 징수 명세', sub,
           columns: [T, N, { key: '관련 강좌', label: '관련 강좌', type: 'text', align: 'left', width: 26 },
               { key: '자부담_당초', label: '당초', group: '자부담', type: 'num', tone: 'self', width: 11 },

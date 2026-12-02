@@ -294,10 +294,28 @@ window.recaptureBaseline = function(e) {
 
     // 이 분기에 이 학생의 환불이 하나도 없는 세계로 만들어 한 번 돌린다.
     // 이 학생 한 명만 돌리면 충분하다(예산은 학생 단위로 완결돼 있다).
+    // 💡 [2026-12-02] 가상 세계에서는 이 학생의 **이 분기 잠금 자료도 뺀다.** 잠금 자료는 환불이
+    //    반영된 뒤의 금액이라, 그대로 두면 "환불이 없었다면"이 아니라 "잠긴 차수는 환불 후 금액"인
+    //    섞인 세계가 된다. 그러면 차수를 하나 더 잠글 때마다 baseline이 줄어들고, 줄어든 만큼 격리가
+    //    풀려 아낀 지원금이 같은 분기 열린 차수로 새어 나갔다(청구서 발행 = 잠금이 금액을 바꿈).
+    //    다른 분기의 잠금은 그대로 둔다 — 실제로 지나간 분기라 이 분기 예산의 출발점이다.
+    //    ⚠ 자료만 빼고 차수 열쇠('3_0')를 남기면 엔진은 그 차수를 "잠겼는데 이 강좌 자료 없음 = 0원"으로
+    //      친다. 아래 가상 실행은 이 학생 한 명만 돌리므로 이 분기 열쇠를 통째로 빼도 다른 학생과 무관하다.
+    const savedClosed = window.SysSet.closedSess;
+    if (savedClosed) {
+        const cf = {};
+        Object.keys(savedClosed).forEach(sk => { if (!sk.startsWith(`${e.q}_`)) cf[sk] = savedClosed[sk]; });
+        window.SysSet.closedSess = cf;
+    }
     group.forEach(x => { x.refunds = []; delete x.frozenSplit; delete x.baseline; });
     window.E.forEach(x => { if (window.uid(x.g, x.b, x.n, x.name) === stuId) window.recalcEnrollment(x); });
-    window.autoRunSet(true, stuId);
-    const hs = group.map(x => window.Hs.find(h => h.e === x && h.q === x.q));
+    let hs;
+    try {
+        window.autoRunSet(true, stuId);
+        hs = group.map(x => window.Hs.find(h => h.e === x && h.q === x.q));
+    } finally {
+        if (savedClosed) window.SysSet.closedSess = savedClosed;   // 같은 객체를 되돌려 키 순서도 그대로
+    }
 
     // 원상 복구 후 새 baseline 반영.
     // ⚠ 키를 넣는 순서가 중요하다. 위에서 delete로 지웠기 때문에 다시 넣으면 객체의 키 순서가
@@ -484,13 +502,31 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
                 }
             });
 
+            // 💡 [2026-12-02] 이월로 격리된 환불 강좌(frozenSplit, 상계 지정 아님)는 잠긴 차수가 있어도
+            //    아래 1-2 블록이 격리를 맡는다. 예전에는 잠긴 차수가 하나라도 있으면 격리를 통째로
+            //    건너뛰고 잠긴 금액만 예산에서 뺐다. 그러면 환불로 아낀 지원금이 같은 분기 예산에
+            //    다시 풀려, 아직 열린 차수(이 강좌·같은 학생 다른 강좌)의 자부담을 덮어 버렸다 —
+            //    이월로 지정했는데 상계처럼 계산된 것이다. 차수를 일부만 잠그는 순간 금액이 바뀌었다
+            //    (실제 장부 2개에서 3분기 1~2차수만 잠그면 학생 3명, 4~7줄). 청구서 발행이 1~N차수를
+            //    자동으로 잠그면서 드러났다. 그래서 이런 강좌는 여기서 잠긴 몫을 적어 두기만 하고,
+            //    예산·타겟 처리는 1-2 블록에서 "격리 + 잠긴 몫 빼기"로 한 번에 한다.
+            const offsetThisQ = window.isRefundOffset(curQ, L.id);
+            const isCarryFrozen = it => !offsetThisQ && !!(it.e.frozenSplit && it.e.baseline);
+            qItems.forEach(it => { it.lk = { tc: 0, bc: 0, mc: 0, tf: 0, bf: 0, mf: 0, finT: 0, finB: 0, finM: 0, any: false }; });
+
             // 1. 기(旣) 마감된 차수(Lock)의 금액을 예산과 타겟에서 선공제
             for (let sIdx = 0; sIdx < maxSess; sIdx++) {
                 const sessKey = `${curQ}_${sIdx}`;
                 if (window.SysSet.closedSess && window.SysSet.closedSess[sessKey]) {
                     qItems.forEach(it => {
                         const lockData = window.SysSet.closedSess[sessKey][`${L.id}_${it.e.course}`];
-                        if (lockData) {
+                        if (lockData && isCarryFrozen(it)) {
+                            const k = it.lk;
+                            k.any = true;
+                            k.tc += lockData.cho3Amt; k.bc += lockData.cho3Bk; k.mc += (lockData.cho3Mt || 0);
+                            k.tf += lockData.freeAmt; k.bf += lockData.freeBk; k.mf += (lockData.freeMt || 0);
+                            k.finT += lockData.selfAmt; k.finB += lockData.selfBk; k.finM += (lockData.selfMt || 0);
+                        } else if (lockData) {
                             // 예산(큰 주머니)에서 이미 쓴 돈 빼기
                             L.cB -= (lockData.cho3Amt + lockData.cho3Bk + (lockData.cho3Mt||0));
                             L.fB -= (lockData.freeAmt + lockData.freeBk + (lockData.freeMt||0));
@@ -507,8 +543,9 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
             // 1-2. 환불로 frozenSplit이 생긴 등록(분기-총액 단위)의 금액을 예산과 타겟에서 선공제.
             //      위 closedSess 선공제와 같은 패턴이나, 세션이 아니라 강좌 자신(e)에 저장된
             //      값을 쓴다. ⚠ 이미 위에서 closedSess로 선공제된 항목은 절대 다시 빼지 않는다
-            //      (이중 차감 방지) — 한 강좌가 "일부 차수는 마감, 동시에 frozenSplit도 있는"
-            //      경우, closedSess가 우선 적용되고 frozenSplit은 건너뛴다.
+            //      (이중 차감 방지). 이월 격리 강좌는 위 1번 블록이 잠긴 몫을 it.lk에 적어만 두고
+            //      예산·타겟에서 빼지 않으므로, 여기서 한 번만 뺀다(2026-12-02 전에는 잠긴 차수가
+            //      하나라도 있으면 frozenSplit을 건너뛰었다 — 그게 결함이었다).
             //      ⚠ [핵심] 예산(L.cB/L.fB)에서는 frozenSplit(환불 후, 줄어든 값)이 아니라
             //      baseline(환불 전, 원래 소비하던 값)을 선공제한다. 그래야 이 강좌가 환불로
             //      덜 쓰게 된 만큼의 "여유분"이 같은 학생의 다른(아직 라이브인) 강좌로 흘러가지
@@ -532,18 +569,29 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
             //      분기의 남은 자부담(다른 강좌·환불 강좌에 남은 교재비 등)을 먼저 덮는다.
             //      baseline/frozenSplit은 지우지 않는다 — 지정을 풀면 바로 이월로 돌아가고,
             //      환불 이력서의 3분할(computeRefundBudgetSplit)도 계속 이 값으로 낸다.
-            const offsetThisQ = window.isRefundOffset(curQ, L.id);
+            //
+            //      💡 [2026-12-02] 잠긴 차수가 있는 이월 강좌도 여기서 격리한다(위 1번 블록 주석 참고).
+            //      예산에서는 여전히 baseline 전체를 빼고(잠긴 차수에 이미 쓴 몫도 baseline 안에 있다),
+            //      열린 차수에는 frozenSplit에서 잠긴 차수 몫(it.lk)을 뺀 나머지만 넘긴다.
+            //      잠긴 차수는 아래 안분 루프가 잠금 자료를 그대로 재생하고, 열린 차수는 남은 몫을
+            //      앞 차수부터 채운다 — 잠그기 전 계산도 같은 순서로 채웠으므로 금액이 그대로다.
+            //      잠긴 몫이 frozenSplit보다 큰 칸(잠근 뒤 규칙이 바뀐 장부 등)은 0으로 막는다.
+            //      그 칸의 차액은 열린 차수 청구액 한도(s_tT) 안에서만 쓰이므로 자부담이 음수가 되지 않는다.
+            //      잠긴 차수가 없으면 it.lk가 모두 0이라 예전 계산과 똑같다.
             qItems.forEach(it => {
                 const fs = it.e.frozenSplit;
                 const bl = it.e.baseline;
-                if (!offsetThisQ && fs && bl && it.locked_tT === 0 && it.locked_tB === 0 && it.locked_tM === 0) {
+                if (isCarryFrozen(it) && it.locked_tT === 0 && it.locked_tB === 0 && it.locked_tM === 0) {
+                    const k = it.lk;
+                    const open = (a, b) => Math.max(0, (a || 0) - b);
                     L.cB -= (bl.tc + bl.bc + (bl.mc || 0));
                     L.fB -= (bl.tf + bl.bf + (bl.mf || 0));
-                    it.locked_tT += fs.finT;
-                    it.locked_tB += fs.finB;
-                    it.locked_tM += (fs.finM || 0);
-                    it.u_tc = fs.tc; it.u_bc = fs.bc; it.u_mc = fs.mc || 0;
-                    it.u_tf = fs.tf; it.u_bf = fs.bf; it.u_mf = fs.mf || 0;
+                    // 타겟에서 빼는 것: 잠긴 차수 전체 + 열린 차수의 자부담 몫
+                    it.locked_tT += k.tc + k.tf + k.finT + open(fs.finT, k.finT);
+                    it.locked_tB += k.bc + k.bf + k.finB + open(fs.finB, k.finB);
+                    it.locked_tM += k.mc + k.mf + k.finM + open(fs.finM, k.finM);
+                    it.u_tc = open(fs.tc, k.tc); it.u_bc = open(fs.bc, k.bc); it.u_mc = open(fs.mc, k.mc);
+                    it.u_tf = open(fs.tf, k.tf); it.u_bf = open(fs.bf, k.bf); it.u_mf = open(fs.mf, k.mf);
                 }
             });
 

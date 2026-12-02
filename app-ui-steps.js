@@ -1199,7 +1199,7 @@ window.upEnroll = async function() {
     // 💡 [2026-11-27] 마감된 분기는 명단(금액)을 바꿀 수 없지만, 연락처·귀가방법은 금액과 무관하므로 그 두 칸만 채울 수 있다.
     if (locked) {
         const hasContact = window.pendingEnrollData.some(r => r.phone || r.goHome);
-        if (!hasContact) { window.$('fileEnroll').value = ''; window.pendingEnrollData = []; return window.showAlert('🔒 해당 분기에 이미 마감된 차수가 있습니다.\n명단을 변경하거나 추가하려면 먼저 4스텝에서 모든 마감을 역순으로 해제해 주세요.'); }
+        if (!hasContact) { window.$('fileEnroll').value = ''; window.pendingEnrollData = []; return window.showAlert('🔒 해당 분기에 이미 마감된 차수가 있습니다.\n명단을 변경하거나 추가하려면 먼저 4스텝 위쪽의 잠긴 1차(🔒)를 눌러 이 분기 잠금을 모두 풀어 주세요(풀어서 바뀐 강사비는 다음 청구서에 정정분으로 실립니다).'); }
         if (!(await window.showConfirm(`🔒 ${q}분기는 마감된 차수가 있어 명단을 추가·변경할 수 없습니다.\n\n파일에 있는 연락처·귀가방법만 이미 등록된 학생에게 채워 넣을까요?\n(금액·환불·조정은 바뀌지 않습니다)`))) { window.$('fileEnroll').value = ''; window.pendingEnrollData = []; return; }
         return window.execEnrollUpload('CONTACT_ONLY');
     }
@@ -1255,7 +1255,7 @@ window.delE = async function(i) {
 };
 
 window.clearCurrentQuarterEnrolls = async function() {
-    const q = window.gQ; if (window.isQuarterLocked(q)) return window.showAlert(`🔒 ${q}분기에 마감된 차수가 있어 명단을 일괄 삭제할 수 없습니다.\n먼저 4스텝에서 마감을 해제해 주세요.`);
+    const q = window.gQ; if (window.isQuarterLocked(q)) return window.showAlert(`🔒 ${q}분기에 마감된 차수가 있어 명단을 일괄 삭제할 수 없습니다.\n먼저 4스텝 위쪽의 잠긴 1차(🔒)를 눌러 잠금을 풀어 주세요.`);
     const currentEnrolls = window.E.filter(e => e.q === q); if (currentEnrolls.length === 0) return window.showAlert(`${q}분기에 삭제할 명단이 없습니다.`);
     const hasHistory = currentEnrolls.some(e => (e.adjusts && e.adjusts.length > 0) || (e.refunds && e.refunds.length > 0));
     let msg = `정말 ${q}분기의 수강생 명단(${currentEnrolls.length}건)을 전부 삭제하시겠습니까?`;

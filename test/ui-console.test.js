@@ -49,7 +49,7 @@ test('[콘솔] ▲ 버튼으로 바꾼 순서가 콘솔을 닫았다 다시 열�
 /* [결함 2] 개별공제(강좌별 예외설정)를 저장하고 콘솔을 다시 열면 기본값으로 보였다.
    저장은 제대로 됐지만 콘솔이 늘 첫 강좌를 선택해서, 다른 강좌에 저장한 설정이 안 보였다.
    [불변식] 다시 열면 마지막으로 보던(저장한) 강좌가 선택되고, 그 강좌의 저장값이 선택창 값이 된다. */
-test('[콘솔] 두 번째 강좌에 개별공제를 저장하고 다시 열면 그 강좌와 저장값이 보인다', () => {
+test('[콘솔] 두 번째 강좌에 개별공제를 저장하고 다시 열면 그 강좌와 저장값이 보인다', async () => {
     const w = consoleUi();
     const els = {};
     const el = id => (els[id] = els[id] || { id, value: '', innerHTML: '', classList: { add() {}, remove() {} } });
@@ -65,7 +65,7 @@ test('[콘솔] 두 번째 강좌에 개별공제를 저장하고 다시 열면 �
     w.openStuConsole(uid);
     w.setConsoleActive(1);                       // 바둑교실 선택
     el('c_rule_cho3').value = 'B,T';
-    w.saveConsoleRule();
+    await w.saveConsoleRule();                   // 잠긴 강좌면 풀지 먼저 묻는다(2026-12-02) — 그래서 async
     assert.equal(w.E[1].overrideCho3, 'B,T');
 
     w.openStuConsole(uid);                       // 다시 열기

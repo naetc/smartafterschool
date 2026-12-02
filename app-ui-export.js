@@ -491,53 +491,8 @@ window.invoiceCaseSheet = function(q, sFilt, sessLabel) {
 // 💡 [2026-12-01] 청구서 한 벌(청구서 + 케이스별 상세)을 만든다. sFilt: 'ALL' 또는 1부터 세는 차수 번호.
 //    내역이 없으면 null. 파일(exInvoice)은 분기 합산 한 벌과 차수마다 한 벌을 한 파일에 담는다.
 window.invoiceSheets = function(q, sFilt = 'ALL') {
-    const cGroup = {};
-
-    // 💡 예전엔 이 자리에 Math.round 기반 안분을 따로 구현해뒀었는데, 화면 미리보기
-    //    (renderPreviewInvoice)와 실제 다운로드 파일의 강사료/수용비 배분이 어긋나는
-    //    원인이었다(수동 조정으로 10원 단위가 깨진 건에서 실측 확인). 이제 화면·파일·케이스별
-    //    상세가 invoiceItems(→ splitInvoiceRow) 하나를 쓴다.
-    window.invoiceItems(q, sFilt).forEach(({ d, dept: baseC, split }) => {
-        const { sT_i, sT_m, tc_i, tc_m, tf_i, tf_m, finT_i, finT_m } = split;
-
-        if (!cGroup[baseC]) cGroup[baseC] = {
-            c: baseC, cnt: 0,
-            sT: 0, sT_i: 0, sT_m: 0, tc: 0, tc_i: 0, tc_m: 0,
-            tf: 0, tf_i: 0, tf_m: 0, finT: 0, finT_i: 0, finT_m: 0
-        };
-
-        const g = cGroup[baseC];
-        g.cnt++;
-        g.sT += d.sT; g.sT_i += sT_i; g.sT_m += sT_m;
-        g.tc += d.tc; g.tc_i += tc_i; g.tc_m += tc_m;
-        g.tf += d.tf; g.tf_i += tf_i; g.tf_m += tf_m;
-        g.finT += d.finT; g.finT_i += finT_i; g.finT_m += finT_m;
-    });
-
-    const data = Object.values(cGroup).sort((a,b) => a.c.localeCompare(b.c));
-    if (!data.length) return null;
-
-    // 💡 행의 키 이름(원가_수강료(계) 등)은 테스트·퍼즈(B1~B3)가 붙잡는 계약이다. 화면에 찍히는
-    //    머리글은 아래 columns의 group/label이고, 키와 따로 바꿀 수 있다.
-    const rows = data.map(r => {
-        return {
-            '부서명': r.c,
-            '청구인원': r.cnt,
-            '원가_수강료(계)': r.sT,
-            '원가_강사료': r.sT_i,
-            '원가_수용비': r.sT_m,
-            '초3공제_수강료(계)': r.tc,
-            '초3공제_강사료': r.tc_i,
-            '초3공제_수용비': r.tc_m,
-            '자유공제_수강료(계)': r.tf,
-            '자유공제_강사료': r.tf_i,
-            '자유공제_수용비': r.tf_m,
-            '자부담_최종청구(계)': r.finT,
-            '자부담_강사료': r.finT_i,
-            '자부담_수용비': r.finT_m
-        };
-    });
-
+    const rows = window.invoiceDeptRows(q, sFilt);
+    if (!rows.length) return null;
     const trio = (prefix, sumKey, group, tone) => [
         { key: sumKey, group, label: '계', type: 'num', tone, width: 12 },
         { key: `${prefix}_강사료`, group, label: '강사료', type: 'num', tone, width: 11 },
@@ -568,6 +523,57 @@ window.invoiceSheets = function(q, sFilt = 'ALL') {
             ...(isAll ? [] : ['· 차수별 청구서의 "계"를 모든 차수에 걸쳐 더하면 분기 합산 청구서와 같습니다. 강사료·수용비는 차수마다 10원 단위로 나누므로 차수 합이 분기 합산과 몇십 원 다를 수 있습니다.']),
         ],
     }, cases];
+};
+
+// 💡 [2026-12-02] 청구서의 부서별 행(청구서 시트의 rows 그대로). 차수별 청구 기록·이전 차수 정정분이
+//    파일과 같은 숫자를 쓰도록 하나로 뽑았다(app-issue.js). 내역이 없으면 [].
+window.invoiceDeptRows = function(q, sFilt = 'ALL') {
+    const cGroup = {};
+
+    // 💡 예전엔 이 자리에 Math.round 기반 안분을 따로 구현해뒀었는데, 화면 미리보기
+    //    (renderPreviewInvoice)와 실제 다운로드 파일의 강사료/수용비 배분이 어긋나는
+    //    원인이었다(수동 조정으로 10원 단위가 깨진 건에서 실측 확인). 이제 화면·파일·케이스별
+    //    상세가 invoiceItems(→ splitInvoiceRow) 하나를 쓴다.
+    window.invoiceItems(q, sFilt).forEach(({ d, dept: baseC, split }) => {
+        const { sT_i, sT_m, tc_i, tc_m, tf_i, tf_m, finT_i, finT_m } = split;
+
+        if (!cGroup[baseC]) cGroup[baseC] = {
+            c: baseC, cnt: 0,
+            sT: 0, sT_i: 0, sT_m: 0, tc: 0, tc_i: 0, tc_m: 0,
+            tf: 0, tf_i: 0, tf_m: 0, finT: 0, finT_i: 0, finT_m: 0
+        };
+
+        const g = cGroup[baseC];
+        g.cnt++;
+        g.sT += d.sT; g.sT_i += sT_i; g.sT_m += sT_m;
+        g.tc += d.tc; g.tc_i += tc_i; g.tc_m += tc_m;
+        g.tf += d.tf; g.tf_i += tf_i; g.tf_m += tf_m;
+        g.finT += d.finT; g.finT_i += finT_i; g.finT_m += finT_m;
+    });
+
+    const data = Object.values(cGroup).sort((a,b) => a.c.localeCompare(b.c));
+
+    // 💡 행의 키 이름(원가_수강료(계) 등)은 테스트·퍼즈(B1~B3)가 붙잡는 계약이다. 화면에 찍히는
+    //    머리글은 아래 columns의 group/label이고, 키와 따로 바꿀 수 있다.
+    const rows = data.map(r => {
+        return {
+            '부서명': r.c,
+            '청구인원': r.cnt,
+            '원가_수강료(계)': r.sT,
+            '원가_강사료': r.sT_i,
+            '원가_수용비': r.sT_m,
+            '초3공제_수강료(계)': r.tc,
+            '초3공제_강사료': r.tc_i,
+            '초3공제_수용비': r.tc_m,
+            '자유공제_수강료(계)': r.tf,
+            '자유공제_강사료': r.tf_i,
+            '자유공제_수용비': r.tf_m,
+            '자부담_최종청구(계)': r.finT,
+            '자부담_강사료': r.finT_i,
+            '자부담_수용비': r.finT_m
+        };
+    });
+    return rows;
 };
 
 // 그 분기에 있는 차수 번호들(1부터). sessDetails는 차수 번호(0부터)를 키로 쓰는 객체다.

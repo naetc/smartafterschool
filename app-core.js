@@ -352,7 +352,7 @@ window.undoLastAction = async function() {
     const i = window.undoPos - 1;
     if (!window.canUndoTo(i)) {
         const msg = (i >= 0 && i <= window.undoBarrier())
-            ? '마감·마감 해제는 되돌릴 수 없습니다. 4스텝의 마감 체크박스로 직접 해 주세요.'
+            ? '마감·마감 해제는 되돌릴 수 없습니다. 잠금은 [청구서 발행]이 걸고, 잠긴 차수를 고치려 하면 풀지 묻습니다.'
             : '되돌릴 수 있는 작업이 없습니다.';
         if (typeof window.showToast === 'function') window.showToast(msg);
         return;
@@ -620,6 +620,80 @@ window.startGateway = async function(mode) {
 };
 
 window.isQuarterLocked = function(q) { return Object.keys(window.SysSet.closedSess || {}).some(k => k.startsWith(q + '_')); };
+
+// ==========================================================================
+// 💡 [2026-12-02] 발행 = 마감 (헌법 제5조 6항, 사용자 결정). 사람이 손으로 마감하지 않는다.
+//   · N차수 교육비 청구서를 발행하면 그 분기의 1~N차수를 잠근다(lockSessionsUpTo — app-issue.js issueInvoice).
+//   · 잠긴 차수를 바꾸는 작업은 "풀까요?"를 묻고, 그 차수부터 뒤 차수까지 푼다(askUnlock).
+//     잠긴 차수는 늘 1차수부터 이어져 있다. 중간만 풀면 엔진이 차수 순서대로 예산을 나누는 규칙(앞 차수 확정분
+//     선공제)과 어긋나기 때문이다 — 예전 체크박스의 "순서대로 마감, 역순으로 해제"와 같은 규칙.
+//   · 푼 차수에서 바뀐 금액은 낸 청구서를 고치지 않고, 다음 청구서에 '이전 차수 정정분'으로 싣는다(app-issue.js).
+//   잠금 자료(closedSess)의 모양은 예전 수동 마감과 같다 — 엔진은 바뀌지 않는다.
+// ==========================================================================
+window.quarterSessCount = function(q) {
+    let n = 0;
+    Object.keys(window.C || {}).forEach(c => {
+        const cq = window.C[c] && window.C[c][q]; if (!cq) return;
+        const m = String(cq.mh || '4,4,4').split(',').filter(x => window.num(x) > 0).length;
+        if (m > n) n = m;
+    });
+    return n;
+};
+// 한 차수의 잠금 자료: 지금 계산(Hs)의 그 차수 몫을 학생·강좌별로 적는다(예전 4스텝 마감과 같은 값)
+window.sessLockSnapshot = function(q, s) {
+    const snapshot = { _isHardLocked: false };
+    (window.Hs || []).filter(h => h.q === q).forEach(h => {
+        const mhArr = String((window.C[h.c] && window.C[h.c][q] && window.C[h.c][q].mh) || '4,4,4').split(',').map(x => window.num(x)).filter(x => x > 0);
+        if (s >= mhArr.length) return;
+        const d = h.sessDetails[s];
+        snapshot[`${h.id}_${h.c}`] = { selfAmt: d.finT, selfBk: d.finB, selfMt: d.finM || 0, cho3Amt: d.tc, cho3Bk: d.bc, cho3Mt: d.mc || 0, freeAmt: d.tf, freeBk: d.bf, freeMt: d.mf || 0 };
+    });
+    return snapshot;
+};
+// 1~n차수 중 아직 안 잠긴 것을 잠근다. 새로 잠근 열쇠 목록(예: ['4_0','4_1'])을 돌려준다.
+window.lockSessionsUpTo = function(q, n, label) {
+    const closed = (window.SysSet.closedSess = window.SysSet.closedSess || {});
+    const add = [];
+    for (let s = 0; s < n; s++) if (!closed[`${q}_${s}`]) add.push(s);
+    if (!add.length) return [];
+    window.commitState(() => {
+        // 잠금 자료는 모두 '잠그기 전' 계산에서 뜬다(잠가도 금액은 그대로 재생되므로 순서와 무관)
+        const snaps = add.map(s => window.sessLockSnapshot(q, s));
+        add.forEach((s, i) => { window.SysSet.closedSess[`${q}_${s}`] = snaps[i]; });
+    }, null, label || `${q}분기 ${add.map(s => s + 1).join('·')}차수 잠금`);
+    return add.map(s => `${q}_${s}`);
+};
+// from차수(0부터)와 그 뒤 차수의 잠금을 푼다. 푼 열쇠 목록을 돌려준다.
+window.unlockSessionsFrom = function(q, from, label) {
+    const closed = (window.SysSet && window.SysSet.closedSess) || {};
+    const del = Object.keys(closed).filter(k => k.startsWith(q + '_') && Number(k.split('_')[1]) >= from);
+    if (!del.length) return [];
+    window.commitState(() => { del.forEach(k => { delete window.SysSet.closedSess[k]; }); }, null, label || `${q}분기 ${from + 1}차수부터 잠금 풀기`);
+    return del;
+};
+// 잠긴 차수를 바꾸려 할 때 묻는다. 풀었거나 원래 안 잠겨 있으면 true, 그만두면 false.
+//   from: 이 작업이 바꾸는 가장 앞 차수(0부터). 그 차수와 뒤 차수를 함께 푼다.
+window.askUnlock = async function(q, from, what = '') {
+    const closed = (window.SysSet && window.SysSet.closedSess) || {};
+    const keys = Object.keys(closed).filter(k => k.startsWith(q + '_') && Number(k.split('_')[1]) >= from);
+    if (!keys.length) return true;
+    const ss = keys.map(k => Number(k.split('_')[1]) + 1).sort((a, b) => a - b);
+    const range = ss.length > 1 ? `${ss[0]}~${ss[ss.length - 1]}차수` : `${ss[0]}차수`;
+    if (keys.some(k => closed[k] && closed[k]._isHardLocked)) {
+        const ans = await window.showPrompt(`🚨 경고: 강제 교정 데이터 초기화 위험\n\n${q}분기 ${range}에는 '엑셀 강제 업로드'로 고정한 데이터가 있습니다.\n풀면 보정된 금액 정보가 모두 [영구 삭제]되며, 시스템 공식으로 전면 재계산됩니다.\n\n정말 푸시려면 '재계산'이라고 입력하세요.`);
+        if (ans !== '재계산') return false;
+    } else {
+        const ok = await window.showConfirm(
+            `🔒 ${q}분기 ${range}는 이미 청구(마감)해서 잠겨 있습니다${what ? `\n(하려는 작업: ${what})` : ''}.\n\n` +
+            `잠금을 풀고 계속할까요?\n\n` +
+            `· 이미 낸 청구서는 그대로 둡니다. 푼 차수의 금액이 바뀌면 다음 [청구서 발행] 때 "이전 차수 정정분"으로 더하거나 뺍니다.\n` +
+            `· 다음 청구서를 발행하면 다시 잠깁니다.\n` +
+            `· 잠금을 푼 것은 [되돌리기]로 되돌릴 수 없습니다.`);
+        if (!ok) return false;
+    }
+    window.unlockSessionsFrom(q, ss[0] - 1, `${q}분기 ${range} 잠금 풀기${what ? ` (${what})` : ''}`);
+    return true;
+};
 
 window.addEventListener('DOMContentLoaded', () => {
     if(window.$('mdlStuConsole') && typeof bootstrap !== 'undefined') window.mdlConsole = new bootstrap.Modal(window.$('mdlStuConsole'));

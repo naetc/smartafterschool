@@ -468,13 +468,16 @@
 
         <div class="tab-pane fade" id="step5">
             <div class="d-flex justify-content-between align-items-start mb-2 flex-wrap gap-2">
-                <div><h5 class="fw-bold mb-0 text-dark"><i class="bi bi-send-check"></i> 에듀파인 제출 서류 발행</h5><span class="small text-muted">위쪽에서 고른 분기의 <strong>수납요구서 · 교육비 청구서 · 환불 이력서</strong>를 한 번에 발행합니다. 아래 탭은 내용을 확인하는 화면이에요.</span></div>
-                <button class="btn btn-primary fw-bold px-4" onclick="runExport(this, issueDocuments)"><i class="bi bi-send-check"></i> 서류 발행</button>
+                <div><h5 class="fw-bold mb-0 text-dark"><i class="bi bi-send-check"></i> 에듀파인 제출 서류 발행</h5><span class="small text-muted">위쪽에서 고른 분기의 서류를 발행합니다. <strong>교육비 청구서는 차수마다</strong>, <strong>수납요구서 · 환불 이력서는 분기마다</strong> 냅니다. 아래 탭은 내용을 확인하는 화면이에요.</span></div>
+                <div class="d-flex gap-2 flex-wrap">
+                    <button id="btnIssueInvoice" class="btn btn-outline-primary fw-bold px-3" onclick="runExport(this, issueInvoice).then(() => window.renderIssueStatus && window.renderIssueStatus())" title="다음 차수 교육비 청구서를 발행합니다. 발행하면 그 차수까지 잠깁니다."><i class="bi bi-receipt"></i> 청구서 발행</button>
+                    <button class="btn btn-primary fw-bold px-4" onclick="runExport(this, issueDocuments)" title="수납요구서·환불 이력서(바뀐 게 있으면 정정 서류 포함)를 발행합니다."><i class="bi bi-send-check"></i> 서류 발행</button>
+                </div>
             </div>
             <div id="issStatus" class="iss-status mb-2"></div>
             <div class="border rounded bg-light px-3 py-2 mb-3 small text-muted" style="line-height:1.7;">
-                <div><i class="bi bi-info-circle text-primary"></i> [서류 발행]을 누르면 파일 3개를 받습니다: <strong class="text-dark">① 수납요구서</strong>(총괄 + 학과·항목별 시트) <strong class="text-dark">② 교육비 청구서</strong>(분기 합산 + 차수별, 각 케이스별 상세) <strong class="text-dark">③ 환불 이력서</strong>(환불이 있을 때).</div>
-                <div>· 지난 발행 이후 금액이 바뀌었으면 ③에 <strong class="text-dark">정정 서류</strong>(정정 대조표 · 과오납 반환/추가 징수 · 수납요구서·청구서 정정 요약)가 함께 들어갑니다. 이때 [제출용으로 발행]과 [확인만 할게요] 중에서 고릅니다.</div>
+                <div><i class="bi bi-info-circle text-primary"></i> <strong class="text-dark">[N차수 청구서 발행]</strong>: 교육비 청구서 파일 1개(이번 청구 차수가 맨 앞, 나머지 차수와 분기 합산은 참고용 탭). <strong class="text-dark">발행하면 1~N차수가 잠깁니다</strong>(발행 = 마감). 잠긴 차수를 고치려 하면 풀지 묻고, 바뀐 금액은 다음 청구서에 <strong class="text-dark">이전 차수 정정분</strong>으로 실립니다.</div>
+                <div>· <strong class="text-dark">[서류 발행]</strong>: ① 수납요구서(총괄 + 학과·항목별) ② 환불 이력서(환불이 있을 때). 지난 발행 이후 금액이 바뀌었으면 ②에 <strong class="text-dark">정정 서류</strong>(정정 대조표 · 과오납 반환/추가 징수 · 수납요구서 정정 요약)가 함께 들어갑니다.</div>
                 <div>· 파일을 한꺼번에 여러 개 받으므로, 브라우저가 처음 한 번 "여러 파일 다운로드"를 물으면 <strong class="text-dark">허용</strong>을 눌러 주세요.</div>
             </div>
             <ul class="nav nav-tabs mb-3" role="tablist">
@@ -494,11 +497,11 @@
                 
                 <div class="tab-pane fade" id="v-inv">
                     <div class="d-flex justify-content-between align-items-center mb-3">
-                        <div><h5 class="fw-bold mb-0 text-dark">교육비 청구서 (강사/업체 대조용)</h5><div class="mt-2 d-flex align-items-center gap-2"><span class="small text-muted">화면에서 볼 범위</span><select id="p_sInvoice" class="form-select form-select-sm w-auto" onchange="renderPreviewInvoice()"><option value="ALL">분기 전체 합산</option><option value="1">1차수만</option><option value="2">2차수만</option><option value="3">3차수만</option></select><span class="small text-muted">— 파일에는 분기 합산과 차수별 청구서가 모두 들어갑니다.</span></div></div>
+                        <div><h5 class="fw-bold mb-0 text-dark">교육비 청구서 (강사/업체 대조용)</h5><div class="mt-2 d-flex align-items-center gap-2"><span class="small text-muted">화면에서 볼 범위</span><select id="p_sInvoice" class="form-select form-select-sm w-auto" onchange="renderPreviewInvoice()"><option value="ALL">분기 전체 합산</option><option value="1">1차수만</option><option value="2">2차수만</option><option value="3">3차수만</option></select><span class="small text-muted">— 파일에는 이번 청구 차수와 나머지 차수, 분기 합산(참고용)이 모두 들어갑니다.</span></div></div>
                     </div>
                     <div class="border rounded bg-light px-3 py-2 mb-3 small text-muted" style="line-height:1.7;">
                         <div><i class="bi bi-info-circle text-primary"></i> <strong class="text-dark">부서명을 누르면 상세보기</strong>가 열립니다. 같은 부서 안에서 금액이 같은 학생끼리 한 줄로 묶은 <strong class="text-dark">케이스별</strong> 내역(1인 단가 × 인원)이 먼저 보이니, 행정망 품의에 줄을 나눠 입력할 때 쓰세요. 케이스를 누르면 그 학생들이 보이고, [학생별]로 바꾸면 전체 학생을 볼 수 있습니다.</div>
-                        <div>· 엑셀 파일에는 <strong class="text-dark">분기 합산 청구서와 차수별 청구서</strong>가 각각 <strong class="text-dark">[케이스별 상세]</strong> 시트와 짝을 지어 들어갑니다. 케이스 줄을 부서별로 더하면 짝인 [청구서] 시트의 부서 금액과 같습니다.</div>
+                        <div>· 엑셀 파일에는 <strong class="text-dark">차수별 청구서와 분기 합산 청구서</strong>가 각각 <strong class="text-dark">[케이스별 상세]</strong> 시트와 짝을 지어 들어갑니다. 탭 제목에 【이번 청구】【청구함】【예정】【참고용】이 적혀 있습니다. 케이스 줄을 부서별로 더하면 짝인 [청구서] 시트의 부서 금액과 같습니다.</div>
                         <div>· 케이스는 <strong class="text-dark">금액</strong>으로 묶고, 사유(환불·조정 등)는 그 줄에 속한 학생들의 사유를 나열한 것입니다. 청구서는 수강료만 다루므로 교재비·재료비만 조정한 학생은 '정상'으로 표시됩니다.</div>
                         <div>· 대상이 초3·자유수강권이어도 지원금을 다 썼거나 교재비에 먼저 공제되어 수강료 공제가 0원이면, 일반 학생과 같은 줄에 묶입니다.</div>
                     </div>
@@ -520,12 +523,12 @@
 
                 <div class="tab-pane fade show active" id="v-iss">
                     <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                        <div><h5 class="fw-bold mb-0 text-dark">발행 이력</h5><span class="small text-muted">[서류 발행]을 누를 때마다 세 서류에 찍힌 숫자를 그대로 기록합니다. 숫자가 바뀌었을 때만 새로 발행되고(그 사유가 "변동 사유"에 남습니다), 같으면 "이미 발행했습니다"로 안내하고 그때 파일을 다시 받게 합니다.</span></div>
-                        <button class="btn btn-outline-secondary btn-sm" onclick="window.recordCurrentAsIssued()" title="이 기능이 생기기 전에 이미 낸 분기(1~3분기 등)를, 지금 숫자 그대로 '낸 서류'로 등록합니다. 파일은 만들지 않습니다."><i class="bi bi-journal-check"></i> 기존에 낸 서류 등록 (1~3분기용)</button>
+                        <div><h5 class="fw-bold mb-0 text-dark">발행 이력</h5><span class="small text-muted">[청구서 발행]·[서류 발행]을 누를 때마다 서류에 찍힌 숫자를 그대로 기록합니다. 분기 서류는 숫자가 바뀌었을 때만 새로 발행되고(그 사유가 "변동 사유"에 남습니다), 청구서는 차수마다 한 번씩 발행됩니다.</span></div>
+                        <button class="btn btn-outline-secondary btn-sm" onclick="window.recordCurrentAsIssued()" title="이 기능이 생기기 전에 이미 낸 분기(1~3분기 등)를, 지금 숫자 그대로 '낸 서류'로 등록합니다(청구서는 모든 차수, 등록하면 잠김). 파일은 만들지 않습니다."><i class="bi bi-journal-check"></i> 기존에 낸 서류 등록 (1~3분기용)</button>
                     </div>
                     <div class="border rounded bg-light px-3 py-2 mb-3 small text-muted" style="line-height:1.7;">
                         <div><i class="bi bi-info-circle text-primary"></i> 파일 버튼을 누르면 그때 발행한 파일을 숫자 그대로 다시 받습니다. 정정이 포함된 발행은 <strong class="text-dark">[환불·정정]</strong> 파일에 그때의 정정 서류가 들어 있습니다.</div>
-                        <div>· 발행해 놓고 행정실에 내지 않았다면(결재 전에 틀린 걸 알았거나 반려됨) 그 분기 가장 최근 발행의 <strong class="text-dark">[발행 취소]</strong>를 누르세요. 기록이 지워지고 그 앞 발행이 다시 비교 기준이 됩니다.</div>
+                        <div>· 발행해 놓고 행정실에 내지 않았다면(결재 전에 틀린 걸 알았거나 반려됨) 가장 최근 발행의 <strong class="text-dark">[발행 취소]</strong>를 누르세요. 기록이 지워지고 그 앞 발행이 다시 기준이 됩니다. 청구서 발행을 취소하면 그 발행이 건 잠금도 풀립니다.</div>
                         <div>· 기록은 지우지 않습니다. 되돌리기(작업 기록)로 편집을 취소해도 "그 서류를 냈다"는 기록은 남습니다.</div>
                     </div>
                     <div class="table-responsive" style="max-height: 600px; overflow-y: auto;"><table class="table table-sm table-bordered text-center bg-white align-middle" style="white-space:nowrap;"><thead class="table-light" style="position: sticky; top: 0; z-index: 2;"><tr><th>분기</th><th>구분</th><th>발행 시각</th><th title="직전 발행과 비교해 이 발행에 담긴 변경. 맨 위 노란 줄은 아직 발행하지 않은 변경입니다.">변동 사유</th><th>파일 다시 받기</th><th></th></tr></thead><tbody id="prev_iss"></tbody></table></div>

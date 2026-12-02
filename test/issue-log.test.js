@@ -69,19 +69,18 @@ const fileOf = (dl, doc) => dl.find(d => doc === 'EDU' ? /수납요구서/.test(
 const sheetIn = (file, name) => file && file.model.sheets.find(s => s.name === name);
 const clone = x => JSON.parse(JSON.stringify(x));
 
-test('[I1] 발행하면 기록 1건(세 서류), 같은 숫자면 다시 발행하지 않고 그때 파일을 다시 받게 한다', async () => {
+test('[I1] 발행하면 기록 1건(분기 서류), 같은 숫자면 다시 발행하지 않고 그때 파일을 다시 받게 한다', async () => {
     const w = caseWorld();
     const dl = await issue(w);
     assert.equal(w.issueLog.length, 1);
     const rec = w.issueLog[0];
     assert.equal(rec.form, 'SET');
-    assert.deepEqual(Object.keys(rec.docs).sort(), ['EDU', 'INVOICE'], '환불이 없으면 환불 이력서는 만들지 않는다');
-    assert.equal(dl.length, 2);
-    assert.ok(fileOf(dl, 'EDU') && fileOf(dl, 'INVOICE'));
+    // 💡 [2026-12-02] 교육비 청구서는 차수마다 [청구서 발행]으로 따로 낸다(test/invoice-issue.test.js)
+    assert.deepEqual(Object.keys(rec.docs).sort(), ['EDU'], '환불이 없으면 환불 이력서는 만들지 않고, 청구서는 분기 서류에 넣지 않는다');
+    assert.equal(dl.length, 1);
+    assert.ok(fileOf(dl, 'EDU') && !fileOf(dl, 'INVOICE'));
     assert.equal(w.choices.length, 0, '첫 발행에 선택창을 띄웠다');
-    // 청구서 파일엔 분기 합산과 차수별 청구서가 모두 들어 있다
-    const names = fileOf(dl, 'INVOICE').model.sheets.map(s => s.name);
-    assert.deepEqual(names, ['청구서(4분기)', '케이스별 상세', '청구서(1차수)', '케이스별 상세(1차수)', '청구서(2차수)', '케이스별 상세(2차수)', '청구서(3차수)', '케이스별 상세(3차수)']);
+    assert.equal(Object.keys(w.SysSet.closedSess).length, 0, '분기 서류 발행은 잠그지 않는다(잠금은 청구서 발행)');
     assert.equal(fileOf(dl, 'EDU').model.sheets[0].name, '총괄');
 
     // 같은 숫자로 다시 누르면 '이미 발행' 안내 — [닫기]면 아무것도 안 받고, [그때 파일 다시 받기]면 그때 파일 그대로
@@ -137,7 +136,7 @@ test('[I5] 다시 받기는 그때 숫자 그대로 — 장부가 바뀐 뒤에�
     const w = caseWorld();
     const dl = clone(await issue(w));
     refund(w, '영어(A)');
-    for (const doc of ['EDU', 'INVOICE']) {
+    for (const doc of ['EDU']) {
         w.downloads = [];
         await w.redownloadIssue(w.issueLog[0].id, doc);
         assert.equal(JSON.stringify(w.downloads[0].model.sheets), JSON.stringify(fileOf(dl, doc).model.sheets), doc);
@@ -173,8 +172,9 @@ test('[N1] 바뀐 게 있으면 발행에 정정 서류가 반드시 들어가�
     assert.equal(w.choices.length, 1, '바뀐 게 있는데 선택창을 띄우지 않았다');
     const ref = fileOf(dl, 'REFUND');
     assert.match(ref.name, /환불이력서·정정서류/);
-    ['전체(4분기)', '정정대조표', '과오납반환·추가징수', '새 환불·취소', '수납요구서정정', '교육비청구서정정']
+    ['전체(4분기)', '정정대조표', '과오납반환·추가징수', '새 환불·취소', '수납요구서정정']
         .forEach(n => assert.ok(sheetIn(ref, n), `환불 이력서 파일에 ${n} 시트가 없다`));
+    assert.ok(!sheetIn(ref, '교육비청구서정정'), '강사비 정정은 다음 청구서의 이전 차수 정정분으로만 나간다(두 번 반영 위험)');
     const rec = w.issueLog[1];
     assert.equal(rec.kind, '정정');
     assert.equal(rec.baseId, w.issueLog[0].id);
@@ -232,9 +232,13 @@ test('[N4] [기존에 낸 서류 등록]은 파일 없이 기록하고, 다음 �
     w.downloads = [];
     await w.recordCurrentAsIssued();
     assert.equal(w.downloads.length, 0);
-    assert.equal(w.issueLog.length, 1);
-    assert.equal(w.issueLog[0].manual, true);
+    // 분기 서류 1건 + 청구서 차수마다 1건(파일 없음), 청구서로 등록한 차수는 잠긴다
+    assert.equal(w.issueLog.map(r => r.form).join(), 'SET,INV,INV,INV');
+    assert.ok(w.issueLog.every(r => r.manual === true));
     assert.equal(w.issueLog[0].kind, '원본');
+    assert.equal(Object.keys(w.SysSet.closedSess).sort().join(), '4_0,4_1,4_2');
+    assert.equal(w.nextInvoiceSess(4), 0);
+    assert.equal(w.pendingInvoiceCorrections(4).length, 0);
     refund(w, '영어(A)');
     const dl = await issue(w);
     const cmp = sheetIn(fileOf(dl, 'REFUND'), '정정대조표').rows;
@@ -312,22 +316,27 @@ test('[C1] 무작위 편집·발행을 섞어도 첫 발행 + 정정분 합 = �
     assert.ok(checked >= 20, `정정 서류를 만든 경우가 너무 적다: ${checked}`);
 });
 
-test('[C2] 교육비청구서정정: 당초 = 직전 발행의 분기 합산 청구서, 정정 = 이번 청구서', async () => {
+test('[C2] (2026-12-02) 분기 정정 서류엔 교육비청구서정정이 없고, 강사비는 청구서 정정분으로 나간다는 안내가 있다', async () => {
     const w = caseWorld();
-    const firstRows = clone(fileOf(await issue(w), 'INVOICE').model.sheets[0].rows);
+    await issue(w);
     refund(w, '과학실험(A)');
     const dl = clone(await issue(w));
-    const inv = sheetIn(fileOf(dl, 'REFUND'), '교육비청구서정정');
-    const now1 = fileOf(dl, 'INVOICE').model.sheets[0].rows;
-    const sci = inv.rows.find(r => r['부서명'] === '과학실험');
-    assert.equal(sci['원가_b'], firstRows.find(r => r['부서명'] === '과학실험')['원가_수강료(계)']);
-    assert.equal(sci['원가_a'], (now1.find(r => r['부서명'] === '과학실험') || {})['원가_수강료(계)'] || 0);
-    assert.ok(!inv.rows.some(r => r['부서명'] === '영어'), '바뀌지 않은 부서가 들어 있다');
-    // 다음 발행: 기준은 방금 발행(정정 포함)
-    refund(w, '로봇과학(A)');
-    const inv2 = sheetIn(fileOf(await issue(w), 'REFUND'), '교육비청구서정정');
-    assert.ok(!inv2.rows.some(r => r['부서명'] === '과학실험'), '이미 정정한 과학실험이 또 나왔다(기준이 첫 발행에 머물러 있다)');
-    assert.ok(inv2.rows.some(r => r['부서명'] === '로봇과학'));
+    const ref = fileOf(dl, 'REFUND');
+    assert.ok(!sheetIn(ref, '교육비청구서정정'));
+    assert.ok(sheetIn(ref, '정정대조표').notes.some(n => /이전 차수 정정분/.test(n)));
+    assert.match(w.choices[w.choices.length - 1], /이전 차수 정정분/);
+});
+
+test('[C2b] 예전 방식 기준(분기 서류에 청구서가 들어 있던 기록)도 숫자가 같으면 "이미 발행"으로 본다', async () => {
+    const w = caseWorld();
+    const set = w.buildIssueSet(4);
+    set.files.push({ doc: 'INVOICE', file: 'x.xlsx', sheets: w.invoiceModel(4).sheets });   // v261201a~e 모양
+    w.recordIssueSet(set);
+    assert.ok(w.issueLog[0].docs.INVOICE);
+    w.answer = false;
+    assert.equal((await issue(w)).length, 0);
+    assert.equal(w.issueLog.length, 1, '같은 숫자인데 새로 발행했다');
+    assert.match(w.choices[0], /이미 발행했고/);
 });
 
 test('[C3] 수납요구서정정: 부서·항목별 증감 합 = 반환·추가징수 순합', async () => {

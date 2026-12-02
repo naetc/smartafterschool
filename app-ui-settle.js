@@ -12,6 +12,18 @@ window.isFullyLocked = function(q, cName) {
     return !!(window.SysSet.closedSess && window.SysSet.closedSess[`${q}_${maxSess - 1}`]);
 };
 
+// 💡 [2026-12-02] 잠긴 강좌를 고치려 할 때 그 강좌의 마지막 차수부터 풀지 묻는다(헌법 제5조 6항).
+//    조정·개별공제처럼 차수를 고르지 않는 작업은 열린 차수에만 반영되므로, 다 잠겼으면 마지막 차수만 풀면 된다.
+//    cName이 부서명(강좌 콘솔의 부서 보기)이면 그 부서 강좌 중 차수가 가장 적은 강좌 기준으로 푼다.
+window.lastSessOf = function(q, cName) {
+    const names = window.C[cName] ? [cName] : Object.keys(window.C || {}).filter(c => window.invoiceDept ? window.invoiceDept(c) === cName : c.startsWith(cName));
+    const ns = names.map(c => String(window.C[c]?.[q]?.mh || '4,4,4').split(',').filter(x => window.num(x) > 0).length).filter(n => n > 0);
+    return ns.length ? Math.min(...ns) - 1 : Math.max(0, window.quarterSessCount(q) - 1);
+};
+window.unlockForEdit = function(q, cName, what) { return window.askUnlock(q, window.lastSessOf(q, cName), what); };
+// 환불이 바꾸는 가장 앞 차수: 개시전(전액)은 분기 전체라 그 강좌의 잠긴 차수를 모두, 나머지는 그 차수부터
+window.refundUnlockFrom = function(q, cName, ty, sIdx) { return ty === 'BEFORE' ? (window.isFullyLocked(q, cName) ? window.lastSessOf(q, cName) : 99) : sIdx; };
+
 window.setFilt = function(f) { 
     window.s4_filt = f; 
     if(window.$('fBtnA')) window.$('fBtnA').className = f === 'A' ? 'btn btn-sm btn-dark fw-bold' : 'btn btn-sm btn-outline-dark'; 
@@ -141,13 +153,16 @@ function getTargetBadges(isC, isF, stuUid) {
     const chkWrap = window.$('closeSessChecks');
     if(chkWrap) {
         chkWrap.style.setProperty('display', 'flex', 'important'); 
-        let chks = `<span class="small fw-bold text-dark d-flex align-items-center">🔒 시스템마감:${window.tt('마감은 1차→2차→3차 순서로만 가능하고, 해제는 반대로 가장 최근 차수부터 역순으로만 가능합니다. 중간 차수만 골라 잠그거나 풀 수 없습니다.')}</span>`;
+        // 💡 [2026-12-02] 마감 체크박스를 없앴다(헌법 제5조 6항 — 발행 = 마감). 잠금은 5스텝 [청구서 발행]이 걸고,
+        //    여기서는 상태만 보여 준다. 잠긴 차수를 누르면 그 차수부터 풀지 묻는다(askUnlock).
+        let chks = `<span class="small fw-bold text-dark d-flex align-items-center">🔒 청구 잠금:${window.tt('5스텝에서 N차수 교육비 청구서를 발행하면 1~N차수가 잠깁니다. 잠긴 차수의 금액은 이후 조정·환불·요금 수정에도 바뀌지 않습니다. 잠긴 차수를 누르거나 그 차수를 고치려 하면 풀지 묻습니다(그 차수부터 뒤 차수까지 함께 풀림).')}</span>`;
         let maxSess = 1; Object.keys(window.C).forEach(c => { const m = (window.C[c]?.[qVal]?.mh || '4,4,4').split(',').filter(x => window.num(x) > 0).length; if (m > maxSess) maxSess = m; });
-        for (let i = 0; i < maxSess; i++) { 
-            const key = `${qVal}_${i}`; const isChecked = window.SysSet.closedSess[key] ? 'checked' : ''; 
-            const isHardLocked = window.SysSet.closedSess[key] && window.SysSet.closedSess[key]._isHardLocked;
-            const lblClass = isHardLocked ? 'text-danger fw-bold' : 'fw-bold'; const icon = isHardLocked ? '🛠️ ' : (isChecked ? '🔒 ' : '');
-            chks += `<div class="form-check form-check-inline mb-0 ms-2"><input class="form-check-input ${isHardLocked?'border-danger':'border-warning'}" type="checkbox" id="chkClose_${i}" ${isChecked} onchange="window.toggleSessCheck(${qVal}, ${i}, this.checked)"><label class="form-check-label small ${lblClass}" for="chkClose_${i}">${icon}${i+1}차</label></div>`; 
+        for (let i = 0; i < maxSess; i++) {
+            const key = `${qVal}_${i}`; const locked = !!window.SysSet.closedSess[key];
+            const isHardLocked = locked && window.SysSet.closedSess[key]._isHardLocked;
+            chks += locked
+                ? `<button class="btn btn-sm py-0 px-1 ms-2 ${isHardLocked ? 'btn-outline-danger' : 'btn-outline-warning text-dark'} fw-bold" title="잠김 — 누르면 ${i+1}차수부터 풀지 묻습니다" onclick="window.unlockFromStep4(${qVal}, ${i})">${isHardLocked ? '🛠️' : '🔒'} ${i+1}차</button>`
+                : `<span class="small text-muted ms-2" title="아직 청구하지 않은 차수(잠기지 않음)">${i+1}차</span>`;
         }
         chkWrap.innerHTML = chks;
     }
@@ -293,6 +308,12 @@ function getTargetBadges(isC, isF, stuUid) {
     if(window.$('tbCrseDtl')) window.$('tbCrseDtl').innerHTML = crsH;
 };
 
+window.unlockFromStep4 = async function(q, i) {
+    if (await window.askUnlock(q, i, '4스텝에서 잠금 풀기')) window.showToast && window.showToast(`${q}분기 ${i + 1}차수부터 잠금을 풀었습니다.`);
+};
+
+// 💡 [2026-12-02] 예전 4스텝 마감 체크박스의 동작. 화면에서는 더 이상 부르지 않지만(잠금은 청구서 발행이 건다)
+//    예전 장부의 강제 마감 해제 절차·되돌리기 경계 테스트가 이 함수를 그대로 쓴다.
 window.toggleSessCheck = async function(targetQ, sessIdx, isChecked) {
     const key = `${targetQ}_${sessIdx}`;
     if (!isChecked) {
@@ -550,8 +571,7 @@ window.renderConsole = function() {
 
     window.cEnrolls.forEach(i => {
         const e = window.E[i]; 
-        const fullyLocked = window.isFullyLocked(e.q, e.course);
-        const dis = fullyLocked ? 'disabled' : '';
+        const dis = '';   // 잠겨 있어도 누를 수 있다 — 누르면 풀지 묻는다(delConsoleHist)
 
         e.adjusts.forEach((a, idx) => { 
             histCnt++; 
@@ -575,11 +595,11 @@ window.renderConsole = function() {
     const e = window.E[window.cActiveEIdx], q = e.q, base = window.C[e.course]?.[q] || {t:0,b:0,m:0,mh:'4,4,4'}; 
     const fullyLockedPanel = window.isFullyLocked(q, e.course);
     const partiallyLockedPanel = window.isQuarterLocked(q) && !fullyLockedPanel;
-    const disPanel = fullyLockedPanel ? 'disabled' : ''; 
-    
+    const disPanel = '';   // 잠겨 있어도 입력할 수 있다 — 반영할 때 풀지 묻는다
+
     let lockBadge = '';
-    if (fullyLockedPanel) lockBadge = '<span class="badge bg-danger"><i class="bi bi-lock-fill"></i> 전체 마감됨</span>';
-    else if (partiallyLockedPanel) lockBadge = '<span class="badge bg-warning text-dark border border-warning"><i class="bi bi-unlock-fill"></i> 부분 마감됨(진행중)</span>';
+    if (fullyLockedPanel) lockBadge = '<span class="badge bg-danger" title="모든 차수를 청구해 잠겼습니다. 고치려 하면 풀지 묻습니다."><i class="bi bi-lock-fill"></i> 전체 잠김(청구함)</span>';
+    else if (partiallyLockedPanel) lockBadge = '<span class="badge bg-warning text-dark border border-warning" title="청구한 차수는 잠겨 있고, 고치면 남은 차수에 반영됩니다."><i class="bi bi-unlock-fill"></i> 일부 차수 잠김</span>';
 
     let hAction = `<h6 class="fw-bold text-dark border-bottom pb-2 d-flex justify-content-between align-items-center"><span><i class="bi bi-crosshair text-primary"></i> 제어 대상: <span class="text-primary">${window.escHtml(e.course)}</span></span>${lockBadge}</h6>`;
     
@@ -588,7 +608,7 @@ window.renderConsole = function() {
     
     const options = base.mh.split(',').map((_,idx)=> {
         const isSessLocked = window.SysSet.closedSess && window.SysSet.closedSess[`${q}_${idx}`];
-        return `<option value="${idx}" ${isSessLocked ? 'disabled' : ''}>${idx+1}차수 환불 ${isSessLocked ? '(🔒마감됨)' : ''}</option>`;
+        return `<option value="${idx}">${idx+1}차수 환불 ${isSessLocked ? '(🔒잠김 — 승인하면 풀지 묻습니다)' : ''}</option>`;
     }).join('');
     
     // 💡 [2026-11-25] 환불 승인 전에 돌아온 지원금 처리 방식을 고른다(학생·분기 단위, 제6조 3의2).
@@ -698,9 +718,9 @@ async function confirmPartialLockedAdjust(enrollments) {
     if (locked.length === 0) return true;
     const list = [...new Set(locked)].slice(0, 5).join(', ');
     return window.showConfirm(
-        `🔒 마감된 차수가 있는 강좌가 포함돼 있습니다.\n(${list}${locked.length > 5 ? ' 외' : ''})\n\n` +
-        `마감된 차수의 확정 금액은 이 조정으로 바뀌지 않고, 아직 열려 있는 차수에만 반영됩니다.\n` +
-        `마감분까지 고치려면 먼저 4스텝에서 해당 차수의 마감을 해제해 주세요.\n\n계속하시겠습니까?`);
+        `🔒 청구해서 잠긴 차수가 있는 강좌가 포함돼 있습니다.\n(${list}${locked.length > 5 ? ' 외' : ''})\n\n` +
+        `잠긴 차수의 금액은 이 조정으로 바뀌지 않고, 아직 청구하지 않은 차수에만 반영됩니다.\n` +
+        `잠긴 차수까지 고치려면 4스텝 위쪽의 잠긴 차수(🔒)를 눌러 먼저 푸세요.\n\n계속하시겠습니까?`);
 }
 
 // 💡 조정은 지원금 연산에 반영되므로(제6조 2항), 예산이 소진된 학생이면 같은 학생의
@@ -764,14 +784,14 @@ async function confirmAdjustSideEffects(touched, adjust) {
                `${changed.slice(0, 6).map(fmtRow).join('\n')}${changed.length > 6 ? `\n· … 외 ${changed.length - 6}건` : ''}\n\n` +
                `같은 학생의 지원금 예산을 함께 쓰기 때문이며, 금액 자체는 정상입니다(조정을 제때 했어도 같은 결과).\n\n`;
     }
-    msg += `※ 이 분기 서류(수납요구서·청구서·환불 이력서)를 이미 내셨다면 정정이 필요할 수 있습니다. ` +
-           `앞으로는 서류를 낸 분기를 4스텝에서 마감해 두면, 이후 조정이 낸 숫자를 바꾸지 않습니다.\n\n적용하시겠습니까?`;
+    msg += `※ 이 분기 서류(수납요구서·환불 이력서)를 이미 내셨다면 다음 [서류 발행] 때 정정 서류가 나갑니다. ` +
+           `교육비 청구서는 청구한 차수가 잠겨 있어 바뀌지 않습니다(풀었다면 다음 청구서에 정정분으로 실립니다).\n\n적용하시겠습니까?`;
     return window.showConfirm(msg);
 }
 
 window.addConsoleAdj = async function() {
     const e = window.E[window.cActiveEIdx];
-    if (window.isFullyLocked(e.q, e.course)) return window.showAlert('🔒 전체 마감된 강좌이므로 조정이 불가합니다.');
+    if (!(await window.unlockForEdit(e.q, e.course, `${e.name} ${e.course} 조정`))) return;
 
     const is3D = window.SysSet.accType === 'SEPARATED';
     const t = window.val('c_adj_title');
@@ -840,12 +860,8 @@ window.previewConsoleRefMode = function() {
 
 window.addConsoleRef = async function() {
     const e = window.E[window.cActiveEIdx];
-    if (window.isFullyLocked(e.q, e.course)) return window.showAlert('🔒 전체 마감된 강좌입니다.');
     const si = window.num(window.$('c_ref_idx').value);
-
-    if (window.SysSet.closedSess && window.SysSet.closedSess[`${e.q}_${si}`]) {
-        return window.showAlert(`🔒 ${si+1}차수는 이미 마감되었습니다.\n환불을 진행하려면 먼저 4스텝에서 ${si+1}차 마감을 해제해 주세요.`);
-    }
+    if (!(await window.askUnlock(e.q, window.refundUnlockFrom(e.q, e.course, window.val('c_ref_ty'), si), `${e.name} ${e.course} 환불`))) return;
 
     // 💡 [2026-11-25] 이월/상계를 환불과 함께 정한다. 상계를 고르면(또는 이 학생 분기의 지정을
     //    바꾸면) 환불한 강좌 말고도 바뀌는 강좌를 먼저 보여 주고 확인을 받는다.
@@ -931,9 +947,9 @@ window.toggleRefundOffset = async function() {
     }, null, `${q}분기 환불 지원금 처리: ${on ? '상계' : '이월'}`);
 };
 
-window.saveConsoleRule = function() {
-    const e = window.E[window.cActiveEIdx]; 
-    if (window.isFullyLocked(e.q, e.course)) return window.showAlert('🔒 전체 마감된 분기입니다.');
+window.saveConsoleRule = async function() {
+    const e = window.E[window.cActiveEIdx];
+    if (!(await window.unlockForEdit(e.q, e.course, `${e.name} ${e.course} 개별공제`))) return;
     const oC = window.val('c_rule_cho3') || null; const oF = window.val('c_rule_free') || null;
     
     function rNm(v) { 
@@ -959,14 +975,8 @@ window.saveConsoleRule = function() {
 // 강좌콘솔의 "강좌 처리 이력"에서는 그 줄이 속한 등록의 window.E 인덱스를 직접 넘겨서 재사용한다.
 window.delConsoleHist = async function(ty, idx, eIdx = window.cActiveEIdx) {
     const e = window.E[eIdx];
-    if (window.isFullyLocked(e.q, e.course)) return window.showAlert('🔒 전체 마감된 강좌입니다.');
-
-    if (ty === 'ref') {
-        const ref = e.refunds[idx];
-        if (window.SysSet.closedSess && window.SysSet.closedSess[`${e.q}_${ref.sessIdx}`]) {
-            return window.showAlert(`🔒 해당 환불이 속한 ${ref.sessIdx+1}차수는 이미 마감되었습니다.\n이력을 삭제하시려면 먼저 차수 마감을 해제해 주세요.`);
-        }
-    }
+    const from = ty === 'ref' ? window.refundUnlockFrom(e.q, e.course, e.refunds[idx].ty, e.refunds[idx].sessIdx || 0) : window.lastSessOf(e.q, e.course);
+    if (!(await window.askUnlock(e.q, from, `${e.name} ${e.course} ${ty === 'ref' ? '환불' : '조정'} 이력 삭제`))) return;
 
     if (ty === 'adj' && e.adjusts[idx].title.includes('[예외설정]')) {
         if (!(await window.showConfirm('이 이력을 삭제하면 설정된 개별 공제 룰이 모두 글로벌 설정(기본값)으로 초기화됩니다.\n진행하시겠습니까?'))) return;
@@ -1015,8 +1025,8 @@ window.openCourseSummary = function(cName, q, mode = 'EDIT') {
     const fullyLocked = window.isFullyLocked(q, cName);
     const partiallyLocked = window.isQuarterLocked(q) && !fullyLocked;
     let badge = '';
-    if (fullyLocked) badge = `<span class="badge bg-danger align-middle ms-2" style="font-size:0.8rem;"><i class="bi bi-lock-fill"></i> 전체 마감됨</span>`;
-    else if (partiallyLocked) badge = `<span class="badge bg-warning text-dark align-middle ms-2" style="font-size:0.8rem;"><i class="bi bi-unlock-fill"></i> 부분 마감됨(진행중)</span>`;
+    if (fullyLocked) badge = `<span class="badge bg-danger align-middle ms-2" style="font-size:0.8rem;" title="모든 차수를 청구해 잠겼습니다. 고치려 하면 풀지 묻습니다."><i class="bi bi-lock-fill"></i> 전체 잠김(청구함)</span>`;
+    else if (partiallyLocked) badge = `<span class="badge bg-warning text-dark align-middle ms-2" style="font-size:0.8rem;"><i class="bi bi-unlock-fill"></i> 일부 차수 잠김</span>`;
 
     if (mode === 'REPORT') {
         window.$('crsSummaryTitle').innerHTML = `<i class="bi bi-file-earmark-text-fill"></i> [${q}분기] ${cName} 상세 명세서 (조회전용)` + badge;
@@ -1039,7 +1049,7 @@ window.openCourseSummary = function(cName, q, mode = 'EDIT') {
         if(window.$('bulk_ref_bk_amt_m_wrap')) window.$('bulk_ref_bk_amt_m_wrap').classList.add('d-none');
 
         const wrap = window.$('bulkActionWrap');
-        if (wrap) wrap.style.display = fullyLocked ? 'none' : 'block';
+        if (wrap) wrap.style.display = 'block';   // 잠겨 있어도 보인다 — 적용할 때 풀지 묻는다(2026-12-02)
     }
 
     window.renderCourseModalBody([]); window.mdlCrsSummary.show();
@@ -1264,7 +1274,7 @@ window.renderCourseModalBody = function(savedUids = []) {
                 cSum.sT += hItem.sT; cSum.sB += hItem.sB; cSum.sM += (hItem.sM||0);
                 const classNameTag = !isExact ? `<span class="badge bg-secondary ms-1" style="font-size:0.7em;">${hItem.c.replace(cName,'').replace(/[()]/g,'').trim()}반</span>` : '';
                 const uidStr = hItem.id;
-                const dis = fullyLocked ? 'disabled' : '';
+                const dis = '';   // 잠겨 있어도 입력할 수 있다 — 반영할 때 풀지 묻는다
 
                 const flashClass = savedUids.includes(uidStr) ? 'row-flash-success' : '';
                 const badgeT = window.buildAmountBadges(hItem.e, 'T');
@@ -1289,7 +1299,7 @@ window.renderCourseModalBody = function(savedUids = []) {
 
 // 3. 일괄 적용 함수 (3개의 칸에서 값을 동시에 읽어옴)
 window.applyBulkAdjustment = async function() {
-    if (window.isFullyLocked(window.curCrsQ, window.curCrsName)) return window.showAlert('🔒 전체 마감된 강좌이므로 조정할 수 없습니다.');
+    if (!(await window.unlockForEdit(window.curCrsQ, window.curCrsName, `${window.curCrsName} 일괄 조정`))) return;
     const is3D = window.SysSet.accType === 'SEPARATED';
     
     const aT = window.num(window.val('bulk_adj_t'));
@@ -1327,7 +1337,7 @@ window.applyBulkAdjustment = async function() {
 };
 
 window.resetBulkAdjustment = async function() {
-    if (window.isFullyLocked(window.curCrsQ, window.curCrsName)) return window.showAlert('🔒 전체 마감된 강좌입니다.');
+    if (!(await window.unlockForEdit(window.curCrsQ, window.curCrsName, `${window.curCrsName} 조정 초기화`))) return;
     const checkedBoxes = document.querySelectorAll('.crs-stu-chk:checked');
     if (checkedBoxes.length === 0) return window.showAlert('선택된 학생이 없습니다.');
     if (!(await window.showConfirm(`선택한 학생(${checkedBoxes.length}명)의 이 강좌에 대한 '모든 금액 조정 내역'을 초기화하시겠습니까?`))) return;
@@ -1359,7 +1369,7 @@ window.buildBulkRefOptions = function() {
     const idxEl = window.$('bulk_ref_idx'); if (!idxEl) return;
     idxEl.innerHTML = (base.mh || '4,4,4').split(',').map((_, idx) => {
         const isSessLocked = window.SysSet.closedSess && window.SysSet.closedSess[`${q}_${idx}`];
-        return `<option value="${idx}" ${isSessLocked ? 'disabled' : ''}>${idx + 1}차수 환불 ${isSessLocked ? '(🔒마감됨)' : ''}</option>`;
+        return `<option value="${idx}">${idx + 1}차수 환불 ${isSessLocked ? '(🔒잠김 — 적용하면 풀지 묻습니다)' : ''}</option>`;
     }).join('');
     window.updateBulkRefHours();
 };
@@ -1405,7 +1415,7 @@ window.previewBulkRef = function() {
         const eId = chk.value;
         window.E.filter(e => window.uid(e.g, e.b, e.n, e.name) === eId && e.q === window.curCrsQ && (window.curCrsIsExact ? e.course === window.curCrsName : e.course.startsWith(window.curCrsName)))
             .forEach(e => {
-                if (ty !== 'BEFORE' && window.SysSet.closedSess && window.SysSet.closedSess[`${e.q}_${sIdx}`]) { skipLocked++; return; }
+                if (ty !== 'BEFORE' && window.SysSet.closedSess && window.SysSet.closedSess[`${e.q}_${sIdx}`]) skipLocked++;
                 const mockE = JSON.parse(JSON.stringify(e));
                 mockE.refunds.push({ sessIdx: sIdx, ty, ah, reqBk: false, bkRefTy: bkTy, bkRefAmt: bkAmt, bkRefAmtM: bkAmtM });
                 window.recalcEnrollment(mockE);
@@ -1417,7 +1427,7 @@ window.previewBulkRef = function() {
     let msg = `대상 ${cnt}명 예상 환불액: 수강료 ${window.fmt(totT)}원 / 교재비 ${window.fmt(totB)}원`;
     if (is3D) msg += ` / 재료비 ${window.fmt(totM)}원`;
     msg += ` (총 ${window.fmt(totT + totB + totM)}원)`;
-    if (skipLocked > 0) msg += `<br><span class="text-warning small">⚠ ${skipLocked}건은 마감된 차수라 제외됩니다.</span>`;
+    if (skipLocked > 0) msg += `<br><span class="text-warning small">⚠ ${sIdx + 1}차수는 청구해서 잠겨 있습니다. 적용하면 ${sIdx + 1}차수부터 풀지 묻습니다.</span>`;
     preview.innerHTML = `<i class="bi bi-lightbulb-fill text-warning"></i><span>${msg}</span>`;
     window.previewBulkRefMode();
 };
@@ -1471,7 +1481,6 @@ window.previewBulkRefMode = function() {
 };
 
 window.applyBulkRefund = async function() {
-    if (window.isFullyLocked(window.curCrsQ, window.curCrsName)) return window.showAlert('🔒 전체 마감된 강좌이므로 환불할 수 없습니다.');
     const checkedBoxes = document.querySelectorAll('.crs-stu-chk:checked');
     if (checkedBoxes.length === 0) return window.showAlert('선택된 학생이 없습니다.');
 
@@ -1483,9 +1492,7 @@ window.applyBulkRefund = async function() {
     const bkAmt = bkTy === 'MANUAL' ? window.num(window.val('bulk_ref_bk_amt')) : 0;
     const bkAmtM = (is3D && bkTy === 'MANUAL') ? window.num(window.val('bulk_ref_bk_amt_m')) : 0;
 
-    if (ty !== 'BEFORE' && window.SysSet.closedSess && window.SysSet.closedSess[`${window.curCrsQ}_${sIdx}`]) {
-        return window.showAlert(`🔒 ${sIdx + 1}차수는 이미 마감되었습니다.\n환불을 진행하려면 먼저 4스텝에서 ${sIdx + 1}차 마감을 해제해 주세요.`);
-    }
+    if (!(await window.askUnlock(window.curCrsQ, window.refundUnlockFrom(window.curCrsQ, window.curCrsName, ty, sIdx), `${window.curCrsName} 일괄 환불`))) return;
 
     let tyNm = '';
     if (ty === 'BEFORE') tyNm = '개시전(전액)';
@@ -1507,7 +1514,7 @@ window.applyBulkRefund = async function() {
                 targets.push(e);
             });
     });
-    if (targets.length === 0) return window.showAlert('선택된 학생 중 이 강좌를 (마감되지 않은 상태로) 수강 중인 학생이 없습니다.');
+    if (targets.length === 0) return window.showAlert('선택된 학생 중 이 강좌를 수강 중인 학생이 없습니다.');
 
     // 💡 [2026-11-25] 돌아온 지원금 처리 방식을 환불과 함께 정한다. '이월'은 이미 상계로 지정된
     //    학생을 건드리지 않고, '상계'는 선택한 학생 모두의 이 분기를 상계로 지정한다.
@@ -1559,8 +1566,7 @@ window.renderCourseHistory = function() {
     const fmtRef = (val) => val === 0 ? '0' : `-${window.fmt(val)}`;
 
     targets.forEach(({ e, i }) => {
-        const fullyLocked = window.isFullyLocked(e.q, e.course);
-        const dis = fullyLocked ? 'disabled' : '';
+        const dis = '';   // 잠겨 있어도 누를 수 있다 — 누르면 풀지 묻는다(delConsoleHist)
         const stuUid = window.uid(e.g, e.b, e.n, e.name);
         const nameCell = `<td class="text-start ps-2"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(e.g, e.b, e.n)} ${window.escHtml(e.name)}</span></td>`;
 
@@ -1588,7 +1594,7 @@ window.renderCourseHistory = function() {
 
 // 4. 개별 라인 적용 함수 (해당 줄의 3개 칸에서 값을 동시에 읽어옴)
 window.applyInlineAdjustment = async function(eId) {
-    if (window.isFullyLocked(window.curCrsQ, window.curCrsName)) return window.showAlert('🔒 전체 마감된 강좌입니다.');
+    if (!(await window.unlockForEdit(window.curCrsQ, window.curCrsName, `${window.curCrsName} 조정`))) return;
     const is3D = window.SysSet.accType === 'SEPARATED';
     
     const aT = window.num(window.val(`inl_t_${eId}`));

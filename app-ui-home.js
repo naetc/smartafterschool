@@ -86,7 +86,7 @@ window.renderHome = function() {
         $('homeStatus').innerHTML = `<div class="row g-2 mb-2">`
             + tile('운영 강좌', s.courses + '개') + tile('수강생', s.students + '명') + tile('수강 건수', s.enrolls + '건') + tile('자유수강권 대상(연간)', s.free + '명')
             + tile('초3 지원', window.fmt(s.cho3) + '원', 'text-primary') + tile('자유수강권 지원', window.fmt(s.freeAmt) + '원', 'text-success') + tile('자부담(수납액)', window.fmt(s.self) + '원', 'text-danger')
-            + tile('마감한 차수', s.closed.length ? s.closed.join('·') + '차' : '없음')
+            + tile('청구해서 잠긴 차수', s.closed.length ? s.closed.join('·') + '차' : '없음')
             + `</div><div class="small text-muted">금액은 4스텝 정산 결과 그대로입니다. 분기는 위쪽 분기 선택을 따릅니다.</div>`;
     }
     if ($('homeStatusQ')) $('homeStatusQ').textContent = `${q}분기`;
@@ -97,6 +97,13 @@ window.renderHome = function() {
             <strong>이미 낸 서류와 달라진 분기가 있습니다:</strong> ${pend.map(p => `${p.q}분기(학생 ${p.d.students}명)`).join(', ')}
             — 그 분기를 고르고 5스텝 [서류 발행]을 누르면 정정 서류가 함께 나갑니다.
             <button class="btn btn-sm btn-danger py-0 ms-1" onclick="goStep(5)">5스텝으로</button></div>`;
+    }
+    // 💡 [2026-12-02] 청구한 뒤 금액이 바뀐 차수 — 다음 청구서에 '이전 차수 정정분'으로 실린다(app-issue.js)
+    if (!sandbox && !empty && typeof window.pendingInvoiceCorrections === 'function') {
+        const pc = window.pendingInvoiceCorrections(4);
+        if (pc.length) $('homeStatus').innerHTML += `<div class="alert alert-warning py-2 mt-2 mb-0 small"><i class="bi bi-receipt"></i>
+            <strong>청구한 뒤 금액이 바뀐 차수가 있습니다:</strong> ${[...new Set(pc.map(c => `${c.q}분기 ${c.s}차수`))].join(', ')}
+            — 다음 [청구서 발행] 때 "이전 차수 정정분"으로 함께 실립니다.</div>`;
     }
 
     // ── 백업 알림 (튜토리얼 중에는 필요 없다)
