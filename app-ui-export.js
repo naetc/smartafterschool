@@ -63,9 +63,18 @@ window.runExport = async function(btn, fn) {
     }
 };
 
-window.initStep5 = function() { 
-    if (typeof window.autoRunSet === 'function') window.autoRunSet(true); 
-    window.renderPreviewInvoice(); 
+window.initStep5 = function() {
+    if (typeof window.autoRunSet === 'function') window.autoRunSet(true);
+    window.refreshStep5Views();
+};
+
+// 💡 [2026-12-02] 5·6스텝 화면만 다시 그린다(계산은 다시 하지 않음). 5스텝을 보는 중에 학생 콘솔에서
+//    환불·조정을 지우거나 넣으면 commitState → renderAll이 콘솔만 다시 그리고 이 화면은 두어서,
+//    새로고침해야 환불 이력서가 갱신됐다(사용자 신고: 환불 3건 중 1건 삭제). renderAll이 5·6스텝이
+//    열려 있을 때 이걸 부른다.
+window.isStep5Open = () => ['step5', 'step6'].some(id => { const el = document.getElementById(id); return !!(el && el.classList && typeof el.classList.contains === 'function' && el.classList.contains('active')); });
+window.refreshStep5Views = function() {
+    window.renderPreviewInvoice();
     window.renderPreviewRef(); 
     window.renderPreviewRoster(); 
     window.renderPreviewEnroll();

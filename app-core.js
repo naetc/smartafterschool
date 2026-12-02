@@ -388,6 +388,8 @@ window.renderAll = function(customData = null) {
     if (window.mdlConsole && window.mdlConsole._isShown && typeof window.renderConsole === 'function') window.renderConsole();
     if (window.mdlCrsSummary && window.mdlCrsSummary._isShown && typeof window.renderCourseModalBody === 'function') window.renderCourseModalBody(customData?.savedUids || []);
     if (typeof window.renderHome === 'function') window.renderHome();   // [홈] 장부 현황·백업 알림(2026-11-30)
+    // 5·6스텝을 보는 중에 콘솔에서 환불·조정을 바꾸면 그 화면도 다시 그린다(2026-12-02, 사용자 신고)
+    if (typeof window.isStep5Open === 'function' && window.isStep5Open() && typeof window.refreshStep5Views === 'function') window.refreshStep5Views();
 };
 
 // 8. 분기 탭 제어 시스템

@@ -858,9 +858,28 @@ window.previewConsoleRefMode = function() {
     }, 250);
 };
 
+// 💡 [2026-12-02] 이미 포기 환불한 강좌에 같은·뒤 차수 환불을 또 넣는 경우를 거른다.
+//    엔진은 이미 환불한 시수를 다시 환불하지 않으므로(recalcEnrollment) 이런 환불의 수강료는 0원이다.
+//    - 교재/재료비 반환도 없으면 아무 의미 없는 줄이라 막는다(포기 시점을 바꾸려던 것일 가능성이 크다).
+//    - 교재/재료비 반환이 있으면 그것만 반영된다고 알리고 확인을 받는다.
+//    반환값: 'block' | 'confirm' | null(문제없음). msg는 사용자에게 보일 문장.
+window.refundOverlap = function(e, ty, si, bkTy) {
+    const prev = (e.refunds || []).filter(r => r.ty === 'STUDENT');
+    if (!prev.length || ty === 'BEFORE') return null;
+    const w = Math.min(...prev.map(r => r.sessIdx));
+    if (ty === 'DISEASE' && si <= w) return null; // 포기 전·포기한 차수의 결석 일할은 정상
+    const head = `이 강좌는 이미 ${w + 1}차에서 포기 환불했습니다. 그 뒤 수업은 이미 환불돼서, 이 환불의 수강료는 0원입니다.`;
+    const how = `포기 시점이나 시수를 바꾸려면 처리 이력에서 기존 포기 환불을 삭제하고 다시 넣어 주세요.`;
+    if (!bkTy || bkTy === 'NONE') return { kind: 'block', msg: `${head}\n\n${how}` };
+    return { kind: 'confirm', msg: `${head}\n교재/재료비 반환만 반영됩니다.\n\n${how}\n\n교재/재료비 반환만 등록할까요?` };
+};
+
 window.addConsoleRef = async function() {
     const e = window.E[window.cActiveEIdx];
     const si = window.num(window.$('c_ref_idx').value);
+    const overlap = window.refundOverlap(e, window.val('c_ref_ty'), si, window.val('c_ref_bk_ty'));
+    if (overlap && overlap.kind === 'block') { window.showAlert(overlap.msg); return; }
+    if (overlap && overlap.kind === 'confirm' && !(await window.showConfirm(overlap.msg))) return;
     if (!(await window.askUnlock(e.q, window.refundUnlockFrom(e.q, e.course, window.val('c_ref_ty'), si), `${e.name} ${e.course} 환불`))) return;
 
     // 💡 [2026-11-25] 이월/상계를 환불과 함께 정한다. 상계를 고르면(또는 이 학생 분기의 지정을
@@ -1500,12 +1519,16 @@ window.applyBulkRefund = async function() {
     else if (ty === 'STUDENT') tyNm = `${sIdx + 1}차 포기(${ah}시수)`;
 
     // 적용 직전 확정치: 실제로 push될 대상 목록 + 예상 합계를 한 번 더 계산해 확인창에 그대로 노출
-    const targets = [];
-    let totT = 0, totB = 0, totM = 0;
+    const targets = [], skipped = [];
+    let totT = 0, totB = 0, totM = 0, overlapBk = 0;
     checkedBoxes.forEach(chk => {
         const eId = chk.value;
         window.E.filter(e => window.uid(e.g, e.b, e.n, e.name) === eId && e.q === window.curCrsQ && (window.curCrsIsExact ? e.course === window.curCrsName : e.course.startsWith(window.curCrsName)))
             .forEach(e => {
+                // 이미 포기 환불한 학생에게 같은·뒤 차수 환불을 또 넣지 않는다(window.refundOverlap 참고)
+                const ov = window.refundOverlap(e, ty, sIdx, bkTy);
+                if (ov && ov.kind === 'block') { skipped.push(e); return; }
+                if (ov) overlapBk++;
                 const mockE = JSON.parse(JSON.stringify(e));
                 mockE.refunds.push({ sessIdx: sIdx, ty, ah, reqBk: false, bkRefTy: bkTy, bkRefAmt: bkAmt, bkRefAmtM: bkAmtM });
                 window.recalcEnrollment(mockE);
@@ -1514,7 +1537,9 @@ window.applyBulkRefund = async function() {
                 targets.push(e);
             });
     });
-    if (targets.length === 0) return window.showAlert('선택된 학생 중 이 강좌를 수강 중인 학생이 없습니다.');
+    if (targets.length === 0) return window.showAlert(skipped.length
+        ? `선택한 학생 ${skipped.length}명 모두 이 강좌를 이미 포기 환불했습니다. 그 뒤 수업은 이미 환불돼서 넣을 환불이 없습니다.\n\n포기 시점이나 시수를 바꾸려면 학생별 처리 이력에서 기존 포기 환불을 삭제하고 다시 넣어 주세요.`
+        : '선택된 학생 중 이 강좌를 수강 중인 학생이 없습니다.');
 
     // 💡 [2026-11-25] 돌아온 지원금 처리 방식을 환불과 함께 정한다. '이월'은 이미 상계로 지정된
     //    학생을 건드리지 않고, '상계'는 선택한 학생 모두의 이 분기를 상계로 지정한다.
@@ -1531,7 +1556,10 @@ window.applyBulkRefund = async function() {
 
     let confirmMsg = `선택한 ${targets.length}명에게 [${tyNm}] 환불을 적용합니다.\n예상 환불액: 수강료 ${window.fmt(totT)}원 / 교재비 ${window.fmt(totB)}원`;
     if (is3D) confirmMsg += ` / 재료비 ${window.fmt(totM)}원`;
-    confirmMsg += ` (총 ${window.fmt(totT + totB + totM)}원)\n${modeLine}\n\n진행하시겠습니까?`;
+    confirmMsg += ` (총 ${window.fmt(totT + totB + totM)}원)\n${modeLine}`;
+    if (skipped.length) confirmMsg += `\n\n※ 이미 포기 환불한 ${skipped.length}명은 뺐습니다(그 뒤 수업은 이미 환불됨).`;
+    if (overlapBk) confirmMsg += `\n※ 이미 포기 환불한 ${overlapBk}명은 수강료 없이 교재/재료비 반환만 반영됩니다.`;
+    confirmMsg += `\n\n진행하시겠습니까?`;
     if (!(await window.showConfirm(confirmMsg))) return;
 
     let savedUids = [];

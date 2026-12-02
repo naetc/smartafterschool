@@ -79,6 +79,10 @@ window.recalcEnrollment = function(e) {
         }
     };
 
+    // 💡 [2026-12-02] 이미 처리한 포기(STUDENT) 환불 중 가장 앞 차수. 포기 뒤의 환불이 이미 환불한
+    //    시수를 다시 환불하지 않게 막는 데 쓴다(아래 DISEASE 상한 참고).
+    let withdrawnAt = Infinity;
+
     (e.refunds || []).forEach(r => {
         let rT = 0, rB = 0, rM = 0;
         
@@ -104,8 +108,12 @@ window.recalcEnrollment = function(e) {
                     else if (ratio <= 1/2) rT = Math.ceil(bT * (1/2) / 10) * 10;
                     else rT = 0;
                 }
+                // 💡 [2026-12-02] 그 차수 몫은 그 차수에 남은 금액까지, 뒤 차수는 원래 요금이 아니라
+                //    **아직 남은 금액**을 더한다. 앞선 환불이 이미 0원으로 만든 차수를 또 환불하지 않는다.
+                //    앞선 환불이 없으면 남은 금액 = 원래 요금이라 예전과 같다.
+                rT = Math.min(rT, sessionT[r.sessIdx] || 0);
                 for (let j = r.sessIdx + 1; j < mhArr.length; j++) {
-                    rT += window.getSessSplit(base.t, j, mhArr);
+                    rT += sessionT[j] || 0;
                 }
             }
         }
@@ -125,6 +133,15 @@ window.recalcEnrollment = function(e) {
             rM = 0; 
         }
 
+        // 💡 [2026-12-02] 포기·일할 환불은 이미 환불한 시수를 다시 환불하지 않는다.
+        //    - 포기: 그 차수와 뒤 차수에 남은 금액까지만(위 구간합산). 앞 차수는 이미 들은 수업이라 깎지 않는다.
+        //    - 포기한 뒤(같은 차수 포함)의 일할: 그 차수에 남은 금액까지만(다른 차수에서 보충하지 않는다).
+        //    예전에는 이미 포기한 강좌에 포기를 또 넣으면 뒤 차수를 원래 요금으로 한 번 더 환불하고,
+        //    넘치는 몫을 앞 차수에서 깎았다. 앞 차수가 잠겨 있으면 잠긴 금액은 그대로인데 분기 청구액만
+        //    줄어 자부담이 음수가 됐다(1차수 2시수 수강 후 포기 → 1차수 마감 → 2차수 포기 추가 → 청구 0원).
+        //    한 번만 포기한 강좌·포기 전의 일할은 이 상한에 걸리지 않으므로 금액이 그대로다.
+        if (r.ty === 'DISEASE' && r.sessIdx >= withdrawnAt) rT = Math.min(rT, sessionT[r.sessIdx] || 0);
+
         r.rt = Math.min(cT, Math.max(0, rT));
         r.rb = Math.min(cB, Math.max(0, rB));
         r.rm = Math.min(cM, Math.max(0, rM));
@@ -141,6 +158,7 @@ window.recalcEnrollment = function(e) {
             const futureOrder = [];
             for (let j = r.sessIdx + 1; j < mhArr.length; j++) futureOrder.push(j);
             drainSessions([...futureOrder, r.sessIdx], r.rt);
+            withdrawnAt = Math.min(withdrawnAt, r.sessIdx);
         }
     });
 
