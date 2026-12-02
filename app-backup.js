@@ -25,8 +25,15 @@
 window.BACKUP_FOLDER_NAME = '방과후스마트정산시스템';
 window.backupDirKey = () => window.KEY + '_backupDir';
 window.backupDailyKey = () => window.KEY + '_backupDaily';
+window.backupDirParentKey = () => window.KEY + '_backupDirParent';
 window.backupDir = null;          // FileSystemDirectoryHandle(백업을 쓰는 폴더)
 window.backupDirReady = false;    // 이번 접속에서 쓰기 허락을 받았는가
+// 💡 [2026-12-02] 브라우저는 보안상 폴더의 '이름'만 알려 주고 전체 경로(C:\Users\…)는 알려 주지 않는다.
+//    그래서 [백업 폴더 지정]으로 고른 순간 그 폴더(백업 폴더의 위 폴더) 이름을 함께 기억해 두고,
+//    홈에 "Documents › 방과후스마트정산시스템"처럼 보여 준다. 기능 전에 지정한 PC는 위 이름을 모른다(null).
+window.backupDirParent = null;
+// 폴더 안 가장 최근 백업 파일 { name, at(ms), count } — 홈에 "마지막 백업"으로 보여 준다(허락이 있을 때만 읽는다)
+window.backupLatest = null;
 window.supportsBackupFolder = () => typeof window.showDirectoryPicker === 'function';
 
 const bkTwo = n => String(n).padStart(2, '0');
@@ -53,8 +60,34 @@ window.ensureBackupPermission = async function(interactive) {
 window.loadBackupFolder = async function() {
     if (!window.supportsBackupFolder()) return null;
     try { window.backupDir = (await window.dbGet(window.backupDirKey())) || null; } catch (e) { window.backupDir = null; }
+    try { window.backupDirParent = window.backupDir ? ((await window.dbGet(window.backupDirParentKey())) || null) : null; } catch (e) { window.backupDirParent = null; }
     if (window.backupDir) await window.ensureBackupPermission(false);
+    await window.refreshBackupLatest();
     return window.backupDir;
+};
+
+// 폴더에서 가장 최근 백업 파일(이름이 '방과후정산_백업_'으로 시작하는 .json)을 찾는다. 못 읽으면 null.
+window.refreshBackupLatest = async function() {
+    const h = window.backupDir;
+    if (!h || !window.backupDirReady || typeof h.values !== 'function') { window.backupLatest = null; return null; }
+    try {
+        let best = null, count = 0;
+        for await (const entry of h.values()) {
+            if (entry.kind !== 'file' || !/^방과후정산_백업_.*\.json$/.test(entry.name)) continue;
+            count++;
+            const file = await entry.getFile();
+            if (!best || file.lastModified > best.at) best = { name: entry.name, at: file.lastModified };
+        }
+        window.backupLatest = best ? { ...best, count } : { name: null, at: null, count: 0 };
+    } catch (e) { window.backupLatest = null; }
+    return window.backupLatest;
+};
+
+// 폴더 표시 이름: 위 폴더를 알면 "위 › 백업 폴더", 모르면 백업 폴더 이름만
+window.backupFolderLabel = function() {
+    if (!window.backupDir) return '';
+    const p = window.backupDirParent;
+    return (p && p !== window.backupDir.name) ? `${p} › ${window.backupDir.name}` : window.backupDir.name;
 };
 
 // [백업 폴더 지정]
@@ -68,7 +101,9 @@ window.pickBackupFolder = async function() {
     catch (e) { return window.showAlert('❌ 그 폴더 안에 백업 폴더를 만들지 못했습니다. 다른 폴더를 골라 주세요.\n' + ((e && e.message) || e)); }
     window.backupDir = dir;
     await window.ensureBackupPermission(true);
-    try { await window.dbSet(window.backupDirKey(), dir); } catch (e) { /* 기억은 못 해도 이번 접속은 쓸 수 있다 */ }
+    window.backupDirParent = picked.name !== dir.name ? picked.name : null;
+    try { await window.dbSet(window.backupDirKey(), dir); await window.dbSet(window.backupDirParentKey(), window.backupDirParent); } catch (e) { /* 기억은 못 해도 이번 접속은 쓸 수 있다 */ }
+    await window.refreshBackupLatest();
     if (typeof window.logActivity === 'function') window.logActivity(`백업 폴더 지정: ${picked.name === dir.name ? '' : picked.name + '\\'}${dir.name}`);
     if (typeof window.renderHome === 'function') window.renderHome();
     const now = await window.showConfirm(`✅ 백업 폴더를 정했습니다: ${picked.name === dir.name ? '' : picked.name + ' › '}${dir.name}\n\n` +
@@ -78,8 +113,8 @@ window.pickBackupFolder = async function() {
 
 window.forgetBackupFolder = async function() {
     if (!(await window.showConfirm('백업 폴더 지정을 해제할까요?\n폴더와 그 안의 백업 파일은 지워지지 않습니다. 이후 [백업]은 다운로드 폴더로 받고, 자동 백업은 멈춥니다.'))) return;
-    window.backupDir = null; window.backupDirReady = false;
-    try { await window.dbDelete(window.backupDirKey()); } catch (e) { /* 없음 */ }
+    window.backupDir = null; window.backupDirReady = false; window.backupDirParent = null; window.backupLatest = null;
+    try { await window.dbDelete(window.backupDirKey()); await window.dbDelete(window.backupDirParentKey()); } catch (e) { /* 없음 */ }
     if (typeof window.renderHome === 'function') window.renderHome();
 };
 
@@ -98,6 +133,9 @@ window.writeBackupToFolder = async function(tag = '') {
         const ws = await fh.createWritable();
         await ws.write(window.backupPayload());
         await ws.close();
+        // 홈의 "마지막 백업"을 새로 쓴 파일로 바꾼다(폴더를 다시 읽어 개수도 맞춘다)
+        await window.refreshBackupLatest();
+        if (typeof window.renderHome === 'function') try { window.renderHome(); } catch (e) { /* 홈이 없는 화면 */ }
         return name;
     } catch (e) {
         console.error('백업 폴더에 쓰지 못함:', e);
@@ -143,11 +181,19 @@ window.autoBackupOnOpen = async function() {
 window.enableBackupFolderNow = async function() {
     if (!(await window.ensureBackupPermission(true))) return window.showAlert('폴더 쓰기를 허락하지 않아 자동 백업을 할 수 없습니다.\n[백업 폴더 지정]으로 폴더를 다시 골라도 됩니다.');
     let last = null; try { last = await window.dbGet(window.backupDailyKey()); } catch (e) { /* 없음 */ }
+    await window.refreshBackupLatest();
     if (last !== bkToday()) {
         const name = await window.autoBackup('매일');
         if (name) try { await window.dbSet(window.backupDailyKey(), bkToday()); } catch (e) { /* 없음 */ }
     }
     if (typeof window.renderHome === 'function') window.renderHome();
+};
+
+// "오늘 09:30" / "어제 18:02" / "2026-11-28 17:40"
+const fmtBackupAt = ms => {
+    const d = new Date(ms), t = `${bkTwo(d.getHours())}:${bkTwo(d.getMinutes())}`;
+    const day = x => `${x.getFullYear()}-${bkTwo(x.getMonth() + 1)}-${bkTwo(x.getDate())}`;
+    return day(d) === day(new Date()) ? `오늘 ${t}` : day(d) === day(new Date(Date.now() - 86400000)) ? `어제 ${t}` : `${day(d)} ${t}`;
 };
 
 // [홈] 백업 카드에 붙는 폴더 상태 줄
@@ -156,10 +202,16 @@ window.backupFolderStatusHtml = function() {
     if (!window.backupDir) return `<div class="small mt-2 p-2 border rounded bg-light"><i class="bi bi-folder-plus text-primary"></i> <strong>백업 폴더를 지정하면 자동 백업</strong>을 합니다(서류 발행 직후, 매일 처음 열 때, 복구 직전).
         <button class="btn btn-sm btn-primary py-0 ms-1" onclick="pickBackupFolder()"><i class="bi bi-folder2-open"></i> 백업 폴더 지정</button>
         <div class="text-muted">예: 문서 폴더를 고르면 그 안에 '${window.BACKUP_FOLDER_NAME}' 폴더를 만들어 저장합니다.</div></div>`;
-    const name = window.escHtml ? window.escHtml(window.backupDir.name) : window.backupDir.name;
+    const esc = t => (window.escHtml ? window.escHtml(String(t)) : String(t));
+    const name = esc(window.backupFolderLabel());
+    const noParent = !window.backupDirParent ? `<div class="text-muted">브라우저는 보안상 전체 경로를 알려 주지 않습니다.${window.backupDir.name === window.BACKUP_FOLDER_NAME ? ' [폴더 바꾸기]로 위 폴더(예: 문서)를 다시 고르면 그 이름도 함께 보입니다.' : ''}</div>` : '';
+    const L = window.backupLatest;
+    const latest = !L ? ''
+        : !L.name ? `<div class="text-muted">이 폴더에 아직 백업 파일이 없습니다.</div>`
+        : `<div class="text-muted">마지막 백업: ${esc(L.name)} (${esc(fmtBackupAt(L.at))}) · 이 폴더의 백업 파일 ${L.count}개</div>`;
     return window.backupDirReady
         ? `<div class="small mt-2 text-success"><i class="bi bi-folder-check"></i> 백업 폴더: <strong>${name}</strong> — 자동 백업 켜짐(서류 발행 직후 · 매일 처음 열 때 · 복구 직전)
-            <button class="btn btn-sm btn-link py-0" onclick="pickBackupFolder()">폴더 바꾸기</button><button class="btn btn-sm btn-link text-secondary py-0" onclick="forgetBackupFolder()">해제</button></div>`
+            <button class="btn btn-sm btn-link py-0" onclick="pickBackupFolder()">폴더 바꾸기</button><button class="btn btn-sm btn-link text-secondary py-0" onclick="forgetBackupFolder()">해제</button>${latest}${noParent}</div>`
         : `<div class="small mt-2 text-danger"><i class="bi bi-folder-x"></i> 백업 폴더 <strong>${name}</strong>에 쓰려면 허락이 필요합니다(브라우저를 새로 열면 다시 묻습니다).
             <button class="btn btn-sm btn-danger py-0 ms-1" onclick="enableBackupFolderNow()"><i class="bi bi-unlock"></i> 자동 백업 켜기</button>
             <button class="btn btn-sm btn-link py-0" onclick="pickBackupFolder()">폴더 바꾸기</button></div>`;

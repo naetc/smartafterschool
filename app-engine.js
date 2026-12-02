@@ -298,15 +298,14 @@ window.recaptureBaseline = function(e) {
     //    반영된 뒤의 금액이라, 그대로 두면 "환불이 없었다면"이 아니라 "잠긴 차수는 환불 후 금액"인
     //    섞인 세계가 된다. 그러면 차수를 하나 더 잠글 때마다 baseline이 줄어들고, 줄어든 만큼 격리가
     //    풀려 아낀 지원금이 같은 분기 열린 차수로 새어 나갔다(청구서 발행 = 잠금이 금액을 바꿈).
-    //    다른 분기의 잠금은 그대로 둔다 — 실제로 지나간 분기라 이 분기 예산의 출발점이다.
-    //    ⚠ 자료만 빼고 차수 열쇠('3_0')를 남기면 엔진은 그 차수를 "잠겼는데 이 강좌 자료 없음 = 0원"으로
-    //      친다. 아래 가상 실행은 이 학생 한 명만 돌리므로 이 분기 열쇠를 통째로 빼도 다른 학생과 무관하다.
-    const savedClosed = window.SysSet.closedSess;
-    if (savedClosed) {
-        const cf = {};
-        Object.keys(savedClosed).forEach(sk => { if (!sk.startsWith(`${e.q}_`)) cf[sk] = savedClosed[sk]; });
-        window.SysSet.closedSess = cf;
-    }
+    //    빼는 것은 **이 학생의 이 분기 잠금 전부**(환불하지 않은 강좌 포함)다. 다른 강좌의 잠금을 남겨 두면
+    //    그 강좌가 환불 후 세계의 금액으로 묶여서, 잠그기 전 가상 세계(그 강좌도 자유롭게 움직임)와 답이
+    //    달라졌다(퍼즈 A14 seed 4378: 다른 강좌 1차수 교재비 초3 5,000원이 묶여 baseline이 5,000원 바뀜).
+    //    잠금이 baseline을 바꾸면 안 된다(헌법 제5조 6항). 다른 분기의 잠금은 실제로 지나간 일이라 그대로
+    //    둔다(이 분기 예산의 출발점).
+    //    ⚠ closedSess에서 자료만 지우면 엔진은 그 차수를 "잠겼는데 이 강좌 자료 없음 = 0원"으로 친다.
+    //      그래서 자료는 두고, 가상 실행 동안만 window.__cfOpenLocks가 가리키는 학생·분기를 '열린 차수'로 계산하게 한다.
+    window.__cfOpenLocks = { id: stuId, q: e.q };
     group.forEach(x => { x.refunds = []; delete x.frozenSplit; delete x.baseline; });
     window.E.forEach(x => { if (window.uid(x.g, x.b, x.n, x.name) === stuId) window.recalcEnrollment(x); });
     let hs;
@@ -314,7 +313,7 @@ window.recaptureBaseline = function(e) {
         window.autoRunSet(true, stuId);
         hs = group.map(x => window.Hs.find(h => h.e === x && h.q === x.q));
     } finally {
-        if (savedClosed) window.SysSet.closedSess = savedClosed;   // 같은 객체를 되돌려 키 순서도 그대로
+        window.__cfOpenLocks = null;
     }
 
     // 원상 복구 후 새 baseline 반영.
@@ -512,6 +511,7 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
             //    예산·타겟 처리는 1-2 블록에서 "격리 + 잠긴 몫 빼기"로 한 번에 한다.
             const offsetThisQ = window.isRefundOffset(curQ, L.id);
             const isCarryFrozen = it => !offsetThisQ && !!(it.e.frozenSplit && it.e.baseline);
+            const cfOpen = () => !!(window.__cfOpenLocks && window.__cfOpenLocks.id === L.id && window.__cfOpenLocks.q === curQ);
             qItems.forEach(it => { it.lk = { tc: 0, bc: 0, mc: 0, tf: 0, bf: 0, mf: 0, finT: 0, finB: 0, finM: 0, any: false }; });
 
             // 1. 기(旣) 마감된 차수(Lock)의 금액을 예산과 타겟에서 선공제
@@ -519,7 +519,12 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
                 const sessKey = `${curQ}_${sIdx}`;
                 if (window.SysSet.closedSess && window.SysSet.closedSess[sessKey]) {
                     qItems.forEach(it => {
-                        const lockData = window.SysSet.closedSess[sessKey][`${L.id}_${it.e.course}`];
+                        // baseline 가상 계산(recaptureBaseline) 중인 학생·분기는 잠금을 무시하고 열린 차수로 계산한다
+                        const lockData = cfOpen(it) ? null : window.SysSet.closedSess[sessKey][`${L.id}_${it.e.course}`];
+                        // 💡 [2026-12-02] 자유수강권 분기 상한(freeCeilT, 지원기간이 분기 중간에 걸칠 때)에서도 잠긴 차수가
+                        //    이미 받은 자유수강권을 뺀다. 안 빼면 남은 차수가 상한을 통째로 다시 써서, 잠그는 순간 자유수강권이
+                        //    늘었다(퍼즈 A14 seed 18: 66,670 → 70,000). 상한이 남은 차수 몫만 남아야 잠그기 전과 같다.
+                        if (lockData) it.freeCeilT = Math.max(0, it.freeCeilT - lockData.freeAmt);
                         if (lockData && isCarryFrozen(it)) {
                             const k = it.lk;
                             k.any = true;
@@ -578,14 +583,21 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
             //      잠긴 몫이 frozenSplit보다 큰 칸(잠근 뒤 규칙이 바뀐 장부 등)은 0으로 막는다.
             //      그 칸의 차액은 열린 차수 청구액 한도(s_tT) 안에서만 쓰이므로 자부담이 음수가 되지 않는다.
             //      잠긴 차수가 없으면 it.lk가 모두 0이라 예전 계산과 똑같다.
+            //      ⚠ 예산에서는 baseline에 더해, 잠긴 몫이 frozenSplit을 넘는 칸의 초과분을 함께 뺀다.
+            //      잠그기 전에는 frozenSplit을 넘는 지원금(조정 증액 등으로 워터폴에 재진입해 받은 몫)이
+            //      워터폴에서 baseline과 별도로 예산을 썼다. 잠그면 그 몫이 잠긴 차수 안으로 들어가므로
+            //      여기서 따로 빼야 예산 사용이 잠그기 전과 같다. 안 빼면 그만큼 다른 강좌가 지원금을 더 받았다
+            //      (퍼즈 A14 seed 86: 교재비 감액조정+환불 강좌의 1차수를 잠그자 다른 강좌 초3 2,000원 증가).
+            //      같은 식이 "잠근 뒤 baseline이 줄어 잠긴 몫이 baseline보다 큰" 경우도 덮는다
+            //      (퍼즈 seed 2732: 4분기 초3 11,250원 감소 — 예전에는 max(baseline, 잠긴 몫)으로 막았다).
             qItems.forEach(it => {
                 const fs = it.e.frozenSplit;
                 const bl = it.e.baseline;
                 if (isCarryFrozen(it) && it.locked_tT === 0 && it.locked_tB === 0 && it.locked_tM === 0) {
                     const k = it.lk;
                     const open = (a, b) => Math.max(0, (a || 0) - b);
-                    L.cB -= (bl.tc + bl.bc + (bl.mc || 0));
-                    L.fB -= (bl.tf + bl.bf + (bl.mf || 0));
+                    L.cB -= bl.tc + bl.bc + (bl.mc || 0) + open(k.tc, fs.tc || 0) + open(k.bc, fs.bc || 0) + open(k.mc, fs.mc || 0);
+                    L.fB -= bl.tf + bl.bf + (bl.mf || 0) + open(k.tf, fs.tf || 0) + open(k.bf, fs.bf || 0) + open(k.mf, fs.mf || 0);
                     // 타겟에서 빼는 것: 잠긴 차수 전체 + 열린 차수의 자부담 몫
                     it.locked_tT += k.tc + k.tf + k.finT + open(fs.finT, k.finT);
                     it.locked_tB += k.bc + k.bf + k.finB + open(fs.finB, k.finB);
@@ -690,7 +702,7 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
                 const isLocked = window.SysSet.closedSess && window.SysSet.closedSess[sessKey];
 
                 qItems.forEach(it => {
-                    if (isLocked) {
+                    if (isLocked && !cfOpen(it)) {
                         // 마감된 차수는 기존 데이터를 그대로 화면에 복원
                         const lockData = window.SysSet.closedSess[sessKey][`${L.id}_${it.e.course}`];
                         if (lockData) {

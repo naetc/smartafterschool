@@ -21,6 +21,7 @@
      A12 상계 지정(제6조 3의2)이 그 분기 그 학생의 자부담을 늘리지 않는가, 되돌리면 원상복구되는가
      A13 한 학생의 상계 지정이 다른 학생 금액을 바꾸지 않는가
      A9b 경로 동등성 — 환불 뒤 같은 학생의 다른 강좌를 편집(조정·요금표·개별공제)해도 결과가 같은가
+     A14 잠금 불변 — 지금 금액 그대로 1~N차수를 잠가도(청구서 발행) 누구의 금액도 안 바뀌는가 (2026-12-02)
 
    [부가 서비스 불변식 — 계산 결과가 파일·백업으로 나갈 때] (2026-09-23 추가)
      엔진이 맞아도 행정실에 나가는 건 엑셀 파일이다. 2026-09-23에 교육비 청구서 파일이
@@ -294,6 +295,39 @@ function checkOffsetInvariants(w) {
         w.recomputeAll();
         if (view() !== full0) fail('A12c-되돌리기', '지정을 원래대로 돌렸는데 금액이 처음과 다르다', tag);
     });
+    return V;
+}
+
+// ── [A14] 잠금은 금액을 바꾸지 않는다 (2026-12-02, 헌법 제5조 6항) ─────────────
+// 청구서 발행은 그 분기 1~N차수를 지금 금액 그대로 잠근다(app-core.js lockSessionsUpTo와 같은 sessLockSnapshot).
+// 지금 금액을 적어 재생하는 것이므로, 일부만 잠가도 누구의 금액도 1원도 바뀌면 안 된다. 시나리오에는 이미
+// 오래된 잠금(그 뒤 입력이 바뀐 것)이 있을 수 있다 — 그 상태에서 더 잠가도 마찬가지여야 한다.
+// 2026-12-02 이전 엔진은 이월 환불 강좌가 있는 분기를 일부만 잠그면 아낀 지원금이 열린 차수로 새어 나갔다.
+// ⚠ 별도 난수열(시나리오 seed와 독립)로 분기·차수를 하나 고른다 — 기존 seed의 시나리오를 바꾸지 않는다.
+function checkLockInvariants(seed, w) {
+    const V = [];
+    const lg = makeGen(seed * 104729 + 7);
+    w.recomputeAll();
+    // 차수별 금액은 0원이 아닌 칸만 비교한다. 잠긴 차수 열쇠가 생기면 그 차수가 없는 강좌(시수 '4' 등)에도
+    // 0원 칸이 하나 붙는데(기존 표시 습성), 금액과 무관하다. 0원이 아니던 칸이 0원이 되면 빠지므로 차이로 잡힌다.
+    const sess = h => Object.entries(h.sessDetails || {}).map(([i, d]) => [i, d.tc, d.bc, d.mc || 0, d.tf, d.bf, d.mf || 0, d.finT, d.finB, d.finM || 0])
+        .filter(r => r.slice(1).some(v => v));
+    const view = () => JSON.stringify(w.Hs.map(h => [h.id, h.q, h.c, h.tc, h.bc, h.mc || 0, h.tf, h.bf, h.mf || 0, h.finT, h.finB, h.finM || 0, sess(h)]));
+    const qs = [1, 2, 3, 4].filter(q => w.quarterSessCount(q) > 1);
+    if (!qs.length) return V;
+    const q = qs[lg.int(0, qs.length - 1)];
+    const n = lg.int(1, w.quarterSessCount(q) - 1);           // 1~n차수(일부)를 잠근다
+    const saved = JSON.stringify(w.SysSet.closedSess || {});
+    const before = view();
+    const add = [];
+    for (let s = 0; s < n; s++) if (!w.SysSet.closedSess[`${q}_${s}`]) add.push(s);
+    if (!add.length) return V;
+    const snaps = add.map(s => w.sessLockSnapshot(q, s));
+    add.forEach((s, i) => { w.SysSet.closedSess[`${q}_${s}`] = snaps[i]; });
+    w.recomputeAll();
+    if (view() !== before) V.push({ code: 'A14-잠금불변', msg: `${q}분기 ${add.map(s => s + 1).join('·')}차수를 지금 금액으로 잠갔더니 금액이 바뀌었다`, ctx: `기존 잠금 ${Object.keys(JSON.parse(saved)).join(',') || '없음'}` });
+    w.SysSet.closedSess = JSON.parse(saved);
+    w.recomputeAll();
     return V;
 }
 
@@ -716,6 +750,7 @@ async function checkBackupRoundTrip(w) {
 async function checkAll(seed, w) {
     return checkInvariants(w)
         .concat(checkOffsetInvariants(w))
+        .concat(checkLockInvariants(seed, w))
         .concat(checkServiceInvariants(w))
         .concat(await checkBackupRoundTrip(w))
         .concat(checkPathEquivalence(seed))

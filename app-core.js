@@ -630,11 +630,14 @@ window.isQuarterLocked = function(q) { return Object.keys(window.SysSet.closedSe
 //   · 푼 차수에서 바뀐 금액은 낸 청구서를 고치지 않고, 다음 청구서에 '이전 차수 정정분'으로 싣는다(app-issue.js).
 //   잠금 자료(closedSess)의 모양은 예전 수동 마감과 같다 — 엔진은 바뀌지 않는다.
 // ==========================================================================
+// ⚠ [2026-12-02] 차수는 엔진·청구서와 같이 **0시수 차수도 순번에 넣어** 센다('4,0,4'는 3차수, 3차수 = sessDetails[2]).
+//    예전 4스텝 마감은 0시수를 빼고 세서 '4,0,4' 강좌의 3차수 자료를 빠뜨렸고, 잠그면 그 차수가 0원으로 재생됐다
+//    (퍼즈 A14가 찾음). 지금은 0시수 입력이 막혀 있어 구버전 장부에만 해당한다(실제 장부 5개에는 없음).
 window.quarterSessCount = function(q) {
     let n = 0;
     Object.keys(window.C || {}).forEach(c => {
         const cq = window.C[c] && window.C[c][q]; if (!cq) return;
-        const m = String(cq.mh || '4,4,4').split(',').filter(x => window.num(x) > 0).length;
+        const m = String(cq.mh || '4,4,4').split(',').length;
         if (m > n) n = m;
     });
     return n;
@@ -643,9 +646,10 @@ window.quarterSessCount = function(q) {
 window.sessLockSnapshot = function(q, s) {
     const snapshot = { _isHardLocked: false };
     (window.Hs || []).filter(h => h.q === q).forEach(h => {
-        const mhArr = String((window.C[h.c] && window.C[h.c][q] && window.C[h.c][q].mh) || '4,4,4').split(',').map(x => window.num(x)).filter(x => x > 0);
+        const mhArr = String((window.C[h.c] && window.C[h.c][q] && window.C[h.c][q].mh) || '4,4,4').split(',');
         if (s >= mhArr.length) return;
         const d = h.sessDetails[s];
+        if (!d) return;
         snapshot[`${h.id}_${h.c}`] = { selfAmt: d.finT, selfBk: d.finB, selfMt: d.finM || 0, cho3Amt: d.tc, cho3Bk: d.bc, cho3Mt: d.mc || 0, freeAmt: d.tf, freeBk: d.bf, freeMt: d.mf || 0 };
     });
     return snapshot;

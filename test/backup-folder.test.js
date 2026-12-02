@@ -9,6 +9,8 @@
      K4 더 오래된 백업으로 복구할 때 [발행 기록 유지]면 지금 장부에만 있던 발행 기록이 남고,
         그다음 [서류 발행]은 되돌린 만큼을 정정으로 낸다(이중 정정·누락 없음). [백업 파일 그대로]면 버린다.
      K5 발행 뒤 금액이 바뀐 분기는 지금 고른 분기가 아니어도 모두 알린다.
+     K7 (2026-12-02) 홈에 "고른 폴더 › 백업 폴더"와 마지막 백업 파일·개수를 보여 준다. 브라우저는 전체 경로를
+        알려 주지 않으므로 고른 순간 위 폴더 이름을 기억한다. 그 전에 지정한 PC는 이름만 보이고 다시 고르는 법을 안내.
    ⚠ 브라우저 폴더 기능(showDirectoryPicker)만 가짜로 만들고, 나머지는 앱 함수를 그대로 부른다.
    ========================================================================== */
 'use strict';
@@ -20,14 +22,18 @@ const { freshEngine, loadEngine } = require('./harness');
 const FILES = ['app-db.js', 'app-utils.js', 'app-ui-export.js', 'app-xlsx.js', 'app-issue.js', 'app-backup.js'];
 const FEE = { t: 300000, b: 50000, m: 0, mh: '4,4,4', instTot: 285000, mgmtTot: 15000 };
 
+let fakeClock = 1000;
 function fakeDir(name = '방과후스마트정산시스템', perm = 'granted') {
-    const files = {};
+    const files = {}, mtime = {};
     const dir = {
-        name, files, perm,
+        name, files, mtime, perm,
+        // 폴더 안 파일 목록(크롬의 for await (const e of dir.values()))
+        values: async function* () { for (const n of Object.keys(files)) yield { kind: 'file', name: n, getFile: async () => ({ lastModified: mtime[n] }) }; },
+        put(n, text, at) { files[n] = text; mtime[n] = at; },
         queryPermission: async () => dir.perm,
         requestPermission: async () => dir.perm,
         getDirectoryHandle: async (n) => fakeDir(n, dir.perm),
-        getFileHandle: async (n, opt) => { if (!(opt && opt.create) && !(n in files)) { const e = new Error('NotFound'); e.name = 'NotFoundError'; throw e; } return { createWritable: async () => ({ write: async t => { files[n] = t; }, close: async () => {} }) }; },
+        getFileHandle: async (n, opt) => { if (!(opt && opt.create) && !(n in files)) { const e = new Error('NotFound'); e.name = 'NotFoundError'; throw e; } return { createWritable: async () => ({ write: async t => { files[n] = t; mtime[n] = ++fakeClock; }, close: async () => {} }) }; },
     };
     return dir;
 }
@@ -186,4 +192,41 @@ test('[K6] 같은 분에 두 번 백업해도 앞 파일을 덮어쓰지 않는�
     const dir = fakeDir(); w.backupDir = dir; w.backupDirReady = true;
     await w.sysBackup(); await w.sysBackup(); await w.sysBackup();
     assert.equal(backupNames(dir).length, 3, `덮어썼다: ${backupNames(dir).join(', ')}`);
+});
+
+test('[K7] 홈에 백업 폴더를 "고른 폴더 › 백업 폴더"로, 마지막 백업 파일과 개수를 보여 준다', async () => {
+    const w = world();
+    w.showConfirm = async () => false;              // 지정 직후 "지금 백업할까요?"는 아니오
+    await w.pickBackupFolder();                     // 문서를 고름 → 문서 안에 방과후스마트정산시스템
+    assert.equal(w.backupFolderLabel(), '문서 › 방과후스마트정산시스템');
+    assert.match(w.backupFolderStatusHtml(), /문서 › 방과후스마트정산시스템/);
+    assert.match(w.backupFolderStatusHtml(), /아직 백업 파일이 없습니다/);
+    assert.doesNotMatch(w.backupFolderStatusHtml(), /전체 경로를 알려 주지 않습니다/);
+    // 사람이 넣어 둔 예전 백업 + 상관없는 파일, 그리고 지금 [백업]
+    w.backupDir.put('방과후정산_백업_2026-11-01.json', '{}', 5);
+    w.backupDir.put('메모.txt', 'x', 999999);
+    await w.sysBackup();
+    const made = Object.keys(w.backupDir.files).find(n => /^방과후정산_백업_\d{4}-\d\d-\d\d_\d{4}\.json$/.test(n));
+    assert.ok(made);
+    assert.equal(w.backupLatest.name, made, '방금 쓴 파일이 마지막 백업으로 안 보인다');
+    assert.equal(w.backupLatest.count, 2, '백업 파일 개수(관계없는 파일 제외)가 틀렸다');
+    assert.match(w.backupFolderStatusHtml(), /마지막 백업: .*이 폴더의 백업 파일 2개/);
+    // 브라우저를 새로 열어도 위 폴더 이름과 마지막 백업이 그대로 보인다
+    const w2 = world();
+    await w2.dbSet(w2.backupDirKey(), w.backupDir);
+    await w2.dbSet(w2.backupDirParentKey(), await w.dbGet(w.backupDirParentKey()));
+    await w2.loadBackupFolder();
+    assert.equal(w2.backupFolderLabel(), '문서 › 방과후스마트정산시스템');
+    assert.equal(w2.backupLatest.name, made);
+    // 이 기능 전에 지정한 PC(위 폴더 이름 없음): 폴더 이름만, 경로를 못 보여 주는 이유와 다시 고르는 방법
+    const w3 = world();
+    await w3.dbSet(w3.backupDirKey(), fakeDir());
+    await w3.loadBackupFolder();
+    assert.equal(w3.backupFolderLabel(), '방과후스마트정산시스템');
+    assert.match(w3.backupFolderStatusHtml(), /전체 경로를 알려 주지 않습니다.*폴더 바꾸기/);
+    // 해제하면 위 폴더 이름도 지운다
+    w.showConfirm = async () => true;
+    await w.forgetBackupFolder();
+    assert.equal(await w.dbGet(w.backupDirParentKey()), undefined);
+    assert.equal(w.backupFolderLabel(), '');
 });
