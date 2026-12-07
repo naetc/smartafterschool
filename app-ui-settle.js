@@ -791,8 +791,7 @@ async function confirmAdjustSideEffects(touched, adjust) {
 
 window.addConsoleAdj = async function() {
     const e = window.E[window.cActiveEIdx];
-    if (!(await window.unlockForEdit(e.q, e.course, `${e.name} ${e.course} 조정`))) return;
-
+    // 입력값은 잠금을 풀기 전에 읽는다 — 풀면 콘솔이 다시 그려져 칸이 비워진다(2026-12-07)
     const is3D = window.SysSet.accType === 'SEPARATED';
     const t = window.val('c_adj_title');
     const aT = window.num(window.val('c_adj_t'));
@@ -800,6 +799,7 @@ window.addConsoleAdj = async function() {
     const aM = is3D ? window.num(window.val('c_adj_m')) : 0;
 
     if(!t) return window.showAlert('조정 사유 필수');
+    if (!(await window.unlockForEdit(e.q, e.course, `${e.name} ${e.course} 조정`))) return;
     if (!(await confirmPartialLockedAdjust([e]))) return;
 
     const adj = { title:t, amtT:aT, amtB:aB, amtM:aM };
@@ -880,15 +880,19 @@ window.addConsoleRef = async function() {
     const overlap = window.refundOverlap(e, window.val('c_ref_ty'), si, window.val('c_ref_bk_ty'));
     if (overlap && overlap.kind === 'block') { window.showAlert(overlap.msg); return; }
     if (overlap && overlap.kind === 'confirm' && !(await window.showConfirm(overlap.msg))) return;
-    if (!(await window.askUnlock(e.q, window.refundUnlockFrom(e.q, e.course, window.val('c_ref_ty'), si), `${e.name} ${e.course} 환불`))) return;
+    // ⚠ [2026-12-07] 입력값은 잠금을 풀기 '전에' 읽는다. 잠금을 풀면 콘솔이 다시 그려져 입력칸이
+    //    기본값(개시전·이월)으로 돌아가서, 뒤에 읽으면 고른 것과 다른 환불이 저장됐다
+    //    (일할 2시수 → 개시전 전액). test/unlock-keeps-input.test.js
+    const mode = consoleRefMode();
+    const { refund: draft } = readConsoleRefund(e);
+    const { refund, tyNm } = readConsoleRefund(e);
+    if (!(await window.askUnlock(e.q, window.refundUnlockFrom(e.q, e.course, refund.ty, si), `${e.name} ${e.course} 환불`))) return;
 
     // 💡 [2026-11-25] 이월/상계를 환불과 함께 정한다. 상계를 고르면(또는 이 학생 분기의 지정을
     //    바꾸면) 환불한 강좌 말고도 바뀌는 강좌를 먼저 보여 주고 확인을 받는다.
     const stuId = window.uid(e.g, e.b, e.n, e.name);
-    const mode = consoleRefMode();
     const wantOn = mode === 'offset';
     const curOn = window.isRefundOffset(e.q, stuId);
-    const { refund: draft } = readConsoleRefund(e);
     if (wantOn || wantOn !== curOn) {
         const out = window.previewRefundOutcome([{ e, refund: draft }], mode);
         const side = out.changed.filter(r => !(r.c === e.course && r.q === e.q));
@@ -908,8 +912,6 @@ window.addConsoleRef = async function() {
             if (!(await window.showConfirm(msg))) return;
         }
     }
-
-    const { refund, tyNm } = readConsoleRefund(e);
 
     // 환불 등록과 처리 방식 지정을 한 번에 저장한다(되돌리기 한 번에 둘 다 돌아간다).
     window.commitState(() => {
@@ -968,8 +970,9 @@ window.toggleRefundOffset = async function() {
 
 window.saveConsoleRule = async function() {
     const e = window.E[window.cActiveEIdx];
-    if (!(await window.unlockForEdit(e.q, e.course, `${e.name} ${e.course} 개별공제`))) return;
+    // 고른 값은 잠금을 풀기 전에 읽는다 — 풀면 콘솔이 다시 그려져 기본값으로 돌아간다(2026-12-07)
     const oC = window.val('c_rule_cho3') || null; const oF = window.val('c_rule_free') || null;
+    if (!(await window.unlockForEdit(e.q, e.course, `${e.name} ${e.course} 개별공제`))) return;
     
     function rNm(v) { 
         if(v==='T,B,M') return '수강➔교재➔재료'; if(v==='T,M,B') return '수강➔재료➔교재';
@@ -1318,7 +1321,8 @@ window.renderCourseModalBody = function(savedUids = []) {
 
 // 3. 일괄 적용 함수 (3개의 칸에서 값을 동시에 읽어옴)
 window.applyBulkAdjustment = async function() {
-    if (!(await window.unlockForEdit(window.curCrsQ, window.curCrsName, `${window.curCrsName} 일괄 조정`))) return;
+    // ⚠ 입력값·선택 학생은 잠금을 풀기 '전에' 읽는다(2026-12-07). 잠금을 풀면 표가 다시 그려지면서
+    //    학생 체크박스가 모두 선택된 상태로 돌아가, 뒤에 읽으면 강좌 전체에 조정이 들어갔다.
     const is3D = window.SysSet.accType === 'SEPARATED';
     
     const aT = window.num(window.val('bulk_adj_t'));
@@ -1330,7 +1334,8 @@ window.applyBulkAdjustment = async function() {
     let typeNmArr = [];
     if(aT !== 0) typeNmArr.push('수강료'); if(aB !== 0) typeNmArr.push('교재비'); if(aM !== 0) typeNmArr.push('재료비');
     const memo = window.val('bulk_memo') || `[${window.curCrsName}] ${typeNmArr.join('/')} 일괄조정`;
-    const checkedBoxes = document.querySelectorAll('.crs-stu-chk:checked'); if (checkedBoxes.length === 0) return window.showAlert('선택된 학생이 없습니다.');
+    const checkedBoxes = [...document.querySelectorAll('.crs-stu-chk:checked')]; if (checkedBoxes.length === 0) return window.showAlert('선택된 학생이 없습니다.');
+    if (!(await window.unlockForEdit(window.curCrsQ, window.curCrsName, `${window.curCrsName} 일괄 조정`))) return;
 
     // 이번 일괄 조정이 실제로 건드릴 등록들을 먼저 추려둔다(마감 안내·파급효과 판정에 쓴다).
     const touched = [];
@@ -1356,9 +1361,10 @@ window.applyBulkAdjustment = async function() {
 };
 
 window.resetBulkAdjustment = async function() {
-    if (!(await window.unlockForEdit(window.curCrsQ, window.curCrsName, `${window.curCrsName} 조정 초기화`))) return;
-    const checkedBoxes = document.querySelectorAll('.crs-stu-chk:checked');
+    // 선택 학생은 잠금을 풀기 전에 읽는다 — 풀면 체크박스가 모두 선택된 상태로 다시 그려진다(2026-12-07)
+    const checkedBoxes = [...document.querySelectorAll('.crs-stu-chk:checked')];
     if (checkedBoxes.length === 0) return window.showAlert('선택된 학생이 없습니다.');
+    if (!(await window.unlockForEdit(window.curCrsQ, window.curCrsName, `${window.curCrsName} 조정 초기화`))) return;
     if (!(await window.showConfirm(`선택한 학생(${checkedBoxes.length}명)의 이 강좌에 대한 '모든 금액 조정 내역'을 초기화하시겠습니까?`))) return;
 
     let applyCount = 0; let savedUids = []; 
@@ -1622,20 +1628,21 @@ window.renderCourseHistory = function() {
 
 // 4. 개별 라인 적용 함수 (해당 줄의 3개 칸에서 값을 동시에 읽어옴)
 window.applyInlineAdjustment = async function(eId) {
-    if (!(await window.unlockForEdit(window.curCrsQ, window.curCrsName, `${window.curCrsName} 조정`))) return;
+    // 입력값은 잠금을 풀기 전에 읽는다 — 풀면 표가 다시 그려져 줄 입력칸이 비워진다(2026-12-07)
     const is3D = window.SysSet.accType === 'SEPARATED';
-    
+
     const aT = window.num(window.val(`inl_t_${eId}`));
     const aB = window.num(window.val(`inl_b_${eId}`));
     const aM = is3D ? window.num(window.val(`inl_m_${eId}`)) : 0;
 
     if (aT === 0 && aB === 0 && aM === 0) return window.showAlert('수강료, 교재비, 재료비 중 하나 이상 조정할 금액을 입력해 주세요.');
-    
+
     let typeNmArr = [];
     if(aT !== 0) typeNmArr.push('수강료'); if(aB !== 0) typeNmArr.push('교재비'); if(aM !== 0) typeNmArr.push('재료비');
 
-    const indMemo = window.val(`inl_memo_${eId}`); const bulkMemo = window.val('bulk_memo'); 
+    const indMemo = window.val(`inl_memo_${eId}`); const bulkMemo = window.val('bulk_memo');
     const memo = indMemo || bulkMemo || `[${window.curCrsName}] ${typeNmArr.join('/')} 개별조정`;
+    if (!(await window.unlockForEdit(window.curCrsQ, window.curCrsName, `${window.curCrsName} 조정`))) return;
 
     const touched = window.E.filter(e => window.uid(e.g, e.b, e.n, e.name) === eId && e.q === window.curCrsQ
         && (window.curCrsIsExact ? e.course === window.curCrsName : e.course.startsWith(window.curCrsName)));
