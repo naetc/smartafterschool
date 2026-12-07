@@ -35,7 +35,8 @@ window.homeStats = function(q) {
 //    순서를 다시 늘어놓지 않고, 각 스텝의 결과를 요약해 '된 것 / 안 된 것 / 확인할 것'을 보여 준다(사용자 설계, 2026-12-07).
 //    state: done · warn(확인할 것 있음) · todo(아직) · info(완료 기준이 없는 스텝 — 4스텝 환불·조정은 분기 내내 생긴다)
 //    badge = 머리의 상태 이름(명사: 완료·확인필요·미등록·발행·미발행 — 2026-12-07 사용자 결정)
-//    lines = 한 줄 요약, items = 강좌·차수별 체크리스트 [{ name, tags: [{ t, tone: ok|warn|muted }] }],
+//    lines = 한 줄 요약, items = 체크리스트 [{ course?, name, tags: [{ t, tone: ok|warn|muted }] }] — course가 있으면 강좌 행,
+//    없으면 강좌 밖의 것(미배정·수강 기록 없는 학생·한도 초과 학생·차수별 청구서). 화면은 강좌를 행, 스텝을 열로 한 표 하나로 그린다.
 //    warns = 확인할 것(문구에 다음 할 일까지). 금액을 계산하지 않고 엔진·발행 기록을 읽기만 한다.
 const UNASSIGNED = '미배정(누락)';
 const tag = (t, tone = 'muted') => ({ t, tone });
@@ -50,7 +51,7 @@ window.homeStepStatus = function(q) {
     // 1. 부서/강좌 — 강좌마다 개설완료/폐강
     out.push({ step: 1, title: '부서/강좌', state: open.length ? 'done' : 'todo', badge: open.length ? '완료' : '미등록',
         lines: [open.length ? `개설 ${open.length}개${set.length > open.length ? ` · 폐강 ${set.length - open.length}개` : ''}` : '개설한 강좌가 없습니다'],
-        items: set.map(c => ({ name: c, tags: [open.includes(c) ? tag('개설완료', 'ok') : tag('폐강')] })), warns: [] });
+        items: set.map(c => ({ course: c, name: c, tags: [open.includes(c) ? tag('개설완료', 'ok') : tag('폐강')] })), warns: [] });
 
     // 2. 수강생 — 1스텝 목록에 이어서 강좌마다 인원
     const students = new Set(real.map(uidOf));
@@ -63,7 +64,7 @@ window.homeStepStatus = function(q) {
     const s2 = !real.length ? 'todo' : (w2.length ? 'warn' : 'done');
     out.push({ step: 2, title: '수강생', state: s2, badge: { todo: '미등록', warn: '확인필요', done: '완료' }[s2],
         lines: [real.length ? `수강생 ${students.size}명 · 수강 ${real.length}건` : '등록된 수강생이 없습니다'],
-        items: open.map(c => ({ name: c, tags: [tag('개설완료', 'ok'), cnt(c) ? tag(`${cnt(c)}명`) : tag('0명', 'warn')] }))
+        items: open.map(c => ({ course: c, name: c, tags: [cnt(c) ? tag(`${cnt(c)}명`) : tag('0명', 'warn')] }))
             .concat(unassigned.size ? [{ name: UNASSIGNED, tags: [tag(`${unassigned.size}명`, 'warn')] }] : []),
         warns: w2 });
 
@@ -79,7 +80,7 @@ window.homeStepStatus = function(q) {
     out.push({ step: 3, title: '자유수강권·초3', state: s3, badge: { todo: '미등록', warn: '확인필요', done: '완료' }[s3],
         lines: [`자유수강권 ${fq.length}명(수강 ${fq.length - fNo.length}명) · 초3 ${cho3.size}명`],
         items: fNo.map(f => ({ name: `${window.dsp ? window.dsp(f.g, f.b, f.n) + ' ' : ''}${f.name}`, tags: [tag('수강 기록 없음', 'warn')] }))
-            .concat(open.map(c => { const [nf, nc] = perCourse(c); return { name: c, tags: [tag(`자유 ${nf}명`), tag(`초3 ${nc}명`)] }; })),
+            .concat(open.map(c => { const [nf, nc] = perCourse(c); return { course: c, name: c, tags: [tag(`자유 ${nf}명`), tag(`초3 ${nc}명`)] }; })),
         warns: w3 });
 
     // 4. 정산·예외 — 환불·조정이 있는 강좌, 이 분기 한도 초과 학생
@@ -94,7 +95,7 @@ window.homeStepStatus = function(q) {
     out.push({ step: 4, title: '정산·예외', state: w4.length ? 'warn' : 'info', badge: w4.length ? '확인필요' : '이상없음',
         lines: [`환불 ${nRef}건 · 조정 ${nAdj}건`],
         items: [...overBy].map(([nm, amt]) => ({ name: nm, tags: [tag(`한도 초과${amt ? ' ' + window.fmt(amt) + '원' : ''}`, 'warn')] }))
-            .concat(exc.map(([c, r, a]) => ({ name: c, tags: [r ? tag(`환불 ${r}건`) : null, a ? tag(`조정 ${a}건`) : null].filter(Boolean) }))),
+            .concat(exc.map(([c, r, a]) => ({ course: c, name: c, tags: [r ? tag(`환불 ${r}건`) : null, a ? tag(`조정 ${a}건`) : null].filter(Boolean) }))),
         warns: w4 });
 
     // 5. 서류 발행 — 차수별 청구서 + 수납요구서·환불 이력서
@@ -113,6 +114,45 @@ window.homeStepStatus = function(q) {
             .concat([{ name: '수납요구서·환불 이력서', tags: [pendDocs ? tag('정정필요', 'warn') : rec ? tag('발행', 'ok') : tag('미발행')] }]),
         warns: w5 });
     return out;
+};
+
+// 작업 현황 표: 강좌를 행, 스텝을 열로 한 표 하나(2026-12-07 사용자 설계 — "스텝은 다르게 표시하고 하나의 그리드처럼").
+//   강좌명은 1스텝 열에 한 번만 쓰고, 2~4스텝 열은 같은 행에 그 강좌의 인원·자유/초3·환불/조정을 잇는다.
+//   강좌 밖의 것(미배정·수강 기록 없는 학생·한도 초과 학생)과 확인할 것은 머리 바로 아래 '확인' 행에,
+//   강좌 단위가 아닌 5스텝(차수별 청구서·서류)은 맨 오른쪽 열 한 칸에 세로로 둔다. 칸을 누르면 그 스텝으로 간다.
+window.homeStepGridHtml = function(steps) {
+    const esc = window.escHtml;
+    const badgeCls = { done: 'bg-success', warn: 'bg-warning text-dark', todo: 'bg-secondary', info: 'bg-light text-secondary border' };
+    const toneCls = { ok: 'text-success fw-bold', warn: 'text-danger fw-bold', muted: 'text-muted' };
+    const tags = ts => ts.map(t => `<span class="${toneCls[t.tone]}">${esc(t.t)}</span>`).join(' · ');
+    const go = n => `onclick="goStep(${n})" title="${n}스텝으로 가기"`;
+    const byStep = n => steps.find(s => s.step === n);
+    const left = steps.filter(s => s.step <= 4), s5 = byStep(5);
+    const courses = byStep(1).items.map(it => it.course);
+    const itemRow = it => `<div class="d-flex gap-2"><span class="text-truncate" title="${esc(it.name)}">${esc(it.name)}</span><span class="ms-auto text-nowrap">${tags(it.tags)}</span></div>`;
+    const warnRow = w => `<div class="text-danger" style="word-break:keep-all;"><i class="bi bi-exclamation-circle"></i> ${esc(w)}</div>`;
+    const attn = left.map(s => s.items.filter(it => !it.course).map(itemRow).join('') + s.warns.map(warnRow).join(''));
+    const hasAttn = attn.some(Boolean);
+    const nRows = (hasAttn ? 1 : 0) + Math.max(courses.length, 1);
+    const s5cell = `<td class="home-col home-col-5 align-top" rowspan="${nRows}" ${go(5)}>${s5.items.map(itemRow).join('')}${s5.warns.map(warnRow).join('')}</td>`;
+
+    let h = `<div class="home-grid-wrap"><table class="table table-sm mb-0 small home-grid"><thead><tr>`
+        + steps.map(s => `<th class="home-col home-col-${s.step} home-h-${s.state}" ${go(s.step)}>
+            <div class="d-flex align-items-center"><span class="badge bg-primary me-1">${s.step}</span>${esc(s.title)}<span class="badge ${badgeCls[s.state]} ms-auto">${esc(s.badge)}</span></div>
+            <div class="fw-normal text-muted">${s.lines.map(esc).join('<br>')}</div></th>`).join('')
+        + '</tr></thead><tbody>';
+    let first = true;
+    const cell5 = () => { if (!first) return ''; first = false; return s5cell; };
+    if (hasAttn) h += `<tr class="home-grid-attn">${attn.map((a, i) => `<td class="home-col home-col-${i + 1}" ${go(i + 1)}>${a}</td>`).join('')}${cell5()}</tr>`;
+    if (!courses.length) h += `<tr>${left.map(s => `<td class="home-col home-col-${s.step}" ${go(s.step)}></td>`).join('')}${cell5()}</tr>`;
+    courses.forEach(c => {
+        h += '<tr>' + left.map(s => {
+            const it = s.items.find(x => x.course === c);
+            const body = s.step === 1 ? itemRow(it) : (it ? `<div class="text-end text-nowrap">${tags(it.tags)}</div>` : '<div class="text-end text-muted">-</div>');
+            return `<td class="home-col home-col-${s.step}" ${go(s.step)}>${body}</td>`;
+        }).join('') + cell5() + '</tr>';
+    });
+    return h + '</tbody></table></div>';
 };
 
 window.isLedgerEmpty = () => !Object.keys(window.M || {}).length && !Object.keys(window.C || {}).length && !(window.E || []).length && !(window.F || []).length;
@@ -164,19 +204,7 @@ window.renderHome = function() {
     // ── 스텝별 작업 현황 (2026-12-07: 예전 '장부 현황' 숫자 칸을 대신한다. 분기 총액은 할 일을 알려 주지 않아 뺐다 — 사용자 결정)
     let sh = '';
     if (!empty || sandbox) {
-        const badgeCls = { done: 'bg-success', warn: 'bg-warning text-dark', todo: 'bg-secondary', info: 'bg-light text-secondary border' };
-        const border = { done: 'border-success', warn: 'border-warning', todo: '', info: '' };
-        const toneCls = { ok: 'text-success fw-bold', warn: 'text-danger fw-bold', muted: 'text-muted' };
-        sh = `<div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-5 g-2">` + window.homeStepStatus(q).map(s => `
-            <div class="col"><div class="card h-100 home-step ${border[s.state]}" role="button" tabindex="0" onclick="goStep(${s.step})" onkeydown="if(event.key==='Enter')goStep(${s.step})" title="${s.step}스텝으로 가기">
-                <div class="card-body p-2 small d-flex flex-column">
-                  <div class="d-flex align-items-center mb-1"><span class="badge bg-primary me-1">${s.step}</span><strong>${esc(s.title)}</strong>
-                    <span class="badge ${badgeCls[s.state]} ms-auto">${esc(s.badge)}</span></div>
-                  ${s.lines.map(l => `<div class="text-muted mb-1">${esc(l)}</div>`).join('')}
-                  ${s.items.length ? `<div class="home-step-list">${s.items.map(it => `<div class="d-flex gap-2 py-1 border-bottom"><span class="text-truncate" title="${esc(it.name)}">${esc(it.name)}</span>
-                      <span class="ms-auto text-nowrap">${it.tags.map(t => `<span class="${toneCls[t.tone]}">${esc(t.t)}</span>`).join(' · ')}</span></div>`).join('')}</div>` : ''}
-                  ${s.warns.map(w => `<div class="text-danger mt-1" style="word-break:keep-all;"><i class="bi bi-exclamation-circle"></i> ${esc(w)}</div>`).join('')}
-                </div></div></div>`).join('') + '</div>';
+        sh = window.homeStepGridHtml(window.homeStepStatus(q));
         // 💡 [2026-12-01] 다른 분기에서 서류를 낸 뒤 금액이 바뀐 것 — 지금 분기는 5스텝 카드가 알려 준다(app-issue.js)
         if (!sandbox && typeof window.pendingIssueQuarters === 'function') {
             const pend = window.pendingIssueQuarters().filter(p => p.q !== q);

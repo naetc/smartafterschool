@@ -252,8 +252,16 @@ tr.total-row .text-warning {
 .report-bar-track { background: #e9ecef; border: 1px solid #ced4da; border-radius: 4px; overflow: hidden; }
 .report-bar-fill { background: #0d6efd; }
 
-/* 💡 [2026-12-07] 홈 작업 현황 카드: 누르면 그 스텝으로 간다 */
-.home-step { cursor: pointer; transition: background-color .15s; }
-.home-step:hover, .home-step:focus { background-color: #f1f6ff; outline: none; }
-.home-step.border-warning { border-width: 2px; }
-.home-step-list { max-height: 190px; overflow-y: auto; }
+/* 💡 [2026-12-07] 홈 작업 현황 표: 강좌 = 행, 스텝 = 열. 열마다 바탕을 번갈아 스텝을 구분하고, 칸을 누르면 그 스텝으로 간다 */
+.home-grid-wrap { max-height: 360px; overflow: auto; border: 1px solid #dee2e6; border-radius: 6px; }
+.home-grid { table-layout: fixed; min-width: 900px; }
+.home-grid th, .home-grid td { cursor: pointer; border-left: 2px solid #dee2e6; padding: 4px 8px; }
+.home-grid th:first-child, .home-grid td:first-child { border-left: 0; }
+.home-grid thead th { position: sticky; top: 0; z-index: 1; background: #fff; border-top: 3px solid #adb5bd; border-bottom: 2px solid #dee2e6; vertical-align: top; }
+.home-grid th.home-h-done { border-top-color: #198754; }
+.home-grid th.home-h-warn { border-top-color: #ffc107; }
+.home-grid .home-col-1 { width: 22%; } .home-grid .home-col-2 { width: 17%; } .home-grid .home-col-3 { width: 20%; }
+.home-grid .home-col-4 { width: 17%; } .home-grid .home-col-5 { width: 24%; }
+.home-grid td.home-col-2, .home-grid td.home-col-4 { background: #f6f9ff; }
+.home-grid tr.home-grid-attn td { background: #fff8e6; vertical-align: top; }
+.home-grid tbody tr:hover td:not([rowspan]) { background: #eef4ff; }
