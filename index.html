@@ -826,14 +826,9 @@
 <div class="modal fade" id="mdlCourseUpload" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-primary">
-            <div class="modal-header bg-primary text-white pb-2"><h6 class="modal-title fw-bold"><i class="bi bi-cloud-upload"></i> 부서/강좌 업로드 방식 선택</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button></div>
-            <div class="modal-body p-4">
-                <p class="mb-4 text-center fw-bold">어떤 방식으로 부서 마스터를 적용할까요?</p>
-                <div class="d-grid gap-3">
-                    <button class="btn btn-outline-primary text-start p-3 shadow-sm" onclick="execCourseUpload('APPEND')"><div class="fw-bold fs-6 mb-1"><i class="bi bi-node-plus-fill"></i> 기존 마스터에 추가/갱신</div><div class="small text-muted">엑셀에 있는 부서만 값을 갱신하거나 새로 추가합니다. 엑셀에 없는 기존 부서는 그대로 남습니다.</div></button>
-                    <button class="btn btn-outline-danger text-start p-3 shadow-sm" onclick="execCourseUpload('OVERWRITE')"><div class="fw-bold fs-6 mb-1"><i class="bi bi-arrow-repeat"></i> 덮어쓰기 (엑셀에 없는 부서는 삭제)</div><div class="small text-muted">엑셀에 있는 부서로 전체를 교체합니다. 엑셀에 없는 기존 부서는 삭제됩니다.<br><span class="text-danger fw-bold">※ 삭제된 부서의 수강생은 '미배정(누락)'으로 이동하니, 이후 2스텝에서 재배정해 주세요.</span></div></button>
-                </div>
-            </div>
+            <div class="modal-header bg-primary text-white pb-2"><h6 class="modal-title fw-bold"><i class="bi bi-cloud-upload"></i> 부서/강좌 업로드 확인</h6><button type="button" class="btn-close btn-close-white" onclick="cancelCourseUpload()" aria-label="Close"></button></div>
+            <!-- 💡 [2026-12-07] 내용은 app-ui-steps.js renderCourseUploadAsk가 채운다(바뀌는 부서·파일에 없는 부서가 있을 때만 뜬다) -->
+            <div class="modal-body p-4" id="mdlCourseUploadBody"></div>
         </div>
     </div>
 </div>
@@ -841,14 +836,9 @@
 <div class="modal fade" id="mdlEnrollUpload" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-primary">
-            <div class="modal-header bg-primary text-white pb-2"><h6 class="modal-title fw-bold"><i class="bi bi-cloud-upload"></i> 수강생 명단 업로드 방식 선택</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button></div>
-            <div class="modal-body p-4">
-                <p class="mb-4 text-center fw-bold">어떤 방식으로 명단을 적용할까요?</p>
-                <div class="d-grid gap-3">
-                    <button class="btn btn-outline-primary text-start p-3 shadow-sm" onclick="execEnrollUpload('APPEND')"><div class="fw-bold fs-6 mb-1"><i class="bi bi-node-plus-fill"></i> 기존 명단에 추가 (병합)</div><div class="small text-muted">현재 장부를 그대로 유지하며, 엑셀에 있는 신규 학생만 찾아 추가합니다.</div></button>
-                    <button class="btn btn-outline-danger text-start p-3 shadow-sm" onclick="execEnrollUpload('OVERWRITE')"><div class="fw-bold fs-6 mb-1"><i class="bi bi-arrow-repeat"></i> 덮어쓰기 (기존 삭제 후 교체)</div><div class="small text-muted">업로드한 강좌의 기존 명단을 지우고 새 엑셀로 교체합니다.<br><span class="text-danger fw-bold">※ 환불/조정 이력이 있거나 마감된 학생은 안전하게 보호됩니다.</span></div></button>
-                </div>
-            </div>
+            <div class="modal-header bg-primary text-white pb-2"><h6 class="modal-title fw-bold"><i class="bi bi-cloud-upload"></i> 수강생 명단 업로드 확인</h6><button type="button" class="btn-close btn-close-white" onclick="cancelEnrollUpload()" aria-label="Close"></button></div>
+            <!-- 💡 [2026-12-07] 내용은 app-ui-steps.js renderEnrollUploadAsk가 채운다(파일에 없는 기존 수강생이 있을 때만 뜬다) -->
+            <div class="modal-body p-4" id="mdlEnrollUploadBody"></div>
         </div>
     </div>
 </div>

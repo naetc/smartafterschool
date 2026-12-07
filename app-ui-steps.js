@@ -583,11 +583,59 @@ window.upCourse = async function() {
         });
         if (!window.pendingCourseData.length) { window.$('fileCourse').value=''; return window.showAlert('업로드할 유효한 부서가 없습니다. ("부서명" 또는 "강좌명" 열을 확인해 주세요)'); }
 
-        if (window.mdlCourseUpload) window.mdlCourseUpload.show(); else window.execCourseUpload('APPEND');
+        // 💡 [2026-12-07] 예전에는 늘 [추가/갱신]·[덮어쓰기]를 물었다. 두 방식의 차이는 '파일에 없는 기존 부서를 지우느냐'뿐이라
+        //    빈 장부에서는 어느 쪽을 눌러도 같았다. 이제 무엇이 바뀌는지 미리 셈해서, 기존 부서의 값이 바뀌거나
+        //    파일에 없는 기존 부서가 있을 때만 그 내용을 보여 주며 묻는다. 새 부서만 들어가면 바로 반영한다(되돌리기 가능).
+        const plan = window.planCourseUpload(window.pendingCourseData);
+        if (!window.mdlCourseUpload || (!plan.changed.length && !plan.missing.length)) return window.execCourseUpload('APPEND');
+        window.renderCourseUploadAsk(plan);
+        window.mdlCourseUpload.show();
     } catch(err) {
         window.showAlert(`❌ 엑셀 업로드 중 오류가 발생했습니다.\n\n${err?.message || err}\n\n파일이 손상되지 않았는지, 다운로드한 양식을 그대로 사용했는지 확인해 주세요.`);
         window.$('fileCourse').value='';
     }
+};
+
+// 부서 업로드가 장부에 무엇을 바꾸는지 미리 센다(저장하지 않는다).
+//   added   = 새로 생기는 부서, changed = 값이 바뀌는 기존 부서와 바뀌는 항목,
+//   missing = 파일에 없는 기존 부서와 그 수강 건수([지우고 반영]을 고르면 수강생이 미배정으로 간다)
+const COURSE_UPLOAD_FIELDS = { cnt: '강좌수', inst_m: '월 강사료', mgmt_m: '월 수용비', b: '교재비', m: '재료비', unit: '주간단위', mh: '차수별시수' };
+const courseFieldVal = (k, v) => (k === 'mh' ? String(v || '4,4,4').replace(/\s/g, '') : window.num(v));
+window.planCourseUpload = function(pending) {
+    const M = window.M || {};
+    const inFile = new Set(pending.map(d => d.dept));
+    const added = new Set(), changed = new Map();
+    pending.forEach(({ dept, vals }) => {
+        if (!M[dept]) { added.add(dept); return; }
+        const fields = Object.keys(COURSE_UPLOAD_FIELDS).filter(k => [1, 2, 3, 4].some(q => courseFieldVal(k, M[dept][q]?.[k]) !== courseFieldVal(k, vals[k])));
+        if (fields.length) changed.set(dept, fields.map(k => COURSE_UPLOAD_FIELDS[k])); else changed.delete(dept);
+    });
+    const missing = Object.keys(M).filter(d => !inFile.has(d))
+        .map(dept => ({ dept, students: (window.E || []).filter(e => e.course === dept || e.course.startsWith(dept + '(')).length }));
+    return { added: [...added], changed: [...changed].map(([dept, fields]) => ({ dept, fields })), missing };
+};
+
+window.renderCourseUploadAsk = function(plan) {
+    const esc = window.escHtml, n = new Set((window.pendingCourseData || []).map(d => d.dept)).size;
+    let h = `<p class="fw-bold mb-2">파일의 부서 ${n}개를 반영합니다.</p><ul class="small mb-3 ps-3">`;
+    if (plan.added.length) h += `<li class="mb-1">새로 추가: <strong>${plan.added.length}개</strong></li>`;
+    if (plan.changed.length) h += `<li class="mb-1">값이 바뀌는 부서 <strong>${plan.changed.length}개</strong>: ${plan.changed.map(c => `${esc(c.dept)}(${c.fields.join('·')})`).join(', ')}
+        <div class="text-muted">1~4분기 모두 파일 값으로 바뀝니다. 분기마다 값이 달랐다면 반영한 뒤 강좌 요금표에서 그 분기만 다시 고쳐 주세요.</div></li>`;
+    h += '</ul>';
+    if (plan.missing.length) {
+        h += `<div class="alert alert-warning small py-2"><strong>파일에 없는 기존 부서 ${plan.missing.length}개:</strong> ${plan.missing.map(m => `${esc(m.dept)}${m.students ? `(수강 ${m.students}건)` : ''}`).join(', ')}
+            <div class="mt-1">지우면 그 부서의 수강생은 2스텝 '미배정(누락)'으로 옮겨져 다시 배정해야 합니다.</div></div>
+            <div class="d-grid gap-2"><button class="btn btn-primary fw-bold" onclick="execCourseUpload('APPEND')">그대로 남기고 반영</button>
+            <button class="btn btn-outline-danger" onclick="execCourseUpload('OVERWRITE')">파일에 없는 부서는 지우고 반영</button>`;
+    } else {
+        h += `<div class="d-grid gap-2"><button class="btn btn-primary fw-bold" onclick="execCourseUpload('APPEND')">반영</button>`;
+    }
+    h += `<button class="btn btn-link btn-sm text-secondary" onclick="cancelCourseUpload()">취소</button></div>`;
+    if (window.$('mdlCourseUploadBody')) window.$('mdlCourseUploadBody').innerHTML = h;
+};
+window.cancelCourseUpload = function() {
+    if (window.mdlCourseUpload) window.mdlCourseUpload.hide();
+    window.$('fileCourse').value = ''; window.pendingCourseData = [];
 };
 
 window.execCourseUpload = function(mode) {
@@ -616,12 +664,12 @@ window.execCourseUpload = function(mode) {
             window.M[dept] = { 1:{...vals}, 2:{...vals}, 3:{...vals}, 4:{...vals} };
         });
         window.regenerateC();
-    }, null, `부서 엑셀 ${mode === 'OVERWRITE' ? '덮어쓰기' : '추가/갱신'} 업로드(${pending.length}건)`);
+    }, null, `부서 엑셀 업로드(${pending.length}건${mode === 'OVERWRITE' ? ', 파일에 없는 부서 지움' : ''})`);
 
     window.$('fileCourse').value = '';
     window.pendingCourseData = [];
 
-    let msg = `✅ ${mode === 'OVERWRITE' ? '덮어쓰기' : '추가/갱신'} 완료 (${pending.length}개 부서 반영)`;
+    let msg = `✅ 부서 ${pending.length}개를 반영했습니다.`;
     if (removedDepts.length) msg += `\n\n🗑️ 엑셀에 없어 삭제된 부서 ${removedDepts.length}개: ${removedDepts.join(', ')}\n(해당 부서 수강생은 '미배정(누락)'으로 이동했습니다 — 2스텝에서 재배정해 주세요)`;
     window.showAlert(msg);
 };
@@ -972,10 +1020,11 @@ window.renderRosterCheck = function() {
     const rp = st.report;
     let rh = '';
     if (rp) {
-        const modeNm = { APPEND: '추가(병합)', OVERWRITE: '덮어쓰기', CONTACT_ONLY: '연락처·귀가방법만 갱신(마감 분기)', NONE: '등록된 줄 없음' }[rp.mode] || '';
+        const modeNm = { CONTACT_ONLY: '연락처·귀가방법만 갱신(마감 분기)', NONE: '등록된 줄 없음' }[rp.mode] || '';
         const chip = (lbl, n, cls) => `<span class="badge ${cls} me-1">${lbl} ${n}건</span>`;
-        rh += `<div class="alert ${rp.skipped.length ? 'alert-warning' : 'alert-success'} py-2 mb-2 small"><strong>업로드 결과</strong> <span class="text-muted">(${modeNm})</span> · `
-            + chip('신규 등록', rp.added, 'bg-primary') + chip('연락처·귀가 갱신', rp.updated, 'bg-success') + chip('이미 등록(변경 없음)', rp.same, 'bg-secondary') + chip('건너뜀', rp.skipped.length, rp.skipped.length ? 'bg-danger' : 'bg-light text-secondary border');
+        rh += `<div class="alert ${rp.skipped.length ? 'alert-warning' : 'alert-success'} py-2 mb-2 small"><strong>업로드 결과</strong>${modeNm ? ` <span class="text-muted">(${modeNm})</span>` : ''} · `
+            + chip('신규 등록', rp.added, 'bg-primary') + chip('연락처·귀가 갱신', rp.updated, 'bg-success') + chip('이미 등록(변경 없음)', rp.same, 'bg-secondary')
+            + (rp.removed ? chip('파일에 없어 뺌', rp.removed, 'bg-dark') : '') + chip('건너뜀', rp.skipped.length, rp.skipped.length ? 'bg-danger' : 'bg-light text-secondary border');
         if (rp.skipped.length) {
             rh += `<div class="mt-2">아래 줄은 명단에 들어가지 않았습니다. 파일을 고쳐 다시 올리거나, 왼쪽 [개별 학생 등록]으로 추가하세요.</div>
                 <div class="table-responsive mt-1" style="max-height:180px; overflow-y:auto;"><table class="table table-sm table-bordered bg-white mb-0 text-center align-middle" style="white-space:nowrap;">
@@ -1203,17 +1252,59 @@ window.upEnroll = async function() {
         if (!(await window.showConfirm(`🔒 ${q}분기는 마감된 차수가 있어 명단을 추가·변경할 수 없습니다.\n\n파일에 있는 연락처·귀가방법만 이미 등록된 학생에게 채워 넣을까요?\n(금액·환불·조정은 바뀌지 않습니다)`))) { window.$('fileEnroll').value = ''; window.pendingEnrollData = []; return; }
         return window.execEnrollUpload('CONTACT_ONLY');
     }
-    if(window.mdlUpload) window.mdlUpload.show(); else window.execEnrollUpload('APPEND');
+    // 💡 [2026-12-07] 예전에는 늘 [추가(병합)]·[덮어쓰기]를 물었다. 이제 '파일에 없는 기존 수강생'이 있을 때만,
+    //    그 학생들을 보여 주며 뺄지 묻는다. 없으면(빈 장부·같은 명단 다시 올리기·새 학생만 추가) 바로 반영한다(되돌리기 가능).
+    const plan = window.planEnrollUpload(window.pendingEnrollData);
+    if (!window.mdlUpload || !plan.removable.length) return window.execEnrollUpload('APPEND');
+    window.renderEnrollUploadAsk(plan);
+    window.mdlUpload.show();
+};
+
+// 명단 업로드가 장부에 무엇을 바꾸는지 미리 센다(저장하지 않는다). 범위는 그 분기 + 파일에 들어 있는 강좌.
+//   removable = 파일에 없는 기존 수강 중 뺄 수 있는 것, kept = 환불·조정 기록이 있어 빼지 않고 남기는 것
+const enrollKey = r => `${r.q}_${r.course}_${window.uid(r.g, r.b, r.n, r.name)}`;
+const enrollHasHistory = e => (e.adjusts && e.adjusts.length > 0) || (e.refunds && e.refunds.length > 0) || window.isQuarterLocked(e.q);
+window.planEnrollUpload = function(pending) {
+    const q = pending.length ? pending[0].q : window.gQ;
+    const existing = new Set(window.E.map(enrollKey));
+    const inFile = new Set(pending.map(enrollKey));
+    const courses = new Set(pending.map(r => r.course));
+    const missing = window.E.filter(e => e.q === q && courses.has(e.course) && !inFile.has(enrollKey(e)));
+    return {
+        q, added: [...inFile].filter(id => !existing.has(id)).length,
+        removable: missing.filter(e => !enrollHasHistory(e)), kept: missing.filter(enrollHasHistory),
+    };
+};
+
+window.renderEnrollUploadAsk = function(plan) {
+    const esc = window.escHtml, MAX = 30;
+    const who = list => list.slice(0, MAX).map(e => `${esc(e.name)}(${esc(e.course)})`).join(', ') + (list.length > MAX ? ` 외 ${list.length - MAX}건` : '');
+    let h = `<p class="fw-bold mb-2">${plan.q}분기 명단을 반영합니다.</p>
+        <ul class="small mb-3 ps-3"><li>새로 등록: <strong>${plan.added}건</strong></li></ul>
+        <div class="alert alert-warning small py-2"><strong>파일에 없는 기존 수강 ${plan.removable.length}건</strong> <span class="text-muted">(파일에 들어 있는 강좌 기준)</span>: ${who(plan.removable)}
+            <div class="mt-1">수강을 그만둔 학생이면 빼고, 파일에서 빠뜨린 것이면 남기세요.</div>
+            ${plan.kept.length ? `<div class="mt-1 text-muted">※ 환불·조정 기록이 있는 ${plan.kept.length}건(${who(plan.kept)})은 어느 쪽을 골라도 남습니다.</div>` : ''}</div>
+        <div class="d-grid gap-2"><button class="btn btn-primary fw-bold" onclick="execEnrollUpload('APPEND')">그대로 남기고 반영</button>
+            <button class="btn btn-outline-danger" onclick="execEnrollUpload('DROP_MISSING')">파일에 없는 ${plan.removable.length}건은 빼고 반영</button>
+            <button class="btn btn-link btn-sm text-secondary" onclick="cancelEnrollUpload()">취소</button></div>`;
+    if (window.$('mdlEnrollUploadBody')) window.$('mdlEnrollUploadBody').innerHTML = h;
+};
+window.cancelEnrollUpload = function() {
+    if (window.mdlUpload) window.mdlUpload.hide();
+    window.$('fileEnroll').value = ''; window.pendingEnrollData = []; window.pendingUploadSkipped = [];
 };
 
 window.execEnrollUpload = function(mode) {
     if(window.mdlUpload) window.mdlUpload.hide();
-    const q = window.pendingEnrollData.length > 0 ? window.pendingEnrollData[0].q : window.gQ; let added = 0, updated = 0, skipped = 0, same = 0;
+    const q = window.pendingEnrollData.length > 0 ? window.pendingEnrollData[0].q : window.gQ; let added = 0, updated = 0, skipped = 0, same = 0, removed = 0;
     const skippedRows = window.pendingUploadSkipped || [];
     window.commitState(() => {
-        if (mode === 'OVERWRITE') {
-            const uploadedCourses = [...new Set(window.pendingEnrollData.map(d => d.course))];
-            window.E = window.E.filter(e => { if (e.q === q && uploadedCourses.includes(e.course)) { const hasHistory = (e.adjusts && e.adjusts.length > 0) || (e.refunds && e.refunds.length > 0) || window.isQuarterLocked(e.q); if (hasHistory) return true; return false; } return true; });
+        // 💡 [2026-12-07] 파일에 없는 기존 수강만 뺀다(환불·조정 기록이 있으면 남긴다). 파일에 있는 기존 수강은 [추가]와 똑같이 그대로 둔다.
+        //    (예전 [덮어쓰기]는 그 강좌 수강을 모두 지웠다가 파일로 다시 만들어, 파일에 있는 학생의 비고·개별공제까지 지워졌다.)
+        if (mode === 'DROP_MISSING') {
+            const drop = new Set(window.planEnrollUpload(window.pendingEnrollData).removable);
+            window.E = window.E.filter(e => !drop.has(e));
+            removed = drop.size;
         }
         // 💡 [2026-11-27] 이미 있는 등록은 건너뛰되, 파일에 연락처·귀가방법이 채워져 있으면 그 두 칸만 갱신한다(금액과 무관).
         const byId = new Map(window.E.map(e => [`${e.q}_${e.course}_${window.uid(e.g,e.b,e.n,e.name)}`, e]));
@@ -1226,12 +1317,12 @@ window.execEnrollUpload = function(mode) {
             window.applyContactCols(e, r);
             window.E.push(e); byId.set(id, e); added++;
         });
-    }, null, mode === 'CONTACT_ONLY' ? `수강생 연락처·귀가방법 업로드(${q}분기)` : `수강생 엑셀 ${mode === 'OVERWRITE' ? '덮어쓰기' : '추가(병합)'} 업로드`);
+    }, null, mode === 'CONTACT_ONLY' ? `수강생 연락처·귀가방법 업로드(${q}분기)` : `수강생 엑셀 업로드(${q}분기${removed ? `, 파일에 없는 ${removed}건 뺌` : ''})`);
     window.$('fileEnroll').value = ''; window.pendingEnrollData = []; window.pendingUploadSkipped = [];
     // 💡 [2026-11-27] 결과는 명단 확인·수정 모달로 보여 준다(무엇이 들어가고 무엇이 빠졌는지 + 바로 연락처·귀가방법 수정).
-    if (window.openRosterCheck && window.$('mdlRosterCheck')) return window.openRosterCheck(q, { mode, added, updated, same, skipped: skippedRows });
+    if (window.openRosterCheck && window.$('mdlRosterCheck')) return window.openRosterCheck(q, { mode, added, updated, same, removed, skipped: skippedRows });
     if (mode === 'CONTACT_ONLY') return window.showAlert(`✅ 연락처·귀가방법 갱신: ${updated}건${skipped ? `\n(명단에 없는 ${skipped}건은 마감 분기라 추가하지 않았습니다)` : ''}`);
-    window.showAlert(`✅ ${mode === 'OVERWRITE' ? '안전하게 덮어쓰기' : '추가(병합)'} 완료 (신규 등록: ${added}건)${updated ? `\n연락처·귀가방법 갱신: ${updated}건` : ''}`);
+    window.showAlert(`✅ 명단 반영 완료 (신규 등록: ${added}건)${removed ? `\n파일에 없어 뺀 수강: ${removed}건` : ''}${updated ? `\n연락처·귀가방법 갱신: ${updated}건` : ''}`);
 };
 
 window.addEnroll = function() {
