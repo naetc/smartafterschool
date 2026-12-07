@@ -256,3 +256,4 @@ tr.total-row .text-warning {
 .home-step { cursor: pointer; transition: background-color .15s; }
 .home-step:hover, .home-step:focus { background-color: #f1f6ff; outline: none; }
 .home-step.border-warning { border-width: 2px; }
+.home-step-list { max-height: 190px; overflow-y: auto; }

@@ -33,58 +33,85 @@ window.homeStats = function(q) {
 };
 // 💡 [2026-12-07] 스텝별 작업 현황(홈 맨 위 카드). 돌보미의 분기 업무 체크리스트를 우리 식으로 —
 //    순서를 다시 늘어놓지 않고, 각 스텝의 결과를 요약해 '된 것 / 안 된 것 / 확인할 것'을 보여 준다(사용자 설계, 2026-12-07).
-//    state: done(다 됨) · warn(확인할 것 있음) · todo(아직) · info(완료 기준이 없는 스텝 — 4스텝 환불·조정은 분기 내내 생긴다)
-//    lines = 요약, warns = 확인할 것(문구에 다음 할 일까지). 금액을 계산하지 않고 엔진·발행 기록을 읽기만 한다.
+//    state: done · warn(확인할 것 있음) · todo(아직) · info(완료 기준이 없는 스텝 — 4스텝 환불·조정은 분기 내내 생긴다)
+//    badge = 머리의 상태 이름(명사: 완료·확인필요·미등록·발행·미발행 — 2026-12-07 사용자 결정)
+//    lines = 한 줄 요약, items = 강좌·차수별 체크리스트 [{ name, tags: [{ t, tone: ok|warn|muted }] }],
+//    warns = 확인할 것(문구에 다음 할 일까지). 금액을 계산하지 않고 엔진·발행 기록을 읽기만 한다.
 const UNASSIGNED = '미배정(누락)';
-const nameList = (arr, max = 3) => arr.slice(0, max).join(', ') + (arr.length > max ? ` 외 ${arr.length - max}` : '');
+const tag = (t, tone = 'muted') => ({ t, tone });
 window.homeStepStatus = function(q) {
     const C = window.C || {}, E = (window.E || []).filter(e => e.q === q), F = window.F || [];
     const uidOf = e => window.uid(e.g, e.b, e.n, e.name);
-    const open = Object.keys(C).filter(c => window.isCourseOpen(c, q)).sort();
+    const set = Object.keys(C).filter(c => C[c] && C[c][q]).sort();        // 이 분기 요금표에 있는 강좌(폐강 포함)
+    const open = set.filter(c => window.isCourseOpen(c, q));
     const real = E.filter(e => e.course !== UNASSIGNED);
     const out = [];
 
-    // 1. 부서/강좌
-    out.push({ step: 1, title: '부서/강좌', state: open.length ? 'done' : 'todo',
-        lines: open.length ? [`운영 강좌 ${open.length}개`] : ['운영 강좌가 없습니다'], warns: [] });
+    // 1. 부서/강좌 — 강좌마다 개설완료/폐강
+    out.push({ step: 1, title: '부서/강좌', state: open.length ? 'done' : 'todo', badge: open.length ? '완료' : '미등록',
+        lines: [open.length ? `개설 ${open.length}개${set.length > open.length ? ` · 폐강 ${set.length - open.length}개` : ''}` : '개설한 강좌가 없습니다'],
+        items: set.map(c => ({ name: c, tags: [open.includes(c) ? tag('개설완료', 'ok') : tag('폐강')] })), warns: [] });
 
-    // 2. 수강생
+    // 2. 수강생 — 1스텝 목록에 이어서 강좌마다 인원
     const students = new Set(real.map(uidOf));
-    const empty = open.filter(c => !real.some(e => e.course === c));
+    const cnt = c => new Set(real.filter(e => e.course === c).map(uidOf)).size;
+    const empty = open.filter(c => !cnt(c));
     const unassigned = new Set(E.filter(e => e.course === UNASSIGNED).map(uidOf));
     const w2 = [];
-    if (empty.length) w2.push(`수강생 없는 강좌 ${empty.length}개(${nameList(empty)}) — 운영하지 않으면 1스텝에서 폐강`);
+    if (empty.length) w2.push(`수강생 없는 강좌 ${empty.length}개 — 운영하지 않으면 1스텝에서 폐강`);
     if (unassigned.size) w2.push(`미배정 학생 ${unassigned.size}명 — 다른 강좌로 재배정`);
-    out.push({ step: 2, title: '수강생', state: !real.length ? 'todo' : (w2.length ? 'warn' : 'done'),
-        lines: real.length ? [`수강생 ${students.size}명 · 수강 ${real.length}건`] : ['등록된 수강생이 없습니다'], warns: w2 });
+    const s2 = !real.length ? 'todo' : (w2.length ? 'warn' : 'done');
+    out.push({ step: 2, title: '수강생', state: s2, badge: { todo: '미등록', warn: '확인필요', done: '완료' }[s2],
+        lines: [real.length ? `수강생 ${students.size}명 · 수강 ${real.length}건` : '등록된 수강생이 없습니다'],
+        items: open.map(c => ({ name: c, tags: [tag('개설완료', 'ok'), cnt(c) ? tag(`${cnt(c)}명`) : tag('0명', 'warn')] }))
+            .concat(unassigned.size ? [{ name: UNASSIGNED, tags: [tag(`${unassigned.size}명`, 'warn')] }] : []),
+        warns: w2 });
 
-    // 3. 자유수강권·초3 — 지원 기간에 이 분기가 들어가는 자유수강권 대상 중 이 분기 수강 기록이 없는 학생은 학적·이름이 어긋났을 수 있다
+    // 3. 자유수강권·초3 — 강좌마다 자유·초3 인원, 그리고 지원 기간 안인데 이 분기 수강 기록이 없는 자유수강권 대상
+    //    (학적·이름이 수강 명단과 어긋나면 지원금이 조용히 붙지 않는다)
     const fq = F.filter(f => (f.startQ || 1) <= q && (f.endQ == null || f.endQ >= q));
+    const fIds = new Set(fq.map(uidOf));
     const fNo = fq.filter(f => !students.has(uidOf(f)));
     const cho3 = new Set(real.filter(e => window.isCho3Grade(e.g)).map(uidOf));
-    const w3 = fNo.length ? [`자유수강권 대상인데 ${q}분기 수강 기록이 없는 학생 ${fNo.length}명(${nameList(fNo.map(f => f.name))}) — 학년·반·번호·이름이 명단과 같은지 확인`] : [];
-    out.push({ step: 3, title: '자유수강권·초3', state: !real.length ? 'todo' : (w3.length ? 'warn' : 'done'),
-        lines: [`자유수강권 대상 ${fq.length}명(이번 분기 수강 ${fq.length - fNo.length}명)`, `초3 대상 ${cho3.size}명`], warns: w3 });
+    const w3 = fNo.length ? [`자유수강권 대상인데 ${q}분기 수강 기록이 없는 학생 ${fNo.length}명 — 학년·반·번호·이름이 명단과 같은지 확인`] : [];
+    const s3 = !real.length ? 'todo' : (w3.length ? 'warn' : 'done');
+    const perCourse = c => { const ids = new Set(real.filter(e => e.course === c).map(uidOf)); return [[...ids].filter(i => fIds.has(i)).length, [...ids].filter(i => cho3.has(i)).length]; };
+    out.push({ step: 3, title: '자유수강권·초3', state: s3, badge: { todo: '미등록', warn: '확인필요', done: '완료' }[s3],
+        lines: [`자유수강권 ${fq.length}명(수강 ${fq.length - fNo.length}명) · 초3 ${cho3.size}명`],
+        items: fNo.map(f => ({ name: `${window.dsp ? window.dsp(f.g, f.b, f.n) + ' ' : ''}${f.name}`, tags: [tag('수강 기록 없음', 'warn')] }))
+            .concat(open.map(c => { const [nf, nc] = perCourse(c); return { name: c, tags: [tag(`자유 ${nf}명`), tag(`초3 ${nc}명`)] }; })),
+        warns: w3 });
 
-    // 4. 정산·예외
+    // 4. 정산·예외 — 환불·조정이 있는 강좌, 이 분기 한도 초과 학생
     const nRef = E.reduce((a, e) => a + (e.refunds || []).length, 0), nAdj = E.reduce((a, e) => a + (e.adjusts || []).length, 0);
     const over = (typeof window.getBudgetOverruns === 'function' ? window.getBudgetOverruns() : []).filter(o => (o.quarters || []).includes(q));
-    const overNames = [...new Set(over.map(o => o.nm))];
-    const w4 = overNames.length ? [`지원금 한도를 넘긴 학생 ${overNames.length}명(${nameList(overNames)}) — 이대로 내면 과다 청구`] : [];
-    out.push({ step: 4, title: '정산·예외', state: w4.length ? 'warn' : 'info', lines: [`환불 ${nRef}건 · 조정 ${nAdj}건`], warns: w4 });
+    const overBy = new Map(); over.forEach(o => overBy.set(o.nm, (overBy.get(o.nm) || 0) + (o.over || 0)));
+    const w4 = overBy.size ? [`지원금 한도를 넘긴 학생 ${overBy.size}명 — 이대로 내면 과다 청구`] : [];
+    const exc = [...new Set(real.map(e => e.course))].sort().map(c => {
+        const es = real.filter(e => e.course === c);
+        return [c, es.reduce((a, e) => a + (e.refunds || []).length, 0), es.reduce((a, e) => a + (e.adjusts || []).length, 0)];
+    }).filter(([, r, a]) => r || a);
+    out.push({ step: 4, title: '정산·예외', state: w4.length ? 'warn' : 'info', badge: w4.length ? '확인필요' : '이상없음',
+        lines: [`환불 ${nRef}건 · 조정 ${nAdj}건`],
+        items: [...overBy].map(([nm, amt]) => ({ name: nm, tags: [tag(`한도 초과${amt ? ' ' + window.fmt(amt) + '원' : ''}`, 'warn')] }))
+            .concat(exc.map(([c, r, a]) => ({ name: c, tags: [r ? tag(`환불 ${r}건`) : null, a ? tag(`조정 ${a}건`) : null].filter(Boolean) }))),
+        warns: w4 });
 
     // 5. 서류 발행 — 차수별 청구서 + 수납요구서·환불 이력서
     const sess = typeof window.invoiceSessionNos === 'function' ? window.invoiceSessionNos(q) : [];
     const billed = typeof window.billedSessions === 'function' ? window.billedSessions(q) : [];
     const rec = typeof window.latestSubmittedIssue === 'function' ? window.latestSubmittedIssue(q) : null;
     const pendDocs = typeof window.pendingIssueQuarters === 'function' && window.pendingIssueQuarters().some(p => p.q === q);
-    const l5 = [];
-    if (!sess.length) l5.push('청구할 차수가 없습니다');
-    else l5.push(billed.length ? `청구서 ${billed.join('·')}차 발행${billed.length < sess.length ? ` (전체 ${sess.length}차수)` : ' — 모두 발행'}` : `청구서 아직 (전체 ${sess.length}차수)`);
-    l5.push(rec ? '수납요구서·환불 이력서 발행' : '수납요구서·환불 이력서 아직');
     const w5 = pendDocs ? ['발행한 뒤 금액이 바뀌었습니다 — [서류 발행]으로 정정 서류 내기'] : [];
-    const allDone = sess.length > 0 && billed.length >= sess.length && !!rec;
-    out.push({ step: 5, title: '서류 발행', state: w5.length ? 'warn' : (allDone ? 'done' : 'todo'), lines: l5, warns: w5 });
+    const nBilled = sess.filter(s => billed.includes(s)).length;
+    const allDone = sess.length > 0 && nBilled === sess.length && !!rec;
+    const none = !nBilled && !rec;
+    out.push({ step: 5, title: '서류 발행', state: w5.length ? 'warn' : (allDone ? 'done' : 'todo'),
+        badge: w5.length ? '정정필요' : allDone ? '발행' : none ? '미발행' : '일부발행',
+        lines: [sess.length ? `청구서 ${nBilled}/${sess.length}차수 · 수납요구서·환불 이력서 ${rec ? '발행' : '미발행'}` : '청구할 차수가 없습니다'],
+        items: sess.map(s => ({ name: `${s}차수 청구서`, tags: [billed.includes(s) ? tag('발행', 'ok') : tag('미발행')] }))
+            .concat([{ name: '수납요구서·환불 이력서', tags: [pendDocs ? tag('정정필요', 'warn') : rec ? tag('발행', 'ok') : tag('미발행')] }]),
+        warns: w5 });
     return out;
 };
 
@@ -137,18 +164,19 @@ window.renderHome = function() {
     // ── 스텝별 작업 현황 (2026-12-07: 예전 '장부 현황' 숫자 칸을 대신한다. 분기 총액은 할 일을 알려 주지 않아 뺐다 — 사용자 결정)
     let sh = '';
     if (!empty || sandbox) {
-        const icon = { done: ['bi-check-circle-fill', 'text-success', '다 됨'], warn: ['bi-exclamation-triangle-fill', 'text-warning', '확인할 것'], todo: ['bi-circle', 'text-secondary', '아직'], info: ['bi-dash-circle', 'text-secondary', ''] };
+        const badgeCls = { done: 'bg-success', warn: 'bg-warning text-dark', todo: 'bg-secondary', info: 'bg-light text-secondary border' };
         const border = { done: 'border-success', warn: 'border-warning', todo: '', info: '' };
-        sh = `<div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-5 g-2">` + window.homeStepStatus(q).map(s => {
-            const [ic, cls, lbl] = icon[s.state];
-            return `<div class="col"><div class="card h-100 home-step ${border[s.state]}" role="button" tabindex="0" onclick="goStep(${s.step})" onkeydown="if(event.key==='Enter')goStep(${s.step})" title="${s.step}스텝으로 가기">
-                <div class="card-body p-2 small">
+        const toneCls = { ok: 'text-success fw-bold', warn: 'text-danger fw-bold', muted: 'text-muted' };
+        sh = `<div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-5 g-2">` + window.homeStepStatus(q).map(s => `
+            <div class="col"><div class="card h-100 home-step ${border[s.state]}" role="button" tabindex="0" onclick="goStep(${s.step})" onkeydown="if(event.key==='Enter')goStep(${s.step})" title="${s.step}스텝으로 가기">
+                <div class="card-body p-2 small d-flex flex-column">
                   <div class="d-flex align-items-center mb-1"><span class="badge bg-primary me-1">${s.step}</span><strong>${esc(s.title)}</strong>
-                    <span class="ms-auto ${cls} text-nowrap"><i class="bi ${ic}"></i>${lbl ? ' ' + lbl : ''}</span></div>
-                  ${s.lines.map(l => `<div>${esc(l)}</div>`).join('')}
+                    <span class="badge ${badgeCls[s.state]} ms-auto">${esc(s.badge)}</span></div>
+                  ${s.lines.map(l => `<div class="text-muted mb-1">${esc(l)}</div>`).join('')}
+                  ${s.items.length ? `<div class="home-step-list">${s.items.map(it => `<div class="d-flex gap-2 py-1 border-bottom"><span class="text-truncate" title="${esc(it.name)}">${esc(it.name)}</span>
+                      <span class="ms-auto text-nowrap">${it.tags.map(t => `<span class="${toneCls[t.tone]}">${esc(t.t)}</span>`).join(' · ')}</span></div>`).join('')}</div>` : ''}
                   ${s.warns.map(w => `<div class="text-danger mt-1" style="word-break:keep-all;"><i class="bi bi-exclamation-circle"></i> ${esc(w)}</div>`).join('')}
-                </div></div></div>`;
-        }).join('') + '</div>';
+                </div></div></div>`).join('') + '</div>';
         // 💡 [2026-12-01] 다른 분기에서 서류를 낸 뒤 금액이 바뀐 것 — 지금 분기는 5스텝 카드가 알려 준다(app-issue.js)
         if (!sandbox && typeof window.pendingIssueQuarters === 'function') {
             const pend = window.pendingIssueQuarters().filter(p => p.q !== q);
