@@ -31,6 +31,63 @@ window.homeStats = function(q) {
         closed,
     };
 };
+// 💡 [2026-12-07] 스텝별 작업 현황(홈 맨 위 카드). 돌보미의 분기 업무 체크리스트를 우리 식으로 —
+//    순서를 다시 늘어놓지 않고, 각 스텝의 결과를 요약해 '된 것 / 안 된 것 / 확인할 것'을 보여 준다(사용자 설계, 2026-12-07).
+//    state: done(다 됨) · warn(확인할 것 있음) · todo(아직) · info(완료 기준이 없는 스텝 — 4스텝 환불·조정은 분기 내내 생긴다)
+//    lines = 요약, warns = 확인할 것(문구에 다음 할 일까지). 금액을 계산하지 않고 엔진·발행 기록을 읽기만 한다.
+const UNASSIGNED = '미배정(누락)';
+const nameList = (arr, max = 3) => arr.slice(0, max).join(', ') + (arr.length > max ? ` 외 ${arr.length - max}` : '');
+window.homeStepStatus = function(q) {
+    const C = window.C || {}, E = (window.E || []).filter(e => e.q === q), F = window.F || [];
+    const uidOf = e => window.uid(e.g, e.b, e.n, e.name);
+    const open = Object.keys(C).filter(c => window.isCourseOpen(c, q)).sort();
+    const real = E.filter(e => e.course !== UNASSIGNED);
+    const out = [];
+
+    // 1. 부서/강좌
+    out.push({ step: 1, title: '부서/강좌', state: open.length ? 'done' : 'todo',
+        lines: open.length ? [`운영 강좌 ${open.length}개`] : ['운영 강좌가 없습니다'], warns: [] });
+
+    // 2. 수강생
+    const students = new Set(real.map(uidOf));
+    const empty = open.filter(c => !real.some(e => e.course === c));
+    const unassigned = new Set(E.filter(e => e.course === UNASSIGNED).map(uidOf));
+    const w2 = [];
+    if (empty.length) w2.push(`수강생 없는 강좌 ${empty.length}개(${nameList(empty)}) — 운영하지 않으면 1스텝에서 폐강`);
+    if (unassigned.size) w2.push(`미배정 학생 ${unassigned.size}명 — 다른 강좌로 재배정`);
+    out.push({ step: 2, title: '수강생', state: !real.length ? 'todo' : (w2.length ? 'warn' : 'done'),
+        lines: real.length ? [`수강생 ${students.size}명 · 수강 ${real.length}건`] : ['등록된 수강생이 없습니다'], warns: w2 });
+
+    // 3. 자유수강권·초3 — 지원 기간에 이 분기가 들어가는 자유수강권 대상 중 이 분기 수강 기록이 없는 학생은 학적·이름이 어긋났을 수 있다
+    const fq = F.filter(f => (f.startQ || 1) <= q && (f.endQ == null || f.endQ >= q));
+    const fNo = fq.filter(f => !students.has(uidOf(f)));
+    const cho3 = new Set(real.filter(e => window.isCho3Grade(e.g)).map(uidOf));
+    const w3 = fNo.length ? [`자유수강권 대상인데 ${q}분기 수강 기록이 없는 학생 ${fNo.length}명(${nameList(fNo.map(f => f.name))}) — 학년·반·번호·이름이 명단과 같은지 확인`] : [];
+    out.push({ step: 3, title: '자유수강권·초3', state: !real.length ? 'todo' : (w3.length ? 'warn' : 'done'),
+        lines: [`자유수강권 대상 ${fq.length}명(이번 분기 수강 ${fq.length - fNo.length}명)`, `초3 대상 ${cho3.size}명`], warns: w3 });
+
+    // 4. 정산·예외
+    const nRef = E.reduce((a, e) => a + (e.refunds || []).length, 0), nAdj = E.reduce((a, e) => a + (e.adjusts || []).length, 0);
+    const over = (typeof window.getBudgetOverruns === 'function' ? window.getBudgetOverruns() : []).filter(o => (o.quarters || []).includes(q));
+    const overNames = [...new Set(over.map(o => o.nm))];
+    const w4 = overNames.length ? [`지원금 한도를 넘긴 학생 ${overNames.length}명(${nameList(overNames)}) — 이대로 내면 과다 청구`] : [];
+    out.push({ step: 4, title: '정산·예외', state: w4.length ? 'warn' : 'info', lines: [`환불 ${nRef}건 · 조정 ${nAdj}건`], warns: w4 });
+
+    // 5. 서류 발행 — 차수별 청구서 + 수납요구서·환불 이력서
+    const sess = typeof window.invoiceSessionNos === 'function' ? window.invoiceSessionNos(q) : [];
+    const billed = typeof window.billedSessions === 'function' ? window.billedSessions(q) : [];
+    const rec = typeof window.latestSubmittedIssue === 'function' ? window.latestSubmittedIssue(q) : null;
+    const pendDocs = typeof window.pendingIssueQuarters === 'function' && window.pendingIssueQuarters().some(p => p.q === q);
+    const l5 = [];
+    if (!sess.length) l5.push('청구할 차수가 없습니다');
+    else l5.push(billed.length ? `청구서 ${billed.join('·')}차 발행${billed.length < sess.length ? ` (전체 ${sess.length}차수)` : ' — 모두 발행'}` : `청구서 아직 (전체 ${sess.length}차수)`);
+    l5.push(rec ? '수납요구서·환불 이력서 발행' : '수납요구서·환불 이력서 아직');
+    const w5 = pendDocs ? ['발행한 뒤 금액이 바뀌었습니다 — [서류 발행]으로 정정 서류 내기'] : [];
+    const allDone = sess.length > 0 && billed.length >= sess.length && !!rec;
+    out.push({ step: 5, title: '서류 발행', state: w5.length ? 'warn' : (allDone ? 'done' : 'todo'), lines: l5, warns: w5 });
+    return out;
+};
+
 window.isLedgerEmpty = () => !Object.keys(window.M || {}).length && !Object.keys(window.C || {}).length && !(window.E || []).length && !(window.F || []).length;
 
 window.goStep = function(n) {
@@ -77,34 +134,38 @@ window.renderHome = function() {
             </div></div>`
         : '';
 
-    // ── 장부 현황
-    if (empty && !sandbox) {
-        $('homeStatus').innerHTML = '<div class="text-muted small py-3 text-center">아직 장부가 비어 있습니다.</div>';
-    } else {
-        const s = window.homeStats(q);
-        const tile = (label, v, cls = '') => `<div class="col-6 col-md-3"><div class="border rounded p-2 h-100 bg-light"><div class="small text-muted">${label}</div><div class="fs-5 fw-bold ${cls}">${v}</div></div></div>`;
-        $('homeStatus').innerHTML = `<div class="row g-2 mb-2">`
-            + tile('운영 강좌', s.courses + '개') + tile('수강생', s.students + '명') + tile('수강 건수', s.enrolls + '건') + tile('자유수강권 대상(연간)', s.free + '명')
-            + tile('초3 지원', window.fmt(s.cho3) + '원', 'text-primary') + tile('자유수강권 지원', window.fmt(s.freeAmt) + '원', 'text-success') + tile('자부담(수납액)', window.fmt(s.self) + '원', 'text-danger')
-            + tile('청구해서 잠긴 차수', s.closed.length ? s.closed.join('·') + '차' : '없음')
-            + `</div><div class="small text-muted">금액은 4스텝 정산 결과 그대로입니다. 분기는 위쪽 분기 선택을 따릅니다.</div>`;
+    // ── 스텝별 작업 현황 (2026-12-07: 예전 '장부 현황' 숫자 칸을 대신한다. 분기 총액은 할 일을 알려 주지 않아 뺐다 — 사용자 결정)
+    let sh = '';
+    if (!empty || sandbox) {
+        const icon = { done: ['bi-check-circle-fill', 'text-success', '다 됨'], warn: ['bi-exclamation-triangle-fill', 'text-warning', '확인할 것'], todo: ['bi-circle', 'text-secondary', '아직'], info: ['bi-dash-circle', 'text-secondary', ''] };
+        const border = { done: 'border-success', warn: 'border-warning', todo: '', info: '' };
+        sh = `<div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-5 g-2">` + window.homeStepStatus(q).map(s => {
+            const [ic, cls, lbl] = icon[s.state];
+            return `<div class="col"><div class="card h-100 home-step ${border[s.state]}" role="button" tabindex="0" onclick="goStep(${s.step})" onkeydown="if(event.key==='Enter')goStep(${s.step})" title="${s.step}스텝으로 가기">
+                <div class="card-body p-2 small">
+                  <div class="d-flex align-items-center mb-1"><span class="badge bg-primary me-1">${s.step}</span><strong>${esc(s.title)}</strong>
+                    <span class="ms-auto ${cls} text-nowrap"><i class="bi ${ic}"></i>${lbl ? ' ' + lbl : ''}</span></div>
+                  ${s.lines.map(l => `<div>${esc(l)}</div>`).join('')}
+                  ${s.warns.map(w => `<div class="text-danger mt-1" style="word-break:keep-all;"><i class="bi bi-exclamation-circle"></i> ${esc(w)}</div>`).join('')}
+                </div></div></div>`;
+        }).join('') + '</div>';
+        // 💡 [2026-12-01] 다른 분기에서 서류를 낸 뒤 금액이 바뀐 것 — 지금 분기는 5스텝 카드가 알려 준다(app-issue.js)
+        if (!sandbox && typeof window.pendingIssueQuarters === 'function') {
+            const pend = window.pendingIssueQuarters().filter(p => p.q !== q);
+            if (pend.length) sh += `<div class="alert alert-danger py-2 mt-2 mb-0 small"><i class="bi bi-exclamation-triangle-fill"></i>
+                <strong>다른 분기도 이미 낸 서류와 달라졌습니다:</strong> ${pend.map(p => `${p.q}분기(학생 ${p.d.students}명) <button class="btn btn-sm btn-outline-danger py-0" onclick="setQTab(${p.q})">${p.q}분기 보기</button>`).join(' ')}
+                — 그 분기의 5스텝 [서류 발행]을 누르면 정정 서류가 함께 나갑니다.</div>`;
+        }
+        // 💡 [2026-12-02] 청구한 뒤 금액이 바뀐 차수 — 다음 청구서에 '이전 차수 정정분'으로 실린다(app-issue.js). 할 일이 아니라 알림.
+        if (!sandbox && typeof window.pendingInvoiceCorrections === 'function') {
+            const pc = window.pendingInvoiceCorrections(4);
+            if (pc.length) sh += `<div class="small text-muted mt-2"><i class="bi bi-receipt"></i> 청구한 뒤 금액이 바뀐 차수: ${[...new Set(pc.map(c => `${c.q}분기 ${c.s}차수`))].join(', ')}
+                — 다음 [청구서 발행] 때 "이전 차수 정정분"으로 함께 실립니다.</div>`;
+        }
     }
+    if ($('homeSteps')) $('homeSteps').innerHTML = sh;
+    if ($('homeStepsCard')) $('homeStepsCard').style.display = sh ? '' : 'none';
     if ($('homeStatusQ')) $('homeStatusQ').textContent = `${q}분기`;
-    // 💡 [2026-12-01] 서류를 낸 뒤 금액이 바뀐 분기 — 정정 서류를 내야 한다(app-issue.js)
-    if (!sandbox && !empty && typeof window.pendingIssueQuarters === 'function') {
-        const pend = window.pendingIssueQuarters();
-        if (pend.length) $('homeStatus').innerHTML += `<div class="alert alert-danger py-2 mt-2 mb-0 small"><i class="bi bi-exclamation-triangle-fill"></i>
-            <strong>이미 낸 서류와 달라진 분기가 있습니다:</strong> ${pend.map(p => `${p.q}분기(학생 ${p.d.students}명)`).join(', ')}
-            — 그 분기를 고르고 5스텝 [서류 발행]을 누르면 정정 서류가 함께 나갑니다.
-            <button class="btn btn-sm btn-danger py-0 ms-1" onclick="goStep(5)">5스텝으로</button></div>`;
-    }
-    // 💡 [2026-12-02] 청구한 뒤 금액이 바뀐 차수 — 다음 청구서에 '이전 차수 정정분'으로 실린다(app-issue.js)
-    if (!sandbox && !empty && typeof window.pendingInvoiceCorrections === 'function') {
-        const pc = window.pendingInvoiceCorrections(4);
-        if (pc.length) $('homeStatus').innerHTML += `<div class="alert alert-warning py-2 mt-2 mb-0 small"><i class="bi bi-receipt"></i>
-            <strong>청구한 뒤 금액이 바뀐 차수가 있습니다:</strong> ${[...new Set(pc.map(c => `${c.q}분기 ${c.s}차수`))].join(', ')}
-            — 다음 [청구서 발행] 때 "이전 차수 정정분"으로 함께 실립니다.</div>`;
-    }
 
     // ── 백업 알림 (튜토리얼 중에는 필요 없다)
     if (sandbox) {

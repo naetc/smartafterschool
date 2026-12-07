@@ -179,10 +179,12 @@
         <div class="tab-pane fade show active" id="homePane">
             <div id="homeSandbox"></div>
             <div id="homeStart"></div>
+            <!-- 💡 [2026-12-07] 스텝별 작업 현황(app-ui-home.js homeStepStatus). 예전 '장부 현황' 숫자 칸을 대신한다. 카드를 누르면 그 스텝으로 간다. -->
+            <div class="card mb-3" id="homeStepsCard"><div class="card-header bg-white fw-bold"><i class="bi bi-list-check text-primary"></i> 작업 현황 <span id="homeStatusQ" class="badge bg-primary align-middle"></span>
+                <span class="small text-muted fw-normal ms-1">— 위쪽에서 고른 분기 기준 · 카드를 누르면 그 스텝으로 갑니다</span></div>
+                <div class="card-body p-2" id="homeSteps"></div></div>
             <div class="row g-3">
                 <div class="col-lg-7">
-                    <div class="card mb-3"><div class="card-header bg-white fw-bold"><i class="bi bi-clipboard-data text-primary"></i> 장부 현황 <span id="homeStatusQ" class="badge bg-primary align-middle"></span></div>
-                        <div class="card-body" id="homeStatus"></div></div>
                     <div class="card mb-3"><div class="card-header bg-white fw-bold"><i class="bi bi-shield-check text-success"></i> 백업</div>
                         <div class="card-body" id="homeBackup"></div></div>
                     <div class="card mb-3"><div class="card-header bg-white fw-bold d-flex align-items-center"><span><i class="bi bi-clock-history text-warning"></i> 최근 작업</span>
