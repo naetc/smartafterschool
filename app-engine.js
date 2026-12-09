@@ -79,10 +79,6 @@ window.recalcEnrollment = function(e) {
         }
     };
 
-    // 💡 [2026-12-02] 이미 처리한 포기(STUDENT) 환불 중 가장 앞 차수. 포기 뒤의 환불이 이미 환불한
-    //    시수를 다시 환불하지 않게 막는 데 쓴다(아래 DISEASE 상한 참고).
-    let withdrawnAt = Infinity;
-
     (e.refunds || []).forEach(r => {
         let rT = 0, rB = 0, rM = 0;
         
@@ -93,11 +89,13 @@ window.recalcEnrollment = function(e) {
             const bT = window.getSessSplit(base.t, r.sessIdx, mhArr); // 해당 차수의 수강료
 
             if (r.ty === 'DISEASE') {
-                // 일할계산: 마스터 데이터 기반 '단가' 산출 및 올림(Math.ceil) 적용
-                const md = window.M[e.course.replace(/\([A-Z]\)$/, '')]?.[e.q] || {};
-                const cUnit = base.unit || md.unit || 1;
-                const unitFee = Math.ceil(((md.inst_m || 0) + (md.mgmt_m || 0)) / (cUnit * 4) / 10) * 10;
-                rT = Math.ceil((unitFee * r.ah) / 10) * 10;
+                // 💡 [2026-12-09] 일할계산: 그 차수 안분 수강료(bT — 포기 환불과 같은 값) × 빠진 시수 ÷ 그 차수 시수,
+                //    10원 단위 올림(환불은 수익자 우선). 그 차수에 남은 금액을 넘지 않는다(아래 상한). 헌법 제6조 10항.
+                //    예전에는 부서 마스터의 시간당 단가(10원 올림)를 다시 읽어 시수를 곱했다. 차수 금액은 분기 수강료를
+                //    버림으로 나눈 값이라 출발점이 달라, 차수 전체를 일할로 환불하면 10~20원대가 넘쳐 1차수에서 빠졌고
+                //    요금표를 직접 고친 강좌는 더 크게 어긋났다. 정수끼리 곱하고 나눠 부동소수점 오차 없이 올린다.
+                const h = mhArr[r.sessIdx] || 0;
+                rT = h > 0 ? Math.ceil((bT * r.ah) / (h * 10)) * 10 : 0;
             } else if (r.ty === 'STUDENT') {
                 // 포기(구간합산): 현재 차수 진행률 올림 계산 + 미진행 남은 차수 100% 합산
                 if (r.ah === 0) {
@@ -140,7 +138,9 @@ window.recalcEnrollment = function(e) {
         //    넘치는 몫을 앞 차수에서 깎았다. 앞 차수가 잠겨 있으면 잠긴 금액은 그대로인데 분기 청구액만
         //    줄어 자부담이 음수가 됐다(1차수 2시수 수강 후 포기 → 1차수 마감 → 2차수 포기 추가 → 청구 0원).
         //    한 번만 포기한 강좌·포기 전의 일할은 이 상한에 걸리지 않으므로 금액이 그대로다.
-        if (r.ty === 'DISEASE' && r.sessIdx >= withdrawnAt) rT = Math.min(rT, sessionT[r.sessIdx] || 0);
+        //    💡 [2026-12-09] 일할은 포기 여부와 상관없이 늘 그 차수에 남은 금액까지(헌법 제6조 10항). 10원 올림을 하므로
+        //    같은 차수에 일할을 나눠 넣으면(1시수 + 3시수) 합이 차수 금액을 넘을 수 있다 — 넘친 몫을 다른 차수에서 빼지 않는다.
+        if (r.ty === 'DISEASE') rT = Math.min(rT, sessionT[r.sessIdx] || 0);
 
         r.rt = Math.min(cT, Math.max(0, rT));
         r.rb = Math.min(cB, Math.max(0, rB));
@@ -151,14 +151,13 @@ window.recalcEnrollment = function(e) {
         if (r.ty === 'BEFORE') {
             drainSessions(sessionT.map((_, i) => i), r.rt); // 개시 전 전액 환불 → 앞 차수부터 순서대로 소진
         } else if (r.ty === 'DISEASE') {
-            // 결석이 발생한 그 차수에서 우선 차감, 모자라면(드문 경우) 다른 차수에서 순서대로 보충
+            // 결석이 발생한 그 차수에서 차감(위 상한 때문에 2026-12-09부터는 그 차수를 넘지 않는다 — 다른 차수 보충은 안전장치로만 남김)
             drainSessions([r.sessIdx, ...sessionT.map((_, i) => i).filter(i => i !== r.sessIdx)], r.rt);
         } else if (r.ty === 'STUDENT') {
             // 미진행(포기 이후) 차수부터 먼저 0원으로 소진하고, 남으면 포기한 그 차수에서 차감
             const futureOrder = [];
             for (let j = r.sessIdx + 1; j < mhArr.length; j++) futureOrder.push(j);
             drainSessions([...futureOrder, r.sessIdx], r.rt);
-            withdrawnAt = Math.min(withdrawnAt, r.sessIdx);
         }
     });
 

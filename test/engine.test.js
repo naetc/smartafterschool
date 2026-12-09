@@ -237,10 +237,13 @@ test('마감(closedSess)된 차수는 재계산해도 금액이 그대로 유지
 
 // ── recalcEnrollment: 환불 유형별(DISEASE/STUDENT) 금액 계산 ────────────────
 
-test('결석(DISEASE) 환불은 마스터 데이터의 일할 단가에 결석시수를 곱해 10원 단위로 올림 처리한다', () => {
+// 💡 [2026-12-09] 일할 환불 규칙 변경(헌법 제6조 10항): 예전 이 테스트는 "부서 마스터의 일할 단가 × 결석시수"(20,000원)를
+//    기대했다. 이제는 그 차수 안분 수강료 기준이라 요금표(100,000원)를 따르고 마스터(월 40,000원)는 읽지 않는다.
+//    자세한 경우는 test/disease-refund.test.js.
+test('결석(DISEASE) 환불은 그 차수 안분 수강료 × 결석시수 ÷ 차수 시수를 10원 단위로 올린다 — 부서 마스터 단가는 쓰지 않는다', () => {
     const w = freshEngine();
     w.C['미술'] = { 1: { t: 100000, b: 0, m: 0, mh: '4,4,4', unit: 1 } };
-    w.M['미술'] = { 1: { inst_m: 40000, mgmt_m: 0, unit: 1 } };
+    w.M['미술'] = { 1: { inst_m: 40000, mgmt_m: 0, unit: 1 } };   // 요금표와 맞지 않는 마스터(직접 고친 요금) — 쓰이지 않는다
     const e = {
         q: 1, g: 1, b: 1, n: 1, name: '테스트', course: '미술',
         refunds: [{ ty: 'DISEASE', sessIdx: 0, ah: 2, bkRefTy: 'NONE' }],
@@ -249,8 +252,9 @@ test('결석(DISEASE) 환불은 마스터 데이터의 일할 단가에 결석�
 
     const res = w.recalcEnrollment(e);
 
-    // unitFee = ceil((40000+0)/(1*4)/10)*10 = 10000, 환불액 = ceil(10000*2/10)*10 = 20000
-    assert.equal(res.cT, 80000);
+    // 1차수 = 100,000 × 4/12 = 33,330(10원 절사), 환불액 = 올림10원(33,330 × 2/4 = 16,665) = 16,670
+    assert.equal(e.refunds[0].rt, 16670);
+    assert.equal(res.cT, 83330);
 });
 
 test('포기(STUDENT) 환불은 진행 중인 차수를 구간합산(1/3 이하 진행 시 2/3 환불)하고, 이후 미진행 차수는 전액 환불한다', () => {
@@ -573,9 +577,9 @@ test('한 강좌의 환불이 baseline/frozenSplit으로 고정되면, 같은 �
 
 test('환불 차감 순서(peel-off): 일반 학생은 자부담→자유수강권→초3지원금 순으로 baseline에서 빠진다', () => {
     const w = freshEngine({ deductMode: 'ITEM_FIRST', freePriority: 'T,B', cho3Priority: 'T,B', cho3Annual: 60000, cho3H1Cap: 60000, freeAnnual: 600000 });
-    w.C['댄스교실'] = { 1: { t: 100000, b: 0, m: 0, mh: '4,4,4', unit: 1 } };
-    // 결석 단가(unitFee)가 정확히 55000원이 되도록 구성: ceil(220000/(1*4)/10)*10 = 55000
-    w.M['댄스교실'] = { 1: { inst_m: 220000, mgmt_m: 0, unit: 1 } };
+    // 💡 [2026-12-09] 일할이 차수 안분 기준이 되어(헌법 제6조 10항) 마스터 단가로 환불액(예전 55,000원)을 만들던 구성을
+    //    한 차수(4시수) 강좌의 2시수 결석(= 50,000원)으로 바꿨다. 이 테스트가 보는 것은 빠지는 순서뿐이다.
+    w.C['댄스교실'] = { 1: { t: 100000, b: 0, m: 0, mh: '4', unit: 1 } };
     w.F.push({ g: 3, b: 1, n: 1, name: '정민준', startQ: 1, startSess: 0, courses: {}, transFreeAmt: 600000 });
     const e = { q: 1, g: 3, b: 1, n: 1, name: '정민준', course: '댄스교실', refunds: [], adjusts: [], seq: 0 };
     w.E.push(e);
@@ -587,21 +591,21 @@ test('환불 차감 순서(peel-off): 일반 학생은 자부담→자유수강�
     assert.equal(before.finT, 0);
 
     w.captureEnrollmentBaseline(e);
-    // 결석(1시수) 환불 = 55000원 감소
-    e.refunds.push({ sessIdx: 0, ty: 'DISEASE', ah: 1, bkRefTy: 'NONE' });
+    // 결석(2시수) 환불 = 50000원 감소
+    e.refunds.push({ sessIdx: 0, ty: 'DISEASE', ah: 2, bkRefTy: 'NONE' });
     w.updateFrozenSplit(e);
 
     // 자부담(0)은 뺄 게 없어 그대로 통과 → 자유수강권(4만)이 먼저 전액 빠지고,
-    // 남은 15000이 초3지원금(6만)에서 빠짐 → 자유수강권부터 소진되는 게 확인 포인트
+    // 남은 10000이 초3지원금(6만)에서 빠짐 → 자유수강권부터 소진되는 게 확인 포인트
     assert.equal(e.frozenSplit.tf, 0);
-    assert.equal(e.frozenSplit.tc, 45000);
+    assert.equal(e.frozenSplit.tc, 50000);
     assert.equal(e.frozenSplit.finT, 0);
 });
 
 test('환불 차감 순서(peel-off): 육아기근로단축 학생은 자부담→초3지원금→자유수강권 순으로 반대로 빠진다', () => {
     const w = freshEngine({ deductMode: 'ITEM_FIRST', freePriority: 'T,B', cho3Priority: 'T,B', cho3Annual: 500000, cho3H1Cap: 250000, freeAnnual: 60000 });
     w.C['보육댄스'] = { 1: { t: 100000, b: 0, m: 0, mh: '4', unit: 1 } };
-    w.M['보육댄스'] = { 1: { inst_m: 220000, mgmt_m: 0, unit: 1 } }; // 위와 동일하게 unitFee=55000
+    // (위 테스트처럼 2시수 결석 = 50,000원으로 순서만 본다 — 2026-12-09 일할 규칙 변경)
     w.F.push({ g: 3, b: 1, n: 1, name: '육아자녀4', startQ: 1, startSess: 0, endQ: 1, endSess: 0, reason: 'CHILDCARE_REDUCED', courses: {} });
     const e = { q: 1, g: 3, b: 1, n: 1, name: '육아자녀4', course: '보육댄스', refunds: [], adjusts: [], seq: 0 };
     w.E.push(e);
@@ -613,12 +617,12 @@ test('환불 차감 순서(peel-off): 육아기근로단축 학생은 자부담�
     assert.equal(before.finT, 0);
 
     w.captureEnrollmentBaseline(e);
-    e.refunds.push({ sessIdx: 0, ty: 'DISEASE', ah: 1, bkRefTy: 'NONE' }); // 55000원 감소
+    e.refunds.push({ sessIdx: 0, ty: 'DISEASE', ah: 2, bkRefTy: 'NONE' }); // 50000원 감소
     w.updateFrozenSplit(e);
 
-    // 일반 학생과 반대로, 초3지원금(4만)이 먼저 전액 빠지고 남은 15000이 자유수강권(6만)에서 빠짐
+    // 일반 학생과 반대로, 초3지원금(4만)이 먼저 전액 빠지고 남은 10000이 자유수강권(6만)에서 빠짐
     assert.equal(e.frozenSplit.tc, 0);
-    assert.equal(e.frozenSplit.tf, 45000);
+    assert.equal(e.frozenSplit.tf, 50000);
     assert.equal(e.frozenSplit.finT, 0);
 });
 
