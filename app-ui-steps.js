@@ -1060,26 +1060,31 @@ window.renderRosterCheck = function() {
             return `<div class="rc-oth small text-muted text-start mt-1" style="white-space:normal; line-height:1.3;" data-v="${esc(o.v)}">${o.q}분기 값 사용 중: <span class="text-dark">${esc(o.v)}</span> <button type="button" class="btn btn-link btn-sm p-0 align-baseline text-decoration-none" onclick="window.rcTake(this)">이번 분기로 가져오기</button></div>`;
         };
         // 💡 [2026-12-01] 귀가방법은 강좌마다 입력칸 하나(강좌별 저장). 다른 분기 안내는 같은 강좌 값만.
+        // 💡 [2026-12-09] 강좌마다 칸 하나: 위에 강좌명, 아래에 귀가방법(사용자 요청). 예전에는 '수강 강좌' 열과
+        //    귀가방법 칸 앞에 강좌명이 두 번 나왔고, 칸 앞 강좌명은 폭이 좁아 잘렸다.
         const ghCells = s => {
             const list = s.list.slice().sort((a, b) => a.course.localeCompare(b.course));
             const cells = list.map(e => {
                 const v = String(e.goHome || '');
                 const o = window.otherQuarterGoHome(e);
-                return `<div class="rc-ghrow mb-1" data-course="${esc(e.course)}"><div class="d-flex align-items-center gap-1">`
-                    + (list.length > 1 ? `<span class="small text-muted text-truncate" style="width:80px;" title="${esc(e.course)}">${esc(e.course)}</span>` : '')
-                    + `<input class="form-control form-control-sm rc-gh" style="min-width:100px;" data-orig="${esc(v)}" value="${esc(v)}" oninput="window.markRosterDirty()"></div>${oth(v, o)}</div>`;
+                return `<div class="rc-ghrow" data-course="${esc(e.course)}" style="width:160px;">`
+                    + `<span class="badge rc-cb ${e.course === '미배정(누락)' ? 'bg-warning text-dark' : 'bg-light text-dark border'} d-block text-start text-truncate mb-1" title="${esc(e.course)}" data-course="${esc(e.course)}">${esc(e.course)}</span>`
+                    + `<input class="form-control form-control-sm rc-gh" data-orig="${esc(v)}" value="${esc(v)}" oninput="window.markRosterDirty(); window.rcGhFillToggle(this)">${oth(v, o)}</div>`;
             }).join('');
-            return cells + (list.length > 1 ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none rc-ghfill" onclick="window.rcFillGoHome(this)" title="이 학생의 첫 번째로 채워진 귀가방법을 빈 강좌 칸에 넣습니다(저장은 [저장]으로)">빈 강좌 칸 같은 값으로 채우기</button>` : '');
+            // 💡 [2026-12-09] 채울 값과 빈 칸이 둘 다 있을 때만 보인다(예전에는 강좌가 둘 이상이면 다 채워져 있어도 떴다 — 사용자 지적).
+            //    입력하는 동안에도 rcGhFillToggle이 다시 판단한다.
+            const filled = list.filter(e => String(e.goHome || '').trim()).length;
+            const canFill = filled > 0 && filled < list.length;
+            return `<div class="d-flex flex-wrap gap-2">${cells}</div>` + (list.length > 1 ? `<button type="button" class="btn btn-link btn-sm p-0 mt-1 text-decoration-none rc-ghfill${canFill ? '' : ' d-none'}" onclick="window.rcFillGoHome(this)" title="이 학생의 첫 번째로 채워진 귀가방법을 빈 강좌 칸에 넣습니다(저장은 [저장]으로)">빈 강좌 칸 같은 값으로 채우기</button>` : '');
         };
         const cs = s.list.map(e => e.course).sort((a, b) => a.localeCompare(b));
         st.rowCourses[s.id] = cs;      // 강좌별 보기용. 속성에 넣지 않고 메모리에 둔다(강좌명이 그대로 비교되게)
-        const courses = cs.map(c => `<span class="badge rc-cb ${c === '미배정(누락)' ? 'bg-warning text-dark' : 'bg-light text-dark border'} text-nowrap me-1" data-course="${esc(c)}">${esc(c)}</span>`).join('');
         return `<tr data-uid="${esc(s.id)}" data-search="${esc(`${s.g}-${s.b}-${s.n} ${s.name} ${cs.join(' ')}`)}" data-has="${ph || gh ? 1 : 0}">`
-            + `<td class="text-nowrap">${window.dsp(s.g, s.b, s.n)}</td><td class="fw-bold text-nowrap">${esc(s.name)}${window.homonymBadge(s.name)}</td><td class="text-start">${courses}</td>`
+            + `<td class="text-nowrap">${window.dsp(s.g, s.b, s.n)}</td><td class="fw-bold text-nowrap">${esc(s.name)}${window.homonymBadge(s.name)}</td>`
             + `<td><input class="form-control form-control-sm rc-ph" style="min-width:130px;" data-orig="${esc(ph)}" value="${esc(ph)}" oninput="window.markRosterDirty()">${oth(ph, other.phone)}</td>`
             + `<td class="text-start">${ghCells(s)}</td></tr>`;
     }).join('');
-    if (window.$('rcBody')) window.$('rcBody').innerHTML = body || `<tr><td colspan="5" class="py-5 text-muted">${q}분기에 등록된 수강생이 없습니다.</td></tr>`;
+    if (window.$('rcBody')) window.$('rcBody').innerHTML = body || `<tr><td colspan="4" class="py-5 text-muted">${q}분기에 등록된 수강생이 없습니다.</td></tr>`;
     if (window.$('rcSummary')) window.$('rcSummary').textContent = `학생 ${stus.length}명 · 수강 ${stus.reduce((a, s) => a + s.list.length, 0)}건 · 연락처·귀가방법 있는 학생 ${nHas}명`;
     // ── 강좌별 확인: 강좌 목록(누르면 그 강좌 수강생만). 저장 뒤 다시 그릴 때도 고른 강좌는 유지한다.
     st.courses = window.rosterCourseStats(q);
@@ -1119,6 +1124,14 @@ window.rcFillGoHome = function(btn) {
     if (!v) return;
     ins.forEach(i => { if (!i.value.trim()) i.value = v.trim(); });
     window.markRosterDirty();
+    window.rcGhFillToggle(btn);
+};
+// [빈 강좌 칸 같은 값으로 채우기]는 그 학생 칸 중 채워진 것과 빈 것이 둘 다 있을 때만 보인다
+window.rcGhFillToggle = function(el) {
+    const td = el && el.closest && el.closest('td'), btn = td && td.querySelector('.rc-ghfill');
+    if (!btn) return;
+    const vs = [...td.querySelectorAll('.rc-gh')].map(i => !!i.value.trim());
+    btn.classList.toggle('d-none', !(vs.includes(true) && vs.includes(false)));
 };
 
 window.pickRosterCourse = function(i) {
