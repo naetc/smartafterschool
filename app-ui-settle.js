@@ -155,13 +155,18 @@ function getTargetBadges(isC, isF, stuUid) {
         chkWrap.style.setProperty('display', 'flex', 'important'); 
         // 💡 [2026-12-02] 마감 체크박스를 없앴다(헌법 제5조 6항 — 발행 = 마감). 잠금은 5스텝 [청구서 발행]이 걸고,
         //    여기서는 상태만 보여 준다. 잠긴 차수를 누르면 그 차수부터 풀지 묻는다(askUnlock).
-        let chks = `<span class="small fw-bold text-dark d-flex align-items-center">🔒 청구 잠금:${window.tt('5스텝에서 N차수 교육비 청구서를 발행하면 1~N차수가 잠깁니다. 잠긴 차수의 금액은 이후 조정·환불·요금 수정에도 바뀌지 않습니다. 잠긴 차수를 누르거나 그 차수를 고치려 하면 풀지 묻습니다(그 차수부터 뒤 차수까지 함께 풀림).')}</span>`;
+        let chks = `<span class="small fw-bold text-dark d-flex align-items-center">🔒 청구 잠금:${window.tt('5스텝에서 N차수 교육비 청구서를 발행하면 1~N차수가 잠깁니다. 잠긴 차수의 금액은 이후 조정·환불·요금 수정에도 바뀌지 않습니다. 잠긴 차수를 누르거나 그 차수를 고치려 하면 풀지 묻습니다(그 차수부터 뒤 차수까지 함께 풀림). 푼 차수는 다음 청구서를 발행할 때 다시 잠깁니다.')}</span>`;
         let maxSess = 1; Object.keys(window.C).forEach(c => { const m = (window.C[c]?.[qVal]?.mh || '4,4,4').split(',').filter(x => window.num(x) > 0).length; if (m > maxSess) maxSess = m; });
+        // 💡 [2026-12-09] 청구했다가 푼 차수를 '청구 안 한 차수'와 구분한다(예전에는 둘 다 "아직 청구하지 않은 차수"로 안내).
+        //    다시 잠그는 버튼은 두지 않는다 — 발행 = 마감이라 다음 청구서를 낼 때 다시 잠긴다(헌법 제5조 5항).
+        const billedNos = typeof window.billedSessions === 'function' ? window.billedSessions(qVal) : [];
         for (let i = 0; i < maxSess; i++) {
             const key = `${qVal}_${i}`; const locked = !!window.SysSet.closedSess[key];
             const isHardLocked = locked && window.SysSet.closedSess[key]._isHardLocked;
             chks += locked
                 ? `<button class="btn btn-sm py-0 px-1 ms-2 ${isHardLocked ? 'btn-outline-danger' : 'btn-outline-warning text-dark'} fw-bold" title="잠김 — 누르면 ${i+1}차수부터 풀지 묻습니다" onclick="window.unlockFromStep4(${qVal}, ${i})">${isHardLocked ? '🛠️' : '🔒'} ${i+1}차</button>`
+                : billedNos.includes(i + 1)
+                ? `<span class="small ms-2 fw-bold text-warning-emphasis text-nowrap" title="청구한 차수인데 잠금을 풀었습니다. 바뀐 금액은 다음 청구서에 '이전 차수 정정분'으로 실리고, 그때 다시 잠깁니다.">🔓 ${i+1}차 풀림</span>`
                 : `<span class="small text-muted ms-2" title="아직 청구하지 않은 차수(잠기지 않음)">${i+1}차</span>`;
         }
         chkWrap.innerHTML = chks;
