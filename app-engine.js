@@ -383,11 +383,18 @@ window.updateFrozenSplit = function(e) {
         delete e.frozenSplit;
         return;
     }
-    const base = window.C[e.course]?.[e.q] || { t: 0, b: 0, m: 0 };
-    const cur = window.recalcEnrollment(e); // 이 강좌 자신의 refunds/adjusts만으로 순수 계산(타 강좌 무관)
-    const dT = Math.max(0, base.t - cur.cT);
-    const dB = Math.max(0, base.b - cur.cB);
-    const dM = Math.max(0, (base.m || 0) - cur.cM);
+    // 💡 [2026-12-09] 환불로 줄어든 몫 = 환불만 뺀 청구액(조정은 반영) − 지금 청구액. baseline이 대표하는 청구액
+    //    (baselineChargeKey)과 같은 기준이다. 예전에는 요금표 원본 수강료에서 뺐는데, 지금 청구액에는 조정이 들어 있어
+    //    감액 조정은 조정액까지 환불로 세어(확정 지원금이 너무 작아져 같은 분기 다른 강좌 지원금을 끌어감),
+    //    증액 조정은 환불을 덜 세었다(확정 지원금이 청구액보다 큼). 설계_엔진정비.md 결함 B.
+    const saved = e.refunds;
+    e.refunds = [];
+    const pre = window.recalcEnrollment(e);
+    e.refunds = saved;
+    const cur = window.recalcEnrollment(e); // 이 강좌 자신의 refunds/adjusts만으로 순수 계산(타 강좌 무관) — r.rt/rb/rm도 되살린다
+    const dT = Math.max(0, pre.cT - cur.cT);
+    const dB = Math.max(0, pre.cB - cur.cB);
+    const dM = Math.max(0, pre.cM - cur.cM);
 
     const order = window.getRefundPeelOrder(e);
     const bl = e.baseline;
