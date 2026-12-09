@@ -88,3 +88,52 @@ test('[12-09] 한도가 남으면 그대로 — 뒤 분기가 잠겨 있어도 �
     assert.deepEqual(row(w, 1, '바둑'), { 초3: 150000, 자유: 0, 자부담: 0 });
     assert.deepEqual(row(w, 2, '미술'), { 초3: 100000, 자유: 0, 자부담: 0 });
 });
+
+// ── 2026-12-09 개정(헌법 제5조 7항): 확정 = 잠금만, 이월 격리 강좌가 다시 받는 몫도 같은 폭포수로 ─────────
+// 1분기 바둑(수강료 + 교재비 20,000)에 이월 환불이 있고, 2분기(60,000)를 잠근 채 1분기 바둑 수강료를 올린다.
+// 상반기 한도 200,000 − 2분기 잠긴 60,000 = 140,000 안에서만 바둑이 다시 받는다(바둑이 원하는 지원금 185,000).
+// 모자란 45,000은 환경설정 공제 순서의 반대(나중에 채우는 항목)부터 자부담이 된다.
+async function shortage(cho3Priority) {
+    const w = freshUi({ cho3Annual: 200000, cho3H1Cap: 200000, cho3Priority, deductMode: 'ITEM_FIRST' }, ['app-ui-settle.js']);
+    w.save = () => {}; w.logActivity = () => {}; w.showToast = () => {}; w.showAlert = () => {};
+    w.showConfirm = async () => true; w.renderSetTabs = () => {};
+    w.C = { '바둑': { 1: { t: 120000, b: 20000, m: 0, mh: '4,4,4', unit: 1 } }, '미술': { 2: { t: 60000, b: 0, m: 0, mh: '4,4,4', unit: 1 } } };
+    w.E = [en(1, '바둑'), en(2, '미술')];
+    w.F = [];
+    w.commitState(() => {});
+    w.commitState(() => {                                   // 1분기 바둑 3차수 1시수 일할 = 이월 환불
+        const e = w.E[0];
+        w.captureEnrollmentBaseline(e);
+        e.refunds.push({ ty: 'DISEASE', sessIdx: 2, ah: 1, bkRefTy: 'NONE' });
+        w.updateFrozenSplit(e);
+    });
+    w.lockSessionsUpTo(2, 3);
+    w.commitState(() => { w.C['바둑'][1].t = 180000; });   // 60,000씩 → 일할 15,000, 수강료 165,000 + 교재비 20,000
+    const h = w.Hs.find(x => x.q === 1 && x.c === '바둑');
+    return { w, T: h.tc, B: h.bc, finT: h.finT, finB: h.finB };
+}
+
+test('[12-09 개정] 이월 강좌가 다시 받는 몫이 넘치면, 공제 순서 "수강료→교재비"의 반대인 교재비부터 자부담', async () => {
+    const r = await shortage('T,B');
+    assert.equal(r.w.getBudgetOverruns().length, 0, '한도를 넘지 않는다');
+    assert.deepEqual([r.T, r.B, r.finT, r.finB], [140000, 0, 25000, 20000]);
+    assert.equal(row(r.w, 2, '미술').초3, 60000, '잠긴 2분기는 그대로');
+});
+
+test('[12-09 개정] 공제 순서가 "교재비→수강료"면 수강료부터 자부담', async () => {
+    const r = await shortage('B,T');
+    assert.equal(r.w.getBudgetOverruns().length, 0);
+    assert.deepEqual([r.T, r.B, r.finT, r.finB], [120000, 20000, 45000, 0]);
+});
+
+// 위 두 테스트는 동작 규칙을 적은 것이고, 같은 날 처음 구현(절감액 보정 + 되풀이)으로도 통과한다(되풀이가 제때 수렴하는 경우).
+// 처음 구현이 실제로 틀린 경우는 퍼즈 A15 seed 312 — 환불액이 수강료를 따라 바뀌어 되풀이 6번 안에 수렴하지 못했다.
+test('[12-09 개정] 퍼즈 A15 seed 312 재현: 뒤 분기를 잠근 채 이월 환불 강좌의 수강료를 올려도 한도를 넘지 않는다', () => {
+    const { buildScenario } = require('./fuzz-engine.js');
+    const w = buildScenario(312);
+    w.save = () => {};
+    w.lockSessionsUpTo(2, w.quarterSessCount(2));
+    w.unlockSessionsFrom(1, 0);
+    w.commitState(() => { w.C['방송댄스(B)'][1].t += 20000; });
+    assert.equal(w.getBudgetOverruns().length, 0, '처음 구현에서는 상반기 3,340원 초과');
+});
