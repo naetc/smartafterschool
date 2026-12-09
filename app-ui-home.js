@@ -73,7 +73,7 @@ window.homeStepStatus = function(q) {
     const nNew = open.filter(c => window.openStage(C[c], q) === 'new').length;
     const nClosed = set.filter(c => window.openStage(C[c], q) === 'closed').length;
     const openNote = [nNew && `신규 개설 ${nNew}개`, nClosed && `폐강 ${nClosed}개`].filter(Boolean).join(' · ');
-    push(1, '부서/강좌', [
+    push(1, '부서·강좌', [
         act('open', '강좌 개설', open.length ? 'done' : 'todo',
             open.length ? `${open.length}개${openNote ? ` (${openNote})` : ''}` : '이 분기에 개설한 강좌가 없습니다'),
     ].concat(open.length ? [
@@ -143,7 +143,7 @@ window.homeStepStatus = function(q) {
     if (dupF.length) acts3.push(act('dup', '중복 등록', 'warn', `같은 학생이 두 번 등록됨 ${dupF.length}명 — 3스텝 [중복 등록 검사]로 합치기`,
         dupF.map(a => ({ name: `${window.dsp(a[0].g, a[0].b, a[0].n)} ${a[0].name}`, tags: hTag(a[0].name).concat([tag(`${a.length}건`, 'warn')]) }))));
     if (real.length) acts3.push(act('cho3', '초3 지원', 'info', `${cho3.size}명 (학년으로 자동 지정)`));
-    push(3, '자유수강권·초3', acts3, real.length ? {} : { state: 'todo', badge: '미등록' });
+    push(3, '지원 대상', acts3, real.length ? {} : { state: 'todo', badge: '미등록' });
 
     // 4. 정산·예외 — 환불·조정은 분기 내내 생기고, 아직 입력 안 한 게 있는지는 시스템이 모른다 → 숫자만
     const nRef = E.reduce((a, e) => a + (e.refunds || []).length, 0), nAdj = E.reduce((a, e) => a + (e.adjusts || []).length, 0);
@@ -154,7 +154,7 @@ window.homeStepStatus = function(q) {
         overBy.size ? `한도를 넘긴 학생 ${overBy.size}명 — 이대로 내면 과다 청구` : '한도를 넘긴 학생 없음',
         [...overBy].map(([nm, amt]) => ({ name: nm, tags: hTag(nm).concat([tag(`한도 초과${amt ? ' ' + window.fmt(amt) + '원' : ''}`, 'warn')]) }))));
     acts4.push(act('exc', '환불·조정', 'info', `환불 ${nRef}건 · 조정 ${nAdj}건`));
-    push(4, '정산·예외', acts4, overBy.size ? {} : { state: 'info', badge: '이상없음' });
+    push(4, '정산·환불·조정', acts4, overBy.size ? {} : { state: 'info', badge: '이상없음' });
 
     // 5. 서류 발행 — 차수별 청구서 + 수납요구서·환불 이력서
     const sess = typeof window.invoiceSessionNos === 'function' ? window.invoiceSessionNos(q) : [];

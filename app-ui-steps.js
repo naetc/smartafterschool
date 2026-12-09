@@ -265,7 +265,7 @@ window.delDept = async function(dept) {
     //    있는 경우까지 같이 잡아야 한다(addDeptMaster/upCourse와 동일한 기준).
     const hasLockedCurrentEnroll = window.E.some(e => (e.course === dept || e.course.startsWith(dept + '(')) && window.isQuarterLocked(e.q));
     if (deptHasClosedHistory(dept) || hasLockedCurrentEnroll) {
-        window.showAlert(`🚫 삭제할 수 없습니다\n\n분기(차수)가 마감된 부서는 삭제할 수 없습니다. '삭제'는 시스템에서 해당 부서를 완전히 지우는 행위입니다.\n\n부서 폐강을 원하신다면, 삭제 대신 해당 부서나 강좌의 '운영' 체크박스를 해제해서 사용해 주세요.\n\n부서 폐강이나 삭제를 원하신다면, 먼저 [4스텝 정산 마감]에서 관련 분기의 마감을 해제하셔야 합니다.`);
+        window.showAlert(`🚫 삭제할 수 없습니다\n\n분기(차수)가 마감된 부서는 삭제할 수 없습니다. '삭제'는 시스템에서 해당 부서를 완전히 지우는 행위입니다.\n\n부서 폐강을 원하신다면, 삭제 대신 해당 부서나 강좌의 '운영' 체크박스를 해제해서 사용해 주세요.\n\n부서 폐강이나 삭제를 원하신다면, 먼저 [4스텝 정산 확인 및 환불·조정]의 🔒 청구 잠금에서 관련 분기의 잠금을 풀어 주세요.`);
         return;
     }
 
@@ -790,7 +790,7 @@ window.changeFreeStart = function(i) {
     const uniqueCourses = [...new Set(stuEnrolls.map(e => e.course))];
     let html = '';
     if (uniqueCourses.length === 0) {
-        html = `<div class="text-muted small text-center py-4"><i class="bi bi-exclamation-circle fs-3 text-warning d-block mb-2 text-warning"></i>해당 학생이 현재 분기에 수강 중인 강좌 정보가 없습니다.<br>이전 단계인 <b>Step 2 (수강생 명단 관리)</b>에서 명단이 먼저 올바르게 등록되었는지 확인해 주세요.</div>`;
+        html = `<div class="text-muted small text-center py-4"><i class="bi bi-exclamation-circle fs-3 text-warning d-block mb-2 text-warning"></i>해당 학생이 현재 분기에 수강 중인 강좌 정보가 없습니다.<br>이전 단계인 <b>Step 2 (수강생 관리)</b>에서 명단이 먼저 올바르게 등록되었는지 확인해 주세요.</div>`;
     } else {
         uniqueCourses.forEach((cName) => {
             const qs = [...new Set(stuEnrolls.filter(e => e.course === cName).map(e => e.q))].sort((a,b)=>a-b);
