@@ -33,7 +33,7 @@ window.renderM = function() {
         
         h += `<tr class="${trClass}">
             <td><input type="checkbox" class="form-check-input" ${isAct ? 'checked' : ''} onclick="window.toggleDeptActive('${window.escAttr(safe)}', window.gQ, this.checked)"></td>
-            <td class="fw-bold align-middle text-primary">${dept} ${isAct?'':'<span class="badge bg-secondary ms-1" style="font-size:0.65rem;">미운영</span>'}</td>
+            <td class="fw-bold align-middle text-primary">${dept} ${window.openStageBadge(window.M[dept], window.gQ)}</td>
             <td><input class="form-control form-control-sm text-center mx-auto" style="width:50px" value="${d.cnt}" data-field="cnt" onblur="window.updateM('${safe}','cnt',this)" ${isAct?'':'disabled'}></td>
             <td><input class="fmt-num mx-auto" style="width:70px" data-ratio-inst value="${window.fmt(d.inst_m)}" oninput="window.updateMgmtRatioPreview(this)" onblur="window.updateM('${safe}','inst_m',this)" ${isAct?'':'disabled'}></td>
             <td><input class="fmt-num mx-auto" style="width:70px" data-ratio-mgmt value="${window.fmt(d.mgmt_m)}" oninput="window.updateMgmtRatioPreview(this)" onblur="window.updateM('${safe}','mgmt_m',this)" ${isAct?'':'disabled'}><div class="mgmt-ratio-preview" style="font-size:0.65rem; white-space:nowrap;">${window.mgmtRatioPreviewText(d.inst_m, d.mgmt_m)}</div></td>
@@ -121,7 +121,7 @@ window.renderC = function() {
 
         h += `<tr class="${trClass}">
             <td><input type="checkbox" class="form-check-input" ${isAct ? 'checked' : ''} onclick="window.toggleCourseActive('${window.escAttr(safe)}', window.gQ, this.checked)"></td>
-            <td class="course-link text-start" onclick="window.openCourseSummary('${window.escAttr(safe)}', window.gQ)">${window.escHtml(nm)} ${badge} ${isAct?'':'<span class="badge bg-secondary ms-1" style="font-size:0.65rem;">폐강</span>'}</td>
+            <td class="course-link text-start" onclick="window.openCourseSummary('${window.escAttr(safe)}', window.gQ)">${window.escHtml(nm)} ${badge} ${window.openStageBadge(window.C[nm], window.gQ)}</td>
             <td class="fw-bold bg-light">${window.fmt(d.t)}</td>
             <td><input class="fmt-num mx-auto text-primary fw-bold" style="width:70px" data-ratio-inst value="${window.fmt(d.instTot)}" oninput="window.updateMgmtRatioPreview(this)" onblur="window.updateC('${safe}','instTot',this)" ${isAct?'':'disabled'}></td>
             <td><input class="fmt-num mx-auto text-danger fw-bold" style="width:70px" data-ratio-mgmt value="${window.fmt(d.mgmtTot)}" oninput="window.updateMgmtRatioPreview(this)" onblur="window.updateC('${safe}','mgmtTot',this)" ${isAct?'':'disabled'}><div class="mgmt-ratio-preview" style="font-size:0.65rem; white-space:nowrap;">${window.mgmtRatioPreviewText(d.instTot, d.mgmtTot)}</div></td>
@@ -1075,7 +1075,7 @@ window.renderRosterCheck = function() {
         st.rowCourses[s.id] = cs;      // 강좌별 보기용. 속성에 넣지 않고 메모리에 둔다(강좌명이 그대로 비교되게)
         const courses = cs.map(c => `<span class="badge rc-cb ${c === '미배정(누락)' ? 'bg-warning text-dark' : 'bg-light text-dark border'} text-nowrap me-1" data-course="${esc(c)}">${esc(c)}</span>`).join('');
         return `<tr data-uid="${esc(s.id)}" data-search="${esc(`${s.g}-${s.b}-${s.n} ${s.name} ${cs.join(' ')}`)}" data-has="${ph || gh ? 1 : 0}">`
-            + `<td class="text-nowrap">${window.dsp(s.g, s.b, s.n)}</td><td class="fw-bold text-nowrap">${esc(s.name)}</td><td class="text-start">${courses}</td>`
+            + `<td class="text-nowrap">${window.dsp(s.g, s.b, s.n)}</td><td class="fw-bold text-nowrap">${esc(s.name)}${window.homonymBadge(s.name)}</td><td class="text-start">${courses}</td>`
             + `<td><input class="form-control form-control-sm rc-ph" style="min-width:130px;" data-orig="${esc(ph)}" value="${esc(ph)}" oninput="window.markRosterDirty()">${oth(ph, other.phone)}</td>`
             + `<td class="text-start">${ghCells(s)}</td></tr>`;
     }).join('');
@@ -1414,7 +1414,7 @@ window.selectTransferStu = function(stuUid) {
     const curF_Amt = hasTransFree ? fInfo.transFreeAmt : window.SysSet.freeAnnual;
     const curC_Amt = hasTransCho3 ? target.transCho3Amt : window.SysSet.cho3Annual;
 
-    let html = `<div class="card border-dark shadow-sm mb-2"><div class="card-header bg-dark text-white py-2 fw-bold"><i class="bi bi-person-check-fill"></i> ${window.escHtml(target.name)} (${window.dsp(target.g, target.b, target.n)})</div><div class="card-body p-3">`;
+    let html = `<div class="card border-dark shadow-sm mb-2"><div class="card-header bg-dark text-white py-2 fw-bold"><i class="bi bi-person-check-fill"></i> ${window.escHtml(target.name)}${window.homonymBadge(target.name)} (${window.dsp(target.g, target.b, target.n)})</div><div class="card-body p-3">`;
     
     // 🎟️ 자유수강 폼 (명시적 스위치 토글 적용)
     if(isFree) {
@@ -1661,7 +1661,7 @@ window.renderE = function() {
         // 💡 2스텝 글로벌 뱃지 적용
         const stuUid = window.uid(e.g, e.b, e.n, e.name);
         const transBadges = window.getTransferBadges(stuUid);
-        const nameDisplay = isMissing ? `<span class="text-dark">${window.dsp(e.g,e.b,e.n)} ${window.escHtml(e.name)}</span>` : `<span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(e.g,e.b,e.n)} ${window.escHtml(e.name)}</span> ${transBadges}`;
+        const nameDisplay = isMissing ? `<span class="text-dark">${window.dsp(e.g,e.b,e.n)} ${window.escHtml(e.name)}</span>${window.homonymBadge(e.name)}` : `<span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(e.g,e.b,e.n)} ${window.escHtml(e.name)}</span>${window.homonymBadge(e.name)} ${transBadges}`;
 
         h += `<tr class="${rowCls}">${chkHtml}<td>${qBadge}</td><td class="fw-bold">${nameDisplay}</td><td class="text-start">${cDisplay}</td><td class="text-primary fw-bold">${window.fmt(hItem ? hItem.sT : (e.cT||0))}</td><td class="text-success fw-bold">${window.fmt(hItem ? hItem.sB : (e.cB||0))}</td><td class="text-start" style="font-size:0.8rem;">${info} ${e.mm||''}</td><td><div class="btn-group"><button class="btn btn-sm btn-outline-primary py-0 fw-bold" onclick="window.openMoveModal([${e._i}])" ${locked?'disabled':''}>이동</button><button class="btn btn-sm btn-outline-danger py-0" onclick="window.delE(${e._i})" ${locked?'disabled':''}>삭제</button></div></td></tr>`;
     });
@@ -1758,7 +1758,7 @@ window.renderF = function() {
             if (f.reason === 'CHILDCARE_REDUCED') nmBadge += ` <span class="badge bg-info ms-1" style="font-size:0.7rem;">${window.FREE_REASON_LABELS.CHILDCARE_REDUCED}</span>`;
             const balStr = f._hasTrans ? `<span class="text-danger fw-bold fs-6">${window.fmt(curBal)}</span>` : `<span class="text-success fw-bold">${window.fmt(curBal)}</span>`;
 
-            return `<tr><td>${window.dsp(f.g,f.b,f.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(f._stuId)}')">${window.escHtml(f.name)}</span> ${nmBadge}</td><td class="text-secondary fw-bold">600,000</td><td class="bg-success bg-opacity-10">${balStr}</td><td class="bg-warning bg-opacity-10"><button class="btn btn-sm ${btnClass} rounded-pill py-0 px-3 fw-bold" onclick="window.changeFreeStart(${f._i})" title="클릭하여 지원 시점 변경" style="font-size:0.8rem;">${btnText}</button></td><td><button class="btn btn-sm btn-outline-danger py-0 bg-white" onclick="window.delF(${f._i})">삭제</button></td></tr>`;
+            return `<tr><td>${window.dsp(f.g,f.b,f.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(f._stuId)}')">${window.escHtml(f.name)}</span>${window.homonymBadge(f.name)} ${nmBadge}</td><td class="text-secondary fw-bold">600,000</td><td class="bg-success bg-opacity-10">${balStr}</td><td class="bg-warning bg-opacity-10"><button class="btn btn-sm ${btnClass} rounded-pill py-0 px-3 fw-bold" onclick="window.changeFreeStart(${f._i})" title="클릭하여 지원 시점 변경" style="font-size:0.8rem;">${btnText}</button></td><td><button class="btn btn-sm btn-outline-danger py-0 bg-white" onclick="window.delF(${f._i})">삭제</button></td></tr>`;
         }).join('') + `</tbody>`;
     }
 
@@ -1790,7 +1790,7 @@ window.renderF = function() {
             const balStr = c._hasTrans ? `<span class="text-danger fw-bold fs-6">${window.fmt(curBal)}</span>` : `<span class="text-primary fw-bold">${window.fmt(curBal)}</span>`;
             const statusTxt = c._hasTrans ? `<span class="text-danger fw-bold small">조정됨</span>` : `<span class="text-muted small">기본추출</span>`;
 
-            return `<tr><td>${window.dsp(c.g,c.b,c.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(c._stuId)}')">${window.escHtml(c.name)}</span> ${nmBadge}</td><td class="text-secondary fw-bold">500,000</td><td class="bg-primary bg-opacity-10">${balStr}</td><td>${statusTxt}</td></tr>`;
+            return `<tr><td>${window.dsp(c.g,c.b,c.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(c._stuId)}')">${window.escHtml(c.name)}</span>${window.homonymBadge(c.name)} ${nmBadge}</td><td class="text-secondary fw-bold">500,000</td><td class="bg-primary bg-opacity-10">${balStr}</td><td>${statusTxt}</td></tr>`;
         }).join('') + `</tbody>`;
     }
 
@@ -1890,7 +1890,7 @@ window.renderTransferList = function() {
         results.forEach(r => {
             const fStr = r.fAmt !== null ? `<strong class="text-success">${window.fmt(r.fAmt)}</strong>` : `<span class="text-muted small">대상아님</span>`;
             const cStr = r.cAmt !== null ? `<strong class="text-primary">${window.fmt(r.cAmt)}</strong>` : `<span class="text-muted small">대상아님</span>`;
-            listHtml += `<tr><td>${r.hak}</td><td class="fw-bold text-dark">${window.escHtml(r.name)}</td><td class="bg-success bg-opacity-10">${fStr}</td><td class="bg-primary bg-opacity-10">${cStr}</td><td><button class="btn btn-sm btn-outline-secondary py-0 me-1 bg-white" onclick="window.$('transSearchInput').value='${window.escAttr(r.name)}'; window.searchTransferStu();" title="수정"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-outline-danger py-0 bg-white" onclick="window.delTransferAmt('${window.escAttr(r.uid)}')" title="삭제"><i class="bi bi-trash"></i></button></td></tr>`;
+            listHtml += `<tr><td>${r.hak}</td><td class="fw-bold text-dark">${window.escHtml(r.name)}${window.homonymBadge(r.name)}</td><td class="bg-success bg-opacity-10">${fStr}</td><td class="bg-primary bg-opacity-10">${cStr}</td><td><button class="btn btn-sm btn-outline-secondary py-0 me-1 bg-white" onclick="window.$('transSearchInput').value='${window.escAttr(r.name)}'; window.searchTransferStu();" title="수정"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-outline-danger py-0 bg-white" onclick="window.delTransferAmt('${window.escAttr(r.uid)}')" title="삭제"><i class="bi bi-trash"></i></button></td></tr>`;
         });
     }
     if(window.$('tbTransferList')) window.$('tbTransferList').innerHTML = listHtml;

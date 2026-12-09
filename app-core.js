@@ -11,6 +11,31 @@ window.num = v  => parseInt(String(v).replace(/,/g,'')) || 0;
 window.fmt = n  => Number(n||0).toLocaleString();
 window.uid = (g,b,n,nm) => `${+g||0}-${+b||0}-${+n||0}-${String(nm||'').replace(/\s+/g, '')}`;
 window.dsp = (g,b,n)    => `${+g||0}-${+b||0}-${+n||0}`;
+// 💡 [2026-12-09] 동명이인 뱃지(사용자 요청: "동명이인이라면 항시 그 학생 이름 옆에").
+//    장부 전체(모든 분기 수강 명단 + 자유수강권 명단)에서 이름이 같은데 학적(학년-반-번호)이 다른 학생이면
+//    화면의 이름 옆에 [동] 뱃지를 붙인다(12-09 사용자 요청으로 한 글자). 마우스를 올리면 "동명이인"과 같은 이름의 학적이 모두 보인다.
+//    화면에만 붙인다 — 엑셀·인쇄물(행정실·강사에게 나가는 것)에는 붙이지 않는다.
+//    표 한 번 그리는 동안(같은 동기 작업 안)은 한 번 계산한 결과를 다시 쓴다 — 줄마다 homonymBadge(이름)를 불러도 된다.
+let homonymCache = null;
+window.homonymSeats = function() {
+    const seats = new Map();   // 이름(공백 제거) → Set(학적)
+    const add = x => { if (!x || !x.name) return; const k = String(x.name).replace(/\s+/g, ''); if (!seats.has(k)) seats.set(k, new Set()); seats.get(k).add(window.dsp(x.g, x.b, x.n)); };
+    (window.E || []).forEach(add);
+    (window.F || []).forEach(add);
+    for (const [k, s] of seats) if (s.size < 2) seats.delete(k);
+    return seats;
+};
+window.homonymBadge = function(name) {
+    // 명단이 통째로 바뀌었거나(복구·튜토리얼 전환) 줄 수가 바뀌었으면 같은 작업 안이라도 다시 센다
+    const E = window.E, F = window.F, sig = [E, F, (E || []).length, (F || []).length];
+    if (!homonymCache || homonymCache.sig.some((v, i) => v !== sig[i])) {
+        if (!homonymCache) Promise.resolve().then(() => { homonymCache = null; });
+        homonymCache = { sig, seats: window.homonymSeats() };
+    }
+    const s = homonymCache.seats.get(String(name || '').replace(/\s+/g, ''));
+    // xl-skip: 화면 표를 그대로 엑셀로 저장할 때(exportAsExcel) 빠진다 · d-print-none: 인쇄에서 빠진다
+    return s ? ` <span class="badge rounded-pill homonym-badge xl-skip d-print-none" title="동명이인 — 이름이 같은 학생: ${[...s].sort().join(', ')}">동</span>` : '';
+};
 // 💡 [2026-11-27] 전화번호 정리. 엑셀 칸이 숫자 서식이면 01012345678이 1012345678로 앞자리 0이 지워진 채 올라온다.
 //    숫자(와 공백·하이픈·괄호·점)만 있는 값이면 0을 되살리고 010-1234-5678 꼴로 맞춘다.
 //    알려진 번호 꼴(휴대폰 01X, 서울 02, 지역 03~06X)이 아니면 손대지 않는다(예: 1588-1234, '엄마 010-…').
@@ -31,6 +56,32 @@ window.normPhone = function(v) {
 //    2스텝 [개별 학생 등록]의 강좌 목록과 같은 기준. 운영하지 않는 분기에 등록하면 요금 정보가 없어
 //    원가·지원·자부담이 모두 0원인 줄이 조용히 생긴다(엔진 base 폴백) — 업로드·개별 등록에서 막는다.
 window.isCourseOpen = (c, q) => { const x = window.C && window.C[c] && window.C[c][q]; return !!x && x.isActive !== false; };
+
+// 💡 [2026-12-09] 분기 단위 개설 단계(사용자 요청: "폐강은 있던 부서가 닫힌 것, 학기 도중 새로 연 건 신규개설").
+//    장부에는 분기별 운영 켜짐/꺼짐(isActive)만 있고, 학기 도중 만든 부서도 1~4분기가 함께 생겨 앞 분기가 '꺼짐'이 된다
+//    (마감된 분기는 만들 때 자동으로 끔 — app-ui-steps.js addDeptMaster). 그래서 분기 순서로 판단한다:
+//      · 처음 운영한 분기보다 앞의 꺼진 분기 → 'before' 개설 전 (폐강이 아니다)
+//      · 처음 운영한 분기가 1분기가 아니면 그 분기 → 'new' 신규 개설
+//      · 운영한 적 있는 뒤에 꺼진 분기, 한 번도 운영하지 않은 부서 → 'closed' 폐강
+//      · 그 밖에 운영 중 → 'open'
+//    화면 표시에만 쓴다 — 운영 여부(isActive)도 금액도 바꾸지 않는다.
+//    rec = 부서 마스터 M[부서] 또는 강좌 요금표 C[강좌]
+window.openStage = function(rec, q) {
+    const on = x => !!(rec && rec[x]) && rec[x].isActive !== false;
+    const first = [1, 2, 3, 4].find(on);
+    if (on(q)) return (q === first && q > 1) ? 'new' : 'open';
+    return (first && q < first) ? 'before' : 'closed';
+};
+// 1스텝 부서·강좌 이름 옆 뱃지. 운영 중('open')은 붙이지 않는다.
+window.openStageBadge = function(rec, q) {
+    const first = [1, 2, 3, 4].find(x => rec && rec[x] && rec[x].isActive !== false);
+    const b = {
+        new:    ['bg-info text-dark', '신규 개설', `${q}분기에 새로 개설했습니다`],
+        before: ['bg-light text-secondary border', '개설 전', `${first}분기부터 개설합니다 — 이 분기에는 운영하지 않습니다`],
+        closed: ['bg-secondary', '폐강', '이 분기에 운영하지 않습니다(폐강)'],
+    }[window.openStage(rec, q)];
+    return b ? `<span class="badge ${b[0]} ms-1" style="font-size:0.65rem;" title="${b[2]}">${b[1]}</span>` : '';
+};
 
 // 💡 [2026-11-27] 업로드에서 강좌명이 안 맞을 때 비슷한 강좌명 제안(그 분기 운영 강좌 중). 제안만 하고 고쳐 넣지는 않는다.
 //    띄어쓰기·대소문자 무시 → 같은 이름, 반 표시((A) 등)를 뗀 이름이 같음, 한쪽이 다른 쪽을 포함, 글자 1~2개 차이 순.

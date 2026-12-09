@@ -131,7 +131,7 @@ window.renderEduSheet = function(sn, el) {
     let h = `<tr class="total-row fw-bold sticky-total-row"><td colspan="2" class="text-warning text-end">시트 합계</td><td class="text-danger">${window.fmt(total)}원</td><td></td></tr>`; 
     h += filtered.map(d => { 
         const stuUid = window.uid(d.g, d.b, d.n, d.nm).replace(/'/g,"\\'"); 
-        return `<tr><td>${window.dsp(d.g, d.b, d.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.escHtml(d.nm)}</span></td><td class="text-danger fw-bold">${window.fmt(d.amt)}</td><td>${sn}</td></tr>`; 
+        return `<tr><td>${window.dsp(d.g, d.b, d.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.escHtml(d.nm)}</span>${window.homonymBadge(d.nm)}</td><td class="text-danger fw-bold">${window.fmt(d.amt)}</td><td>${sn}</td></tr>`; 
     }).join(''); 
     if(window.$('prev_edu')) window.$('prev_edu').innerHTML = h; 
 };
@@ -666,7 +666,7 @@ window.renderPreviewRoster = function() {
             totT += r.t; totB += r.b; totM += r.m; totAll += r.tot; 
             const stuUid = window.uid(r.g, r.ban, r.n, r.nm).replace(/'/g,"\\'"); 
             const tdM = is3D ? `<td>${window.fmt(r.m)}</td>` : '';
-            h += `<tr><td>${idx+1}</td><td>${window.dsp(r.g,r.ban,r.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.escHtml(r.nm)}</span></td><td class="text-start">${window.escHtml(r.c)}</td><td>${window.fmt(r.t)}</td><td>${window.fmt(r.b)}</td>${tdM}<td class="fw-bold text-danger">${window.fmt(r.tot)}</td></tr>`; 
+            h += `<tr><td>${idx+1}</td><td>${window.dsp(r.g,r.ban,r.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.escHtml(r.nm)}</span>${window.homonymBadge(r.nm)}</td><td class="text-start">${window.escHtml(r.c)}</td><td>${window.fmt(r.t)}</td><td>${window.fmt(r.b)}</td>${tdM}<td class="fw-bold text-danger">${window.fmt(r.tot)}</td></tr>`; 
         }); 
         const sumM = is3D ? `<td class="text-warning">${window.fmt(totM)}</td>` : '';
         h += `<tr class="total-row fw-bold sticky-total-row"><td colspan="4" class="text-warning text-end">총계</td><td class="text-warning">${window.fmt(totT)}</td><td class="text-warning">${window.fmt(totB)}</td>${sumM}<td class="text-danger">${window.fmt(totAll)}</td></tr>`; 

@@ -31,128 +31,173 @@ window.homeStats = function(q) {
         closed,
     };
 };
-// 💡 [2026-12-07] 스텝별 작업 현황(홈 맨 위 카드). 돌보미의 분기 업무 체크리스트를 우리 식으로 —
-//    순서를 다시 늘어놓지 않고, 각 스텝의 결과를 요약해 '된 것 / 안 된 것 / 확인할 것'을 보여 준다(사용자 설계, 2026-12-07).
-//    state: done · warn(확인할 것 있음) · todo(아직) · info(완료 기준이 없는 스텝 — 4스텝 환불·조정은 분기 내내 생긴다)
-//    badge = 머리의 상태 이름(명사: 완료·확인필요·미등록·발행·미발행 — 2026-12-07 사용자 결정)
-//    lines = 한 줄 요약, items = 체크리스트 [{ course?, name, tags: [{ t, tone: ok|warn|muted }] }] — course가 있으면 강좌 행,
-//    없으면 강좌 밖의 것(미배정·수강 기록 없는 학생·한도 초과 학생·차수별 청구서). 화면은 강좌를 행, 스텝을 열로 한 표 하나로 그린다.
-//    warns = 확인할 것(문구에 다음 할 일까지). 금액을 계산하지 않고 엔진·발행 기록을 읽기만 한다.
+// 💡 [2026-12-09] 작업 현황 = 사용자가 한 일 체크리스트(사용자 결정, 2026-12-09).
+//    예전(12-07)에는 강좌별 인원·자유/초3 수처럼 각 탭의 내용을 홈에 다시 보여 줬다. 원래 목적은 "무엇을 했고 안 했는가"라서,
+//    스텝마다 '업무 행위'(acts)를 두고 시스템이 장부만 보고 판단할 수 있는 것만 상태를 붙인다.
+//    · done 완료 / warn 확인필요(다음 할 일까지) / todo 아직 / info 상태 없이 데이터만
+//    · 판단할 수 없는 것(아직 입력 안 한 환불이 있는지, 이월을 '고른' 것인지, 6스텝 출력)은 넣지 않는다 —
+//      영영 안 지워지는 경고는 사람이 읽지 않게 만든다(헌법 제7조 거짓 경보 금지).
+//    · 연락처·귀가방법은 선택 항목이라 상태 없이 채워진 수만 알린다(일부러 비운 건지 실수인지 시스템은 모른다 — 사용자 결정).
+//    · 강좌를 일부러 0원으로 두는 일은 없다 — 수강료 0원 강좌는 확인필요(사용자 확인, 2026-12-09).
+//    · 동명이인(이름 같고 학적 다름)은 다른 학생이라는 걸 알아보게 뱃지로 보여 준다(사용자 요청, 2026-12-09).
+//    step: { step, title, state, badge, acts: [{ key, label, state, text, items: [{ name, tags: [{ t, tone: ok|warn|muted|hint }] }] }] }
+//    금액을 계산하지 않고 엔진·발행 기록을 읽기만 한다.
 const UNASSIGNED = '미배정(누락)';
-const tag = (t, tone = 'muted') => ({ t, tone });
+const tag = (t, tone = 'muted', title = '') => ({ t, tone, title });
+// 동명이인 뱃지는 화면 어디서나 한 글자 [동] — 마우스를 올리면 뜻이 보인다(app-core.js homonymBadge와 같은 모양)
+const homonymTag = () => tag('동', 'hint', '동명이인 — 이름이 같고 학적이 다른 학생');
+const act = (key, label, state, text, items = []) => ({ key, label, state, text, items });
+const stepState = acts => acts.some(a => a.state === 'warn') ? 'warn' : acts.some(a => a.state === 'todo') ? 'todo' : 'done';
+const BADGE = { todo: '미등록', warn: '확인필요', done: '완료' };
 window.homeStepStatus = function(q) {
     const C = window.C || {}, E = (window.E || []).filter(e => e.q === q), F = window.F || [];
     const uidOf = e => window.uid(e.g, e.b, e.n, e.name);
+    const dsp = e => window.dsp(e.g, e.b, e.n);
     const set = Object.keys(C).filter(c => C[c] && C[c][q]).sort();        // 이 분기 요금표에 있는 강좌(폐강 포함)
     const open = set.filter(c => window.isCourseOpen(c, q));
     const real = E.filter(e => e.course !== UNASSIGNED);
     const out = [];
+    // 동명이인 뱃지: 화면 어디서나 이름 옆에 붙는 것과 같은 기준(app-core.js homonymSeats — 장부 전체에서 이름 같고 학적 다름)
+    const homo = window.homonymSeats();
+    const hTag = nm => homo.has(String(nm || '').replace(/\s+/g, '')) ? [homonymTag()] : [];
+    const push = (step, title, acts, extra = {}) => { const state = extra.state || stepState(acts); out.push({ step, title, state, badge: extra.badge || BADGE[state], acts }); };
 
-    // 1. 부서/강좌 — 강좌마다 개설완료/폐강
-    out.push({ step: 1, title: '부서/강좌', state: open.length ? 'done' : 'todo', badge: open.length ? '완료' : '미등록',
-        lines: [open.length ? `개설 ${open.length}개${set.length > open.length ? ` · 폐강 ${set.length - open.length}개` : ''}` : '개설한 강좌가 없습니다'],
-        items: set.map(c => ({ course: c, name: c, tags: [open.includes(c) ? tag('개설완료', 'ok') : tag('폐강')] })), warns: [] });
+    // 이 분기 수강생 중 동명이인: 이름 → 서로 다른 학적들
+    const seatsByName = new Map();
+    real.forEach(e => { const m = seatsByName.get(e.name) || new Map(); m.set(uidOf(e), e); seatsByName.set(e.name, m); });
+    const homonyms = [...seatsByName].filter(([, m]) => m.size > 1).sort(([a], [b]) => a.localeCompare(b));
 
-    // 2. 수강생 — 1스텝 목록에 이어서 강좌마다 인원
+    // 1. 부서/강좌
+    const zeroFee = open.filter(c => !(+C[c][q].t > 0));
+    // 신규 개설·폐강은 분기 순서로 가린다(app-core.js openStage) — 학기 도중 연 강좌의 앞 분기는 폐강이 아니라 개설 전이라 세지 않는다
+    const nNew = open.filter(c => window.openStage(C[c], q) === 'new').length;
+    const nClosed = set.filter(c => window.openStage(C[c], q) === 'closed').length;
+    const openNote = [nNew && `신규 개설 ${nNew}개`, nClosed && `폐강 ${nClosed}개`].filter(Boolean).join(' · ');
+    push(1, '부서/강좌', [
+        act('open', '강좌 개설', open.length ? 'done' : 'todo',
+            open.length ? `${open.length}개${openNote ? ` (${openNote})` : ''}` : '이 분기에 개설한 강좌가 없습니다'),
+    ].concat(open.length ? [
+        act('fee', '수강료 입력', zeroFee.length ? 'warn' : 'done',
+            zeroFee.length ? `수강료 0원 강좌 ${zeroFee.length}개 — 1스텝에서 강사료·수용비 입력` : '모든 강좌 입력됨',
+            zeroFee.map(c => ({ name: c, tags: [tag('0원', 'warn')] }))),
+    ] : []));
+
+    // 2. 수강생
     const students = new Set(real.map(uidOf));
     const cnt = c => new Set(real.filter(e => e.course === c).map(uidOf)).size;
     const empty = open.filter(c => !cnt(c));
-    const unassigned = new Set(E.filter(e => e.course === UNASSIGNED).map(uidOf));
-    const w2 = [];
-    if (empty.length) w2.push(`수강생 없는 강좌 ${empty.length}개 — 운영하지 않으면 1스텝에서 폐강`);
-    if (unassigned.size) w2.push(`미배정 학생 ${unassigned.size}명 — 다른 강좌로 재배정`);
-    const s2 = !real.length ? 'todo' : (w2.length ? 'warn' : 'done');
-    out.push({ step: 2, title: '수강생', state: s2, badge: { todo: '미등록', warn: '확인필요', done: '완료' }[s2],
-        lines: [real.length ? `수강생 ${students.size}명 · 수강 ${real.length}건` : '등록된 수강생이 없습니다'],
-        items: open.map(c => ({ course: c, name: c, tags: [cnt(c) ? tag(`${cnt(c)}명`) : tag('0명', 'warn')] }))
-            .concat(unassigned.size ? [{ name: UNASSIGNED, tags: [tag(`${unassigned.size}명`, 'warn')] }] : []),
-        warns: w2 });
+    const unassigned = [...new Map(E.filter(e => e.course === UNASSIGNED).map(e => [uidOf(e), e])).values()];
+    const acts2 = [act('roster', '수강 명단 등록', real.length ? 'done' : 'todo',
+        real.length ? `수강생 ${students.size}명 · 수강 ${real.length}건` : '등록된 수강생이 없습니다')];
+    if (real.length || unassigned.length) {
+        acts2.push(act('assign', '강좌 배정', unassigned.length ? 'warn' : 'done',
+            unassigned.length ? `미배정 ${unassigned.length}명 — 2스텝 [누락명단 관리]에서 강좌 배정` : '모두 배정됨',
+            unassigned.map(e => ({ name: `${dsp(e)} ${e.name}`, tags: hTag(e.name).concat([tag('미배정', 'warn')]) }))));
+        if (empty.length) acts2.push(act('empty', '수강생 없는 강좌', 'warn', `${empty.length}개 — 운영하지 않으면 1스텝에서 폐강`,
+            empty.map(c => ({ name: c, tags: [tag('0명', 'warn')] }))));
+    }
+    if (real.length) {
+        // 선택 항목 — 상태 없이 채워진 수만(다른 분기에 적은 값도 출력에 쓰이므로 같은 함수로 센다)
+        const contact = typeof window.studentContact === 'function' ? window.studentContact : () => ({});
+        const goHome = typeof window.enrollGoHome === 'function' ? window.enrollGoHome : e => e.goHome;
+        const stuList = [...new Map(real.map(e => [uidOf(e), e])).values()];
+        const nPh = stuList.filter(e => contact(e.g, e.b, e.n, e.name, q).phone).length;
+        const nGh = real.filter(e => goHome(e)).length;
+        acts2.push(act('contact', '연락처·귀가방법', 'info', `연락처 ${nPh}/${stuList.length}명 · 귀가방법 ${nGh}/${real.length}건 (선택 항목)`));
+    }
+    if (homonyms.length) {
+        acts2.push(act('homonym', '동명이인', 'info', `${homonyms.length}쌍 — 이름이 같고 학적이 다른 서로 다른 학생입니다`,
+            homonyms.map(([nm, m]) => ({ name: nm, tags: [homonymTag()].concat([...m.values()].map(e => tag(dsp(e)))) }))));
+    }
+    push(2, '수강생', acts2);
 
-    // 3. 자유수강권·초3 — 강좌마다 자유·초3 인원, 그리고 지원 기간 안인데 이 분기 수강 기록이 없는 자유수강권 대상
-    //    (학적·이름이 수강 명단과 어긋나면 지원금이 조용히 붙지 않는다)
+    // 3. 자유수강권·초3
+    //    ⚠ [2026-12-07] '이 분기 수강 기록이 없는 대상'은 경고하지 않는다 — 자유수강권 대상이 매 분기 수강하는 건 아니다(실제 장부에서 거짓 경보).
+    //      확인할 것은 명단끼리 어긋난 경우뿐이다: 이름이 같은데 학적이 다르거나, 학적이 같은데 이름이 다른 학생(지원금이 조용히 안 붙는다).
+    //    이름만 같은 경우: 학년·반·번호 중 한 칸만 다르면 잘못 적었을 가능성이 커 확인필요(뱃지 '동명이인이면 정상'),
+    //    두 칸 이상 다르면 동명이인으로 보고 상태 없이 뱃지로만 알린다.
+    //    ⚠ [2026-12-09] 실제 장부에서 이름만 같은 4건이 모두 학년까지 다른 동명이인이었다 — 전부 확인필요로 띄우면 영영 안 지워지는 경고가 된다.
     const fq = F.filter(f => (f.startQ || 1) <= q && (f.endQ == null || f.endQ >= q));
     const fIds = new Set(fq.map(uidOf));
     const fNo = fq.filter(f => !students.has(uidOf(f)));
+    const seatDiff = (a, b) => (+a.g !== +b.g) + (+a.b !== +b.b) + (+a.n !== +b.n);
+    const mismatch = [], fHomonym = [];
+    fNo.forEach(f => {
+        const byName = [...new Map(real.filter(e => e.name === f.name && !fIds.has(uidOf(e))).map(e => [uidOf(e), e])).values()];
+        const bySeat = real.find(e => seatDiff(e, f) === 0 && e.name !== f.name && !fIds.has(uidOf(e)));
+        const near = byName.filter(e => seatDiff(e, f) === 1);
+        const who = `${window.dsp(f.g, f.b, f.n)} ${f.name}`;
+        if (near.length) mismatch.push({ name: who, tags: [tag(`수강 명단은 ${near.map(dsp).join(', ')}`, 'warn'), tag('동명이인이면 정상', 'hint')] });
+        else if (bySeat) mismatch.push({ name: who, tags: hTag(f.name).concat([tag(`수강 명단은 '${bySeat.name}'`, 'warn')]) });
+        else if (byName.length) fHomonym.push({ name: who, tags: [homonymTag(), tag(`수강 명단은 ${byName.map(dsp).join(', ')}`)] });
+    });
+    const dupF = [...F.reduce((m, f) => m.set(uidOf(f), [...(m.get(uidOf(f)) || []), f]), new Map()).values()].filter(a => a.length > 1);
     const cho3 = new Set(real.filter(e => window.isCho3Grade(e.g)).map(uidOf));
-    const w3 = fNo.length ? [`자유수강권 대상인데 ${q}분기 수강 기록이 없는 학생 ${fNo.length}명 — 학년·반·번호·이름이 명단과 같은지 확인`] : [];
-    const s3 = !real.length ? 'todo' : (w3.length ? 'warn' : 'done');
-    const perCourse = c => { const ids = new Set(real.filter(e => e.course === c).map(uidOf)); return [[...ids].filter(i => fIds.has(i)).length, [...ids].filter(i => cho3.has(i)).length]; };
-    out.push({ step: 3, title: '자유수강권·초3', state: s3, badge: { todo: '미등록', warn: '확인필요', done: '완료' }[s3],
-        lines: [`자유수강권 ${fq.length}명(수강 ${fq.length - fNo.length}명) · 초3 ${cho3.size}명`],
-        items: fNo.map(f => ({ name: `${window.dsp ? window.dsp(f.g, f.b, f.n) + ' ' : ''}${f.name}`, tags: [tag('수강 기록 없음', 'warn')] }))
-            .concat(open.map(c => { const [nf, nc] = perCourse(c); return { course: c, name: c, tags: [tag(`자유 ${nf}명`), tag(`초3 ${nc}명`)] }; })),
-        warns: w3 });
+    const acts3 = [act('free', '자유수강권 명단 등록', F.length ? 'done' : 'info',
+        F.length ? `${fq.length}명이 이번 분기 지원 대상 (이 중 수강 ${fq.length - fNo.length}명)` : '0명 — 대상 학생이 없으면 그대로 두면 됩니다')];
+    if (real.length && fq.length) acts3.push(act('match', '명단 맞추기', mismatch.length ? 'warn' : 'done',
+        mismatch.length ? `자유수강권 명단과 학적·이름이 다른 학생 ${mismatch.length}명 — 지원금이 붙지 않으니 3스텝에서 고치기` : '수강 명단과 어긋난 학생 없음',
+        mismatch));
+    if (fHomonym.length) acts3.push(act('fhomonym', '이름만 같은 학생', 'info',
+        `${fHomonym.length}명 — 학적이 많이 달라 다른 학생(동명이인)으로 봤습니다. 같은 학생이면 3스텝에서 학적 고치기`, fHomonym));
+    if (dupF.length) acts3.push(act('dup', '중복 등록', 'warn', `같은 학생이 두 번 등록됨 ${dupF.length}명 — 3스텝 [중복 등록 검사]로 합치기`,
+        dupF.map(a => ({ name: `${window.dsp(a[0].g, a[0].b, a[0].n)} ${a[0].name}`, tags: hTag(a[0].name).concat([tag(`${a.length}건`, 'warn')]) }))));
+    if (real.length) acts3.push(act('cho3', '초3 지원', 'info', `${cho3.size}명 (학년으로 자동 지정)`));
+    push(3, '자유수강권·초3', acts3, real.length ? {} : { state: 'todo', badge: '미등록' });
 
-    // 4. 정산·예외 — 환불·조정이 있는 강좌, 이 분기 한도 초과 학생
+    // 4. 정산·예외 — 환불·조정은 분기 내내 생기고, 아직 입력 안 한 게 있는지는 시스템이 모른다 → 숫자만
     const nRef = E.reduce((a, e) => a + (e.refunds || []).length, 0), nAdj = E.reduce((a, e) => a + (e.adjusts || []).length, 0);
     const over = (typeof window.getBudgetOverruns === 'function' ? window.getBudgetOverruns() : []).filter(o => (o.quarters || []).includes(q));
     const overBy = new Map(); over.forEach(o => overBy.set(o.nm, (overBy.get(o.nm) || 0) + (o.over || 0)));
-    const w4 = overBy.size ? [`지원금 한도를 넘긴 학생 ${overBy.size}명 — 이대로 내면 과다 청구`] : [];
-    const exc = [...new Set(real.map(e => e.course))].sort().map(c => {
-        const es = real.filter(e => e.course === c);
-        return [c, es.reduce((a, e) => a + (e.refunds || []).length, 0), es.reduce((a, e) => a + (e.adjusts || []).length, 0)];
-    }).filter(([, r, a]) => r || a);
-    out.push({ step: 4, title: '정산·예외', state: w4.length ? 'warn' : 'info', badge: w4.length ? '확인필요' : '이상없음',
-        lines: [`환불 ${nRef}건 · 조정 ${nAdj}건`],
-        items: [...overBy].map(([nm, amt]) => ({ name: nm, tags: [tag(`한도 초과${amt ? ' ' + window.fmt(amt) + '원' : ''}`, 'warn')] }))
-            .concat(exc.map(([c, r, a]) => ({ course: c, name: c, tags: [r ? tag(`환불 ${r}건`) : null, a ? tag(`조정 ${a}건`) : null].filter(Boolean) }))),
-        warns: w4 });
+    const acts4 = [];
+    if (real.length) acts4.push(act('budget', '지원금 한도', overBy.size ? 'warn' : 'done',
+        overBy.size ? `한도를 넘긴 학생 ${overBy.size}명 — 이대로 내면 과다 청구` : '한도를 넘긴 학생 없음',
+        [...overBy].map(([nm, amt]) => ({ name: nm, tags: hTag(nm).concat([tag(`한도 초과${amt ? ' ' + window.fmt(amt) + '원' : ''}`, 'warn')]) }))));
+    acts4.push(act('exc', '환불·조정', 'info', `환불 ${nRef}건 · 조정 ${nAdj}건`));
+    push(4, '정산·예외', acts4, overBy.size ? {} : { state: 'info', badge: '이상없음' });
 
     // 5. 서류 발행 — 차수별 청구서 + 수납요구서·환불 이력서
     const sess = typeof window.invoiceSessionNos === 'function' ? window.invoiceSessionNos(q) : [];
     const billed = typeof window.billedSessions === 'function' ? window.billedSessions(q) : [];
     const rec = typeof window.latestSubmittedIssue === 'function' ? window.latestSubmittedIssue(q) : null;
     const pendDocs = typeof window.pendingIssueQuarters === 'function' && window.pendingIssueQuarters().some(p => p.q === q);
-    const w5 = pendDocs ? ['발행한 뒤 금액이 바뀌었습니다 — [서류 발행]으로 정정 서류 내기'] : [];
-    const nBilled = sess.filter(s => billed.includes(s)).length;
-    const allDone = sess.length > 0 && nBilled === sess.length && !!rec;
-    const none = !nBilled && !rec;
-    out.push({ step: 5, title: '서류 발행', state: w5.length ? 'warn' : (allDone ? 'done' : 'todo'),
-        badge: w5.length ? '정정필요' : allDone ? '발행' : none ? '미발행' : '일부발행',
-        lines: [sess.length ? `청구서 ${nBilled}/${sess.length}차수 · 수납요구서·환불 이력서 ${rec ? '발행' : '미발행'}` : '청구할 차수가 없습니다'],
-        items: sess.map(s => ({ name: `${s}차수 청구서`, tags: [billed.includes(s) ? tag('발행', 'ok') : tag('미발행')] }))
-            .concat([{ name: '수납요구서·환불 이력서', tags: [pendDocs ? tag('정정필요', 'warn') : rec ? tag('발행', 'ok') : tag('미발행')] }]),
-        warns: w5 });
+    const done = sess.filter(s => billed.includes(s)), left = sess.filter(s => !billed.includes(s));
+    const acts5 = sess.length ? [
+        act('invoice', '청구서 발행', left.length ? 'todo' : 'done',
+            [done.length ? `${done.join('·')}차수 발행` : '', left.length ? `${left.join('·')}차수 미발행` : ''].filter(Boolean).join(' · ')),
+        act('docs', '수납요구서·환불 이력서', pendDocs ? 'warn' : rec ? 'done' : 'todo',
+            pendDocs ? '발행한 뒤 금액이 바뀌었습니다 — [서류 발행]으로 정정 서류 내기' : rec ? '발행' : '미발행'),
+    ] : [act('invoice', '청구서 발행', 'todo', '청구할 차수가 없습니다')];
+    const nB = done.length;
+    push(5, '서류 발행', acts5, {
+        badge: pendDocs ? '정정필요' : (sess.length && !left.length && rec) ? '발행' : (!nB && !rec) ? '미발행' : '일부발행' });
     return out;
 };
 
-// 작업 현황 표: 강좌를 행, 스텝을 열로 한 표 하나(2026-12-07 사용자 설계 — "스텝은 다르게 표시하고 하나의 그리드처럼").
-//   강좌명은 1스텝 열에 한 번만 쓰고, 2~4스텝 열은 같은 행에 그 강좌의 인원·자유/초3·환불/조정을 잇는다.
-//   강좌 밖의 것(미배정·수강 기록 없는 학생·한도 초과 학생)과 확인할 것은 머리 바로 아래 '확인' 행에,
-//   강좌 단위가 아닌 5스텝(차수별 청구서·서류)은 맨 오른쪽 열 한 칸에 세로로 둔다. 칸을 누르면 그 스텝으로 간다.
+// 작업 현황 화면: 스텝마다 카드 한 장(가로로 나란히) — 머리에 스텝·상태, 아래에 업무 행위 목록. 카드를 누르면 그 스텝으로 간다.
+//   확인할 것(warn)과 동명이인처럼 알아봐야 할 것만 이름을 펼친다(3건까지, 나머지는 그 스텝에서).
+const HOME_ITEMS_MAX = 3;
 window.homeStepGridHtml = function(steps) {
     const esc = window.escHtml;
     const badgeCls = { done: 'bg-success', warn: 'bg-warning text-dark', todo: 'bg-secondary', info: 'bg-light text-secondary border' };
-    const toneCls = { ok: 'text-success fw-bold', warn: 'text-danger fw-bold', muted: 'text-muted' };
-    const tags = ts => ts.map(t => `<span class="${toneCls[t.tone]}">${esc(t.t)}</span>`).join(' · ');
-    const go = n => `onclick="goStep(${n})" title="${n}스텝으로 가기"`;
-    const byStep = n => steps.find(s => s.step === n);
-    const left = steps.filter(s => s.step <= 4), s5 = byStep(5);
-    const courses = byStep(1).items.map(it => it.course);
-    const itemRow = it => `<div class="d-flex gap-2"><span class="text-truncate" title="${esc(it.name)}">${esc(it.name)}</span><span class="ms-auto text-nowrap">${tags(it.tags)}</span></div>`;
-    const warnRow = w => `<div class="text-danger" style="word-break:keep-all;"><i class="bi bi-exclamation-circle"></i> ${esc(w)}</div>`;
-    const attn = left.map(s => s.items.filter(it => !it.course).map(itemRow).join('') + s.warns.map(warnRow).join(''));
-    const hasAttn = attn.some(Boolean);
-    const nRows = (hasAttn ? 1 : 0) + Math.max(courses.length, 1);
-    const s5cell = `<td class="home-col home-col-5 align-top" rowspan="${nRows}" ${go(5)}>${s5.items.map(itemRow).join('')}${s5.warns.map(warnRow).join('')}</td>`;
-
-    let h = `<div class="home-grid-wrap"><table class="table table-sm mb-0 small home-grid"><thead><tr>`
-        + steps.map(s => `<th class="home-col home-col-${s.step} home-h-${s.state}" ${go(s.step)}>
-            <div class="d-flex align-items-center"><span class="badge bg-primary me-1">${s.step}</span>${esc(s.title)}<span class="badge ${badgeCls[s.state]} ms-auto">${esc(s.badge)}</span></div>
-            <div class="fw-normal text-muted">${s.lines.map(esc).join('<br>')}</div></th>`).join('')
-        + '</tr></thead><tbody>';
-    let first = true;
-    const cell5 = () => { if (!first) return ''; first = false; return s5cell; };
-    if (hasAttn) h += `<tr class="home-grid-attn">${attn.map((a, i) => `<td class="home-col home-col-${i + 1}" ${go(i + 1)}>${a}</td>`).join('')}${cell5()}</tr>`;
-    if (!courses.length) h += `<tr>${left.map(s => `<td class="home-col home-col-${s.step}" ${go(s.step)}></td>`).join('')}${cell5()}</tr>`;
-    courses.forEach(c => {
-        h += '<tr>' + left.map(s => {
-            const it = s.items.find(x => x.course === c);
-            const body = s.step === 1 ? itemRow(it) : (it ? `<div class="text-end text-nowrap">${tags(it.tags)}</div>` : '<div class="text-end text-muted">-</div>');
-            return `<td class="home-col home-col-${s.step}" ${go(s.step)}>${body}</td>`;
-        }).join('') + cell5() + '</tr>';
-    });
-    return h + '</tbody></table></div>';
+    const icon = { done: 'bi-check-circle-fill text-success', warn: 'bi-exclamation-circle-fill text-danger', todo: 'bi-circle text-secondary', info: 'bi-dot text-muted' };
+    const tagHtml = t => t.tone === 'hint'
+        ? `<span class="badge rounded-pill home-hint"${t.title ? ` title="${esc(t.title)}"` : ''}>${esc(t.t)}</span>`
+        : `<span class="${{ ok: 'text-success fw-bold', warn: 'text-danger fw-bold', muted: 'text-muted' }[t.tone]}">${esc(t.t)}</span>`;
+    const items = (a, n) => {
+        if (!a.items.length || a.state === 'done') return '';
+        const more = a.items.length - HOME_ITEMS_MAX;
+        return `<div class="home-act-items">${a.items.slice(0, HOME_ITEMS_MAX).map(it =>
+            `<div><span class="me-2">${esc(it.name)}</span>${it.tags.map(tagHtml).join(' ')}</div>`).join('')}`
+            + (more > 0 ? `<div class="text-muted">외 ${more}건 — ${n}스텝에서 보기</div>` : '') + '</div>';
+    };
+    // 💡 [2026-12-09] 스텝 카드를 가로로 나란히(사용자 요청). 좁은 화면에서는 3장·1장씩 줄바꿈.
+    return '<div class="row row-cols-1 row-cols-md-3 row-cols-xl-5 g-2 home-check">' + steps.map(s => `<div class="col">
+      <div class="card h-100 home-card home-h-${s.state}" role="button" tabindex="0" onclick="goStep(${s.step})" onkeydown="if(event.key==='Enter')goStep(${s.step})" title="${s.step}스텝으로 가기">
+        <div class="home-card-head"><span class="badge bg-primary me-1">${s.step}</span><strong>${esc(s.title)}</strong><span class="badge ${badgeCls[s.state]} ms-auto">${esc(s.badge)}</span></div>
+        <div class="home-card-acts">${s.acts.map(a => `<div class="home-act home-act-${a.state}"><div class="home-act-label"><i class="bi ${icon[a.state]}"></i> ${esc(a.label)}</div>
+            <div class="home-act-text">${esc(a.text)}</div>${items(a, s.step)}</div>`).join('')}</div>
+      </div></div>`).join('') + '</div>';
 };
 
 window.isLedgerEmpty = () => !Object.keys(window.M || {}).length && !Object.keys(window.C || {}).length && !(window.E || []).length && !(window.F || []).length;

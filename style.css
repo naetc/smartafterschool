@@ -252,16 +252,21 @@ tr.total-row .text-warning {
 .report-bar-track { background: #e9ecef; border: 1px solid #ced4da; border-radius: 4px; overflow: hidden; }
 .report-bar-fill { background: #0d6efd; }
 
-/* 💡 [2026-12-07] 홈 작업 현황 표: 강좌 = 행, 스텝 = 열. 열마다 바탕을 번갈아 스텝을 구분하고, 칸을 누르면 그 스텝으로 간다 */
-.home-grid-wrap { max-height: 360px; overflow: auto; border: 1px solid #dee2e6; border-radius: 6px; }
-.home-grid { table-layout: fixed; min-width: 900px; }
-.home-grid th, .home-grid td { cursor: pointer; border-left: 2px solid #dee2e6; padding: 4px 8px; }
-.home-grid th:first-child, .home-grid td:first-child { border-left: 0; }
-.home-grid thead th { position: sticky; top: 0; z-index: 1; background: #fff; border-top: 3px solid #adb5bd; border-bottom: 2px solid #dee2e6; vertical-align: top; }
-.home-grid th.home-h-done { border-top-color: #198754; }
-.home-grid th.home-h-warn { border-top-color: #ffc107; }
-.home-grid .home-col-1 { width: 22%; } .home-grid .home-col-2 { width: 17%; } .home-grid .home-col-3 { width: 20%; }
-.home-grid .home-col-4 { width: 17%; } .home-grid .home-col-5 { width: 24%; }
-.home-grid td.home-col-2, .home-grid td.home-col-4 { background: #f6f9ff; }
-.home-grid tr.home-grid-attn td { background: #fff8e6; vertical-align: top; }
-.home-grid tbody tr:hover td:not([rowspan]) { background: #eef4ff; }
+/* 💡 [2026-12-09] 홈 작업 현황: 스텝 카드를 가로로 나란히(머리 = 스텝·상태, 아래 = 업무 행위 체크리스트). 카드를 누르면 그 스텝으로 간다 */
+.home-check { font-size: .85rem; }
+.home-card { border-top: 4px solid #adb5bd; padding: 8px 10px; cursor: pointer; transition: background-color .15s; }
+.home-card:hover, .home-card:focus { background: #f1f6ff; outline: none; }
+.home-card.home-h-done { border-top-color: #198754; }
+.home-card.home-h-warn { border-top-color: #ffc107; background: #fffcf2; }
+.home-card-head { display: flex; align-items: center; gap: 2px; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid #eef0f2; }
+.home-act { padding: 3px 0; }
+.home-act-label { font-weight: 600; }
+.home-act-text { color: #495057; word-break: keep-all; padding-left: 1.25em; }
+.home-act-warn .home-act-text { color: #b02a37; }
+.home-act-info .home-act-label, .home-act-info .home-act-text { color: #6c757d; font-weight: normal; }
+.home-act-items { margin: 2px 0 2px 1.25em; padding-left: 8px; border-left: 2px solid #f1d58a; }
+.home-act-items > div { word-break: keep-all; }
+.home-act-info .home-act-items { border-left-color: #cfe2ff; }
+.home-hint { background: #e7f1ff; color: #0a58ca; border: 1px solid #b6d4fe; font-weight: 600; }
+/* 💡 [2026-12-09] 동명이인 뱃지 — 학생 이름 옆에 늘(app-core.js homonymBadge) */
+.homonym-badge { background: #e7f1ff; color: #0a58ca; border: 1px solid #b6d4fe; font-weight: 600; font-size: .68rem; vertical-align: middle; }

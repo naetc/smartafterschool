@@ -59,7 +59,7 @@ window.renderBudgetOverrunAlert = function() {
         if (o.lockedQs.length) causes.push(`${o.lockedQs.join('·')}분기 마감`);
         if (o.frozenCourses.length) causes.push(`환불 동결(${o.frozenCourses.slice(0, 2).join(', ')}${o.frozenCourses.length > 2 ? ' 외 ' + (o.frozenCourses.length - 2) + '건' : ''})`);
         return `<li class="mb-1">
-            <strong>${window.escHtml(o.dp)} ${window.escHtml(o.nm)}</strong>
+            <strong>${window.escHtml(o.dp)} ${window.escHtml(o.nm)}</strong>${window.homonymBadge(o.nm)}
             · ${window.escHtml(o.kind)}
             <span class="text-danger fw-bold">${window.fmt(o.over)}원 초과</span>
             <span class="text-muted small">(사용 ${window.fmt(o.used)} / 한도 ${window.fmt(o.cap)})</span>
@@ -248,7 +248,7 @@ function getTargetBadges(isC, isF, stuUid) {
                 const nameLink = `<span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(grp.L.id)}')">${window.escHtml(grp.L.nm)}</span> ${transBadges}`;
 
                 stuH += `<tr>`; 
-                if (idx === 0) stuH += `<td rowspan="${grp.items.length}" data-t="s" data-col="dp">${grp.L.dp}</td><td rowspan="${grp.items.length}" data-col="nm" class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(grp.L.id)}')">${window.escHtml(grp.L.nm)}</span>${window.isRefundOffset(h.q, grp.L.id) ? ` <span class="badge bg-info text-dark" style="font-size:0.62rem;" title="이 분기 환불 지원금을 상계로 처리합니다(학생 콘솔에서 지정).">상계</span>` : ''}</td><td rowspan="${grp.items.length}">${targetBadge}</td><td rowspan="${grp.items.length}" class="text-primary fw-bold">${window.fmt(snapBalC)}${carryBadgeC}</td><td rowspan="${grp.items.length}" class="text-success fw-bold">${window.fmt(snapBalF)}${carryBadgeF}</td>`;
+                if (idx === 0) stuH += `<td rowspan="${grp.items.length}" data-t="s" data-col="dp">${grp.L.dp}</td><td rowspan="${grp.items.length}" data-col="nm" class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(grp.L.id)}')">${window.escHtml(grp.L.nm)}</span>${window.homonymBadge(grp.L.nm)}${window.isRefundOffset(h.q, grp.L.id) ? ` <span class="badge bg-info text-dark" style="font-size:0.62rem;" title="이 분기 환불 지원금을 상계로 처리합니다(학생 콘솔에서 지정).">상계</span>` : ''}</td><td rowspan="${grp.items.length}">${targetBadge}</td><td rowspan="${grp.items.length}" class="text-primary fw-bold">${window.fmt(snapBalC)}${carryBadgeC}</td><td rowspan="${grp.items.length}" class="text-success fw-bold">${window.fmt(snapBalF)}${carryBadgeF}</td>`;
                 stuH += `<td>${h.q}분기</td><td class="course-link text-start" onclick="window.openCourseSummary('${window.escAttr(h.c)}', ${h.q})">${window.escHtml(h.c)}</td><td class="table-warning">${window.fmt(h.sT)}</td><td class="table-warning">${window.fmt(h.sB)}</td>${tdM_T}<td class="bg-cho3 text-primary">${window.fmt(h.tc)}</td><td class="bg-cho3 text-primary">${window.fmt(h.bc)}</td>${tdM_C}<td class="bg-free text-success">${window.fmt(h.tf)}</td><td class="bg-free text-success">${window.fmt(h.bf)}</td>${tdM_F}<td class="table-danger text-danger fw-bold">${window.fmt(h.finT)}</td><td class="table-danger text-danger fw-bold">${window.fmt(h.finB)}</td>${tdM_R}<td class="align-middle text-start col-reason">${getDedBadge(h.e)} ${auditBadge}</td></tr>`; 
             }); 
         });
@@ -294,7 +294,7 @@ function getTargetBadges(isC, isF, stuUid) {
             const transBadges = window.getTransferBadges(h.id);
             const nameLink = `<span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(h.id)}')">${window.escHtml(h.nm)}</span> ${transBadges}`;
 
-            crsH += `<tr><td>${termStr}</td><td data-t="s" data-col="dp">${h.dp}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(h.id)}')">${window.escHtml(h.nm)}</span></td><td>${targetBadge}</td><td class="course-link" onclick="window.openCourseSummary('${window.escAttr(h.c)}', ${h.q})">${window.escHtml(h.c)}</td><td class="table-warning">${window.fmt(h.sT)}</td><td class="table-warning">${window.fmt(h.sB)}</td>${tdM_T}<td class="bg-cho3 text-primary">${window.fmt(h.tc)}</td><td class="bg-cho3 text-primary">${window.fmt(h.bc)}</td>${tdM_C}<td class="bg-free text-success">${window.fmt(h.tf)}</td><td class="bg-free text-success">${window.fmt(h.bf)}</td>${tdM_F}<td class="table-danger text-danger fw-bold">${window.fmt(h.finT)}</td><td class="table-danger text-danger fw-bold">${window.fmt(h.finB)}</td>${tdM_R}<td class="align-middle text-start col-reason">${getDedBadge(h.e)} ${auditBadge}</td></tr>`; 
+            crsH += `<tr><td>${termStr}</td><td data-t="s" data-col="dp">${h.dp}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(h.id)}')">${window.escHtml(h.nm)}</span>${window.homonymBadge(h.nm)}</td><td>${targetBadge}</td><td class="course-link" onclick="window.openCourseSummary('${window.escAttr(h.c)}', ${h.q})">${window.escHtml(h.c)}</td><td class="table-warning">${window.fmt(h.sT)}</td><td class="table-warning">${window.fmt(h.sB)}</td>${tdM_T}<td class="bg-cho3 text-primary">${window.fmt(h.tc)}</td><td class="bg-cho3 text-primary">${window.fmt(h.bc)}</td>${tdM_C}<td class="bg-free text-success">${window.fmt(h.tf)}</td><td class="bg-free text-success">${window.fmt(h.bf)}</td>${tdM_F}<td class="table-danger text-danger fw-bold">${window.fmt(h.finT)}</td><td class="table-danger text-danger fw-bold">${window.fmt(h.finB)}</td>${tdM_R}<td class="align-middle text-start col-reason">${getDedBadge(h.e)} ${auditBadge}</td></tr>`; 
         });
 
         const sumTotCrs = (key) => cList.reduce((sum, h) => sum + (h[key]||0), 0);
@@ -409,7 +409,7 @@ window.openStuConsole = function(stuUid) {
     window.cActiveEIdx = lastIdx !== undefined ? lastIdx : window.cEnrolls[0];
     
     const e = window.E[window.cEnrolls[0]];
-    window.$('consoleTitle').innerHTML = `${window.escHtml(e.name)} 학생 통합 콘솔 (${window.dsp(e.g, e.b, e.n)})`;
+    window.$('consoleTitle').innerHTML = `${window.escHtml(e.name)}${window.homonymBadge(e.name)} 학생 통합 콘솔 (${window.dsp(e.g, e.b, e.n)})`;
     // 💡 짧은 뱃지 대신, 전입조정 금액·육아기간·자유시점 등 실제 조정 내용을 그대로 풀어서 보여준다.
     if (window.$('consoleAdjustInfo')) window.$('consoleAdjustInfo').innerHTML = window.getStuAdjustInfoChips(stuUid);
 	
@@ -1167,7 +1167,7 @@ window.renderCourseModalBody = function(savedUids = []) {
                 const tdM_free = is3D ? `<td class="bg-free text-success">${window.fmt(d.mf||0)}</td>` : '';
                 const tdM_fin = is3D ? `<td class="text-danger fw-bold">${window.fmt(d.finM||0)}</td>` : '';
 
-                h += `<tr><td data-t="s" data-col="dp">${hItem.dp}</td><td class="fw-bold text-start ps-2"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(hItem.id)}')">${window.escHtml(hItem.nm)}</span>${classNameTag}</td><td>${targetBadge}</td><td>${window.fmt(d.sT)}</td><td>${window.fmt(d.sB)}</td>${tdM_base}<td class="bg-cho3 text-primary">${window.fmt(d.tc)}</td><td class="bg-cho3 text-primary">${window.fmt(d.bc)}</td>${tdM_cho3}<td class="bg-free text-success">${window.fmt(d.tf)}</td><td class="bg-free text-success">${window.fmt(d.bf)}</td>${tdM_free}<td class="text-danger fw-bold">${window.fmt(d.finT)}</td><td class="text-danger fw-bold">${window.fmt(d.finB)}</td>${tdM_fin}<td class="text-start" style="font-size:0.8rem;">${auditBadge}</td></tr>`;
+                h += `<tr><td data-t="s" data-col="dp">${hItem.dp}</td><td class="fw-bold text-start ps-2"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(hItem.id)}')">${window.escHtml(hItem.nm)}</span>${window.homonymBadge(hItem.nm)}${classNameTag}</td><td>${targetBadge}</td><td>${window.fmt(d.sT)}</td><td>${window.fmt(d.sB)}</td>${tdM_base}<td class="bg-cho3 text-primary">${window.fmt(d.tc)}</td><td class="bg-cho3 text-primary">${window.fmt(d.bc)}</td>${tdM_cho3}<td class="bg-free text-success">${window.fmt(d.tf)}</td><td class="bg-free text-success">${window.fmt(d.bf)}</td>${tdM_free}<td class="text-danger fw-bold">${window.fmt(d.finT)}</td><td class="text-danger fw-bold">${window.fmt(d.finB)}</td>${tdM_fin}<td class="text-start" style="font-size:0.8rem;">${auditBadge}</td></tr>`;
             });
 
             const tdSumM_base = is3D ? `<td class="text-warning">${window.fmt(cSum.sM)}</td>` : '';
@@ -1271,7 +1271,7 @@ window.renderCourseModalBody = function(savedUids = []) {
                     const c = caseOf.get(hItem);
                     const caseCell = c ? `<span class="clickable text-primary" title="${window.escAttr(window.invoiceCaseReason(hItem, q))}" onclick="window.curInvView='STU'; window.curInvCase=${c.no}; window.renderCourseModalBody();">${c.no}</span>` : '-';
 
-                    h += `<tr><td data-t="s" data-col="dp">${hItem.dp}</td><td class="fw-bold text-start ps-2"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(hItem.id)}')">${window.escHtml(hItem.nm)}</span>${classNameTag}</td><td>${caseCell}</td>`
+                    h += `<tr><td data-t="s" data-col="dp">${hItem.dp}</td><td class="fw-bold text-start ps-2"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(hItem.id)}')">${window.escHtml(hItem.nm)}</span>${window.homonymBadge(hItem.nm)}${classNameTag}</td><td>${caseCell}</td>`
                         + `<td>${window.fmt(d.sT)}</td><td class="text-primary">${window.fmt(split.sT_i)}</td><td class="text-danger">${window.fmt(split.sT_m)}${warnMark}</td>`
                         + `<td class="bg-cho3 text-primary">${window.fmt(d.tc)}</td><td class="text-primary">${window.fmt(split.tc_i)}</td><td class="text-danger">${window.fmt(split.tc_m)}</td>`
                         + `<td class="bg-free text-success">${window.fmt(d.tf)}</td><td class="text-primary">${window.fmt(split.tf_i)}</td><td class="text-danger">${window.fmt(split.tf_m)}</td>`
@@ -1305,7 +1305,7 @@ window.renderCourseModalBody = function(savedUids = []) {
                 const tdM = is3D ? `<td class="text-success fw-bold bg-light">${window.fmt(hItem.sM||0)}${badgeM}</td>` : '';
                 const inlineCells = showInline ? `<td class="bg-warning bg-opacity-10"><input type="number" id="inl_t_${uidStr}" class="form-control form-control-sm border-warning text-end fw-bold" placeholder="0" ${dis}></td><td class="bg-warning bg-opacity-10"><input type="number" id="inl_b_${uidStr}" class="form-control form-control-sm border-warning text-end fw-bold" placeholder="0" ${dis}></td>${is3D ? `<td class="bg-warning bg-opacity-10"><input type="number" id="inl_m_${uidStr}" class="form-control form-control-sm border-warning text-end fw-bold" placeholder="0" ${dis}></td>` : ''}<td class="bg-warning bg-opacity-10"><input type="text" id="inl_memo_${uidStr}" class="form-control form-control-sm border-warning" placeholder="공통사유 따름" ${dis} onkeydown="if(event.key==='Enter') window.applyInlineAdjustment('${uidStr}')"></td><td class="bg-warning bg-opacity-10"><button class="btn btn-sm btn-dark py-0 px-2" onclick="window.applyInlineAdjustment('${window.escAttr(uidStr)}')" ${dis} title="이 학생만 개별 저장">저장</button></td>` : '';
 
-                h += `<tr class="${flashClass}"><td><input type="checkbox" class="form-check-input crs-stu-chk" value="${uidStr}" checked ${dis} onchange="if(typeof window.previewBulkRef==='function') window.previewBulkRef();"></td><td data-t="s" data-col="dp">${hItem.dp}</td><td class="fw-bold text-start ps-2"><span class="clickable text-dark" onclick="window.switchFromCourseToStu('${window.escAttr(uidStr)}')">${window.escHtml(hItem.nm)}</span>${classNameTag}</td><td>${hItem.fBadge}</td><td class="text-primary fw-bold bg-light">${window.fmt(hItem.sT)}${badgeT}</td><td class="text-secondary fw-bold bg-light">${window.fmt(hItem.sB)}${badgeB}</td>${tdM}${inlineCells}</tr>`;
+                h += `<tr class="${flashClass}"><td><input type="checkbox" class="form-check-input crs-stu-chk" value="${uidStr}" checked ${dis} onchange="if(typeof window.previewBulkRef==='function') window.previewBulkRef();"></td><td data-t="s" data-col="dp">${hItem.dp}</td><td class="fw-bold text-start ps-2"><span class="clickable text-dark" onclick="window.switchFromCourseToStu('${window.escAttr(uidStr)}')">${window.escHtml(hItem.nm)}</span>${window.homonymBadge(hItem.nm)}${classNameTag}</td><td>${hItem.fBadge}</td><td class="text-primary fw-bold bg-light">${window.fmt(hItem.sT)}${badgeT}</td><td class="text-secondary fw-bold bg-light">${window.fmt(hItem.sB)}${badgeB}</td>${tdM}${inlineCells}</tr>`;
             });
             const tdSumM = is3D ? `<td class="text-warning">${window.fmt(cSum.sM)}</td>` : '';
             const tdSpan = showInline ? (is3D ? 4 : 3) : 0;
@@ -1602,7 +1602,7 @@ window.renderCourseHistory = function() {
     targets.forEach(({ e, i }) => {
         const dis = '';   // 잠겨 있어도 누를 수 있다 — 누르면 풀지 묻는다(delConsoleHist)
         const stuUid = window.uid(e.g, e.b, e.n, e.name);
-        const nameCell = `<td class="text-start ps-2"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(e.g, e.b, e.n)} ${window.escHtml(e.name)}</span></td>`;
+        const nameCell = `<td class="text-start ps-2"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(e.g, e.b, e.n)} ${window.escHtml(e.name)}</span>${window.homonymBadge(e.name)}</td>`;
 
         (e.adjusts || []).forEach((a, idx) => {
             histCnt++;
