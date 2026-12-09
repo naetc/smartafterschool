@@ -6,23 +6,21 @@
 
 window.isFullyLocked = function(q, cName) {
     if (!window.C || !window.C[cName] || !window.C[cName][q]) return false;
-    const mhArr = (window.C[cName][q].mh || '4,4,4').split(',').filter(x => window.num(x) > 0);
-    const maxSess = mhArr.length;
+    const maxSess = window.mhArrOf(window.C[cName][q].mh).length;   // 휴강 차수를 포함한 원래 순번(잠금 열쇠와 같은 순번)
     if (maxSess === 0) return false;
     return !!(window.SysSet.closedSess && window.SysSet.closedSess[`${q}_${maxSess - 1}`]);
 };
 
-// 💡 [2026-12-02] 잠긴 강좌를 고치려 할 때 그 강좌의 마지막 차수부터 풀지 묻는다(헌법 제5조 6항).
-//    조정·개별공제처럼 차수를 고르지 않는 작업은 열린 차수에만 반영되므로, 다 잠겼으면 마지막 차수만 풀면 된다.
-//    cName이 부서명(강좌 콘솔의 부서 보기)이면 그 부서 강좌 중 차수가 가장 적은 강좌 기준으로 푼다.
-window.lastSessOf = function(q, cName) {
-    const names = window.C[cName] ? [cName] : Object.keys(window.C || {}).filter(c => window.invoiceDept ? window.invoiceDept(c) === cName : c.startsWith(cName));
-    const ns = names.map(c => String(window.C[c]?.[q]?.mh || '4,4,4').split(',').filter(x => window.num(x) > 0).length).filter(n => n > 0);
-    return ns.length ? Math.min(...ns) - 1 : Math.max(0, window.quarterSessCount(q) - 1);
-};
-window.unlockForEdit = function(q, cName, what) { return window.askUnlock(q, window.lastSessOf(q, cName), what); };
-// 환불이 바꾸는 가장 앞 차수: 개시전(전액)은 분기 전체라 그 강좌의 잠긴 차수를 모두, 나머지는 그 차수부터
-window.refundUnlockFrom = function(q, cName, ty, sIdx) { return ty === 'BEFORE' ? (window.isFullyLocked(q, cName) ? window.lastSessOf(q, cName) : 99) : sIdx; };
+// 💡 [2026-12-09] 잠긴(청구한) 강좌를 고칠 때 푸는 범위(헌법 제5조 5항·제6조).
+//    조정·일괄 조정·조정 초기화·개별공제·조정 기록 삭제는 **첫 차수부터** 푼다. 조정은 정산의 정정이라 청구 뒤 조정은
+//    그 분기 정산을 처음부터 다시 하는 것이다(사용자 결정). 푼 차수 중 조정이 닿지 않는 차수는 다시 계산해도 그대로다.
+//    ⚠ 2026-12-02~09에는 '마지막 차수'만 풀었다. 교재비·재료비는 첫 차수에, 마지막 차수보다 큰 감액은 앞 차수까지,
+//      개별공제는 첫 차수의 교재비 지원까지 바꾸는데 그 차수가 잠긴 채 재생돼, 분기 청구액은 줄었는데 차수별 청구서와
+//      정정분에는 빠지지 않았다(과다 청구). 어느 차수가 바뀌는지 미리 짐작하지 않는다 — 짐작이 엔진과 어긋나면 조용히 틀린다.
+window.unlockForEdit = function(q, cName, what) { return window.askUnlock(q, 0, what); };
+// 환불이 바꾸는 가장 앞 차수: 개시전(전액)은 분기 수강료 전체를 앞 차수부터 빼므로 첫 차수부터, 포기·일할은 그 차수부터
+// (2026-12-09 전에는 개시전도 마지막 차수만 풀거나, 일부만 잠겼으면 아예 안 풀었다 — 위와 같은 과다 청구)
+window.refundUnlockFrom = function(q, cName, ty, sIdx) { return ty === 'BEFORE' ? 0 : sIdx; };
 
 window.setFilt = function(f) { 
     window.s4_filt = f; 
@@ -156,7 +154,10 @@ function getTargetBadges(isC, isF, stuUid) {
         // 💡 [2026-12-02] 마감 체크박스를 없앴다(헌법 제5조 6항 — 발행 = 마감). 잠금은 5스텝 [청구서 발행]이 걸고,
         //    여기서는 상태만 보여 준다. 잠긴 차수를 누르면 그 차수부터 풀지 묻는다(askUnlock).
         let chks = `<span class="small fw-bold text-dark d-flex align-items-center">🔒 청구 잠금:${window.tt('5스텝에서 N차수 교육비 청구서를 발행하면 1~N차수가 잠깁니다. 잠긴 차수의 금액은 이후 조정·환불·요금 수정에도 바뀌지 않습니다. 잠긴 차수를 누르거나 그 차수를 고치려 하면 풀지 묻습니다(그 차수부터 뒤 차수까지 함께 풀림). 푼 차수는 다음 청구서를 발행할 때 다시 잠깁니다.')}</span>`;
-        let maxSess = 1; Object.keys(window.C).forEach(c => { const m = (window.C[c]?.[qVal]?.mh || '4,4,4').split(',').filter(x => window.num(x) > 0).length; if (m > maxSess) maxSess = m; });
+        // 💡 [2026-12-09] 차수는 휴강(0시수)을 포함한 원래 순번으로 센다(잠금 열쇠·청구서와 같은 순번). 어느 강좌도 수업이 없는 차수는 '휴강'.
+        let maxSess = 1; const hrs = [];
+        Object.keys(window.C).forEach(c => { if (!window.C[c]?.[qVal]) return; const a = window.mhArrOf(window.C[c][qVal].mh); a.forEach((h, k) => { hrs[k] = Math.max(hrs[k] || 0, h); }); if (a.length > maxSess) maxSess = a.length; });
+        const restTag = i => (hrs[i] === 0 ? '(휴강)' : '');
         // 💡 [2026-12-09] 청구했다가 푼 차수를 '청구 안 한 차수'와 구분한다(예전에는 둘 다 "아직 청구하지 않은 차수"로 안내).
         //    다시 잠그는 버튼은 두지 않는다 — 발행 = 마감이라 다음 청구서를 낼 때 다시 잠긴다(헌법 제5조 5항).
         const billedNos = typeof window.billedSessions === 'function' ? window.billedSessions(qVal) : [];
@@ -164,10 +165,10 @@ function getTargetBadges(isC, isF, stuUid) {
             const key = `${qVal}_${i}`; const locked = !!window.SysSet.closedSess[key];
             const isHardLocked = locked && window.SysSet.closedSess[key]._isHardLocked;
             chks += locked
-                ? `<button class="btn btn-sm py-0 px-1 ms-2 ${isHardLocked ? 'btn-outline-danger' : 'btn-outline-warning text-dark'} fw-bold" title="잠김 — 누르면 ${i+1}차수부터 풀지 묻습니다" onclick="window.unlockFromStep4(${qVal}, ${i})">${isHardLocked ? '🛠️' : '🔒'} ${i+1}차</button>`
+                ? `<button class="btn btn-sm py-0 px-1 ms-2 ${isHardLocked ? 'btn-outline-danger' : 'btn-outline-warning text-dark'} fw-bold" title="잠김 — 누르면 ${i+1}차수부터 풀지 묻습니다" onclick="window.unlockFromStep4(${qVal}, ${i})">${isHardLocked ? '🛠️' : '🔒'} ${i+1}차${restTag(i)}</button>`
                 : billedNos.includes(i + 1)
-                ? `<span class="small ms-2 fw-bold text-warning-emphasis text-nowrap" title="청구한 차수인데 잠금을 풀었습니다. 바뀐 금액은 다음 청구서에 '이전 차수 정정분'으로 실리고, 그때 다시 잠깁니다.">🔓 ${i+1}차 풀림</span>`
-                : `<span class="small text-muted ms-2" title="아직 청구하지 않은 차수(잠기지 않음)">${i+1}차</span>`;
+                ? `<span class="small ms-2 fw-bold text-warning-emphasis text-nowrap" title="청구한 차수인데 잠금을 풀었습니다. 바뀐 금액은 다음 청구서에 '이전 차수 정정분'으로 실리고, 그때 다시 잠깁니다.">🔓 ${i+1}차${restTag(i)} 풀림</span>`
+                : `<span class="small text-muted ms-2 text-nowrap" title="아직 청구하지 않은 차수(잠기지 않음)">${i+1}차${restTag(i)}</span>`;
         }
         chkWrap.innerHTML = chks;
     }
@@ -322,7 +323,7 @@ window.unlockFromStep4 = async function(q, i) {
 window.toggleSessCheck = async function(targetQ, sessIdx, isChecked) {
     const key = `${targetQ}_${sessIdx}`;
     if (!isChecked) {
-        let maxSess = 0; Object.keys(window.C).forEach(c => { const m = (window.C[c]?.[targetQ]?.mh || '4,4,4').split(',').filter(x => window.num(x) > 0).length; if (m > maxSess) maxSess = m; });
+        let maxSess = 0; Object.keys(window.C).forEach(c => { if (!window.C[c]?.[targetQ]) return; const m = window.mhArrOf(window.C[c][targetQ].mh).length; if (m > maxSess) maxSess = m; });
         for (let i = sessIdx + 1; i < maxSess; i++) { if (window.SysSet.closedSess[`${targetQ}_${i}`]) { window.showAlert(`🚨 역순 해제 오류: 이후 차수(${i+1}차) 마감이 아직 닫혀 있어 ${sessIdx+1}차수를 해제할 수 없습니다.\n가장 최근 차수부터 역순으로 마감을 해제해 주세요.`); window.$('chkClose_'+sessIdx).checked = true; return; } }
         const isHardLocked = window.SysSet.closedSess[key] && window.SysSet.closedSess[key]._isHardLocked;
         if (isHardLocked) {
@@ -337,7 +338,7 @@ window.toggleSessCheck = async function(targetQ, sessIdx, isChecked) {
             window.commitState(() => {
                 const snapshot = { _isHardLocked: false }; const ls = window.Hs.filter(h => h.q === targetQ);
                 ls.forEach(h => { 
-                    const mhArr = (window.C[h.c]?.[targetQ]?.mh || '4,4,4').split(',').map(x => window.num(x)).filter(x => x > 0); if (sessIdx >= mhArr.length) return; 
+                    const mhArr = window.mhArrOf(window.C[h.c]?.[targetQ]?.mh); if (sessIdx >= mhArr.length || !h.sessDetails[sessIdx]) return;
                     snapshot[`${h.id}_${h.c}`] = { selfAmt: h.sessDetails[sessIdx].finT, selfBk: h.sessDetails[sessIdx].finB, selfMt: h.sessDetails[sessIdx].finM||0, cho3Amt: h.sessDetails[sessIdx].tc, cho3Bk: h.sessDetails[sessIdx].bc, cho3Mt: h.sessDetails[sessIdx].mc||0, freeAmt: h.sessDetails[sessIdx].tf, freeBk: h.sessDetails[sessIdx].bf, freeMt: h.sessDetails[sessIdx].mf||0 }; 
                 });
                 window.SysSet.closedSess[key] = snapshot;
@@ -475,9 +476,9 @@ window.previewConsoleRef = function() {
 window.updateConsoleRefHours = function() { 
     const e = window.E[window.cActiveEIdx]; if(!e) return; 
     const base = window.C[e.course]?.[e.q] || {t:0, b:0, mh:'4,4,4'}; 
-    const mhArr = (base.mh || '4,4,4').split(',').map(x=>window.num(x)).filter(x=>x>0); 
-    const idxEl = window.$('c_ref_idx'); const ahEl = window.$('c_ref_ah'); if(!idxEl || !ahEl) return; 
-    const sIdx = window.num(idxEl.value); const maxH = mhArr[sIdx] || 4; 
+    const mhArr = window.mhArrOf(base.mh);   // 차수 선택지와 같은 원래 순번(휴강 포함) — 예전엔 휴강을 빼고 세어 뒤 차수의 시수가 밀렸다
+    const idxEl = window.$('c_ref_idx'); const ahEl = window.$('c_ref_ah'); if(!idxEl || !ahEl) return;
+    const sIdx = window.num(idxEl.value); const maxH = mhArr[sIdx] !== undefined ? mhArr[sIdx] : 4;
     const currentVal = window.num(ahEl.value || 0); let opts = ''; 
     for(let i=0; i<=maxH; i++) { opts += `<option value="${i}" ${i === Math.min(currentVal, maxH) ? 'selected' : ''}>${i}시수</option>`; } 
     ahEl.innerHTML = opts; 
@@ -611,8 +612,10 @@ window.renderConsole = function() {
     const adjM_Input = is3D ? `<input type="number" id="c_adj_m" class="form-control form-control-sm text-end border-success text-success fw-bold" placeholder="재료비 증감" ${disPanel}>` : '';
     hAction += `<div class="card mb-2 border-warning no-print"><div class="card-header bg-warning bg-opacity-10 py-1 fw-bold small text-dark">✍️ 1. 실부담금 강제 조정</div><div class="card-body p-2"><input type="text" id="c_adj_title" class="form-control form-control-sm mb-1" placeholder="조정 사유 (예: 다자녀할인)" ${disPanel}><div class="d-flex gap-1 mb-2"><input type="number" id="c_adj_t" class="form-control form-control-sm text-end" placeholder="수강료 증감" ${disPanel}><input type="number" id="c_adj_b" class="form-control form-control-sm text-end" placeholder="교재비 증감" ${disPanel}>${adjM_Input}</div><button class="btn btn-warning btn-sm w-100 fw-bold shadow-sm" onclick="window.addConsoleAdj()" ${disPanel}>조정액 반영</button></div></div>`;
     
-    const options = base.mh.split(',').map((_,idx)=> {
+    // 💡 [2026-12-09] 휴강(0시수) 차수는 환불할 수업이 없어 고르지 못하게 둔다(번호는 그대로 — 잠금·청구서와 같은 순번)
+    const options = window.mhArrOf(base.mh).map((h,idx)=> {
         const isSessLocked = window.SysSet.closedSess && window.SysSet.closedSess[`${q}_${idx}`];
+        if (h === 0) return `<option value="${idx}" disabled>${idx+1}차수 (휴강)</option>`;
         return `<option value="${idx}">${idx+1}차수 환불 ${isSessLocked ? '(🔒잠김 — 승인하면 풀지 묻습니다)' : ''}</option>`;
     }).join('');
     
@@ -1002,7 +1005,7 @@ window.saveConsoleRule = async function() {
 // 강좌콘솔의 "강좌 처리 이력"에서는 그 줄이 속한 등록의 window.E 인덱스를 직접 넘겨서 재사용한다.
 window.delConsoleHist = async function(ty, idx, eIdx = window.cActiveEIdx) {
     const e = window.E[eIdx];
-    const from = ty === 'ref' ? window.refundUnlockFrom(e.q, e.course, e.refunds[idx].ty, e.refunds[idx].sessIdx || 0) : window.lastSessOf(e.q, e.course);
+    const from = ty === 'ref' ? window.refundUnlockFrom(e.q, e.course, e.refunds[idx].ty, e.refunds[idx].sessIdx || 0) : 0;
     if (!(await window.askUnlock(e.q, from, `${e.name} ${e.course} ${ty === 'ref' ? '환불' : '조정'} 이력 삭제`))) return;
 
     if (ty === 'adj' && e.adjusts[idx].title.includes('[예외설정]')) {
@@ -1121,10 +1124,10 @@ window.renderCourseModalBody = function(savedUids = []) {
 
     let sessBtnHtml = '';
     if (mode === 'REPORT' || mode === 'INVOICE') {
-        const maxSess = (base.mh || '4,4,4').split(',').filter(x => window.num(x) > 0).length || 3;
+        const mhs = window.mhArrOf(base.mh), maxSess = mhs.length || 3;   // 휴강 포함 원래 순번(차수별 금액과 같은 순번)
         sessBtnHtml = `<div class="btn-group btn-group-sm mt-3 w-100" role="group"><button type="button" class="btn ${sessFilt==='ALL'?'btn-dark':'btn-outline-dark'}" onclick="window.curCrsSess='ALL'; window.renderCourseModalBody();">전체 차수</button>`;
         for (let i=0; i<maxSess; i++) {
-            sessBtnHtml += `<button type="button" class="btn ${sessFilt===String(i)?'btn-dark':'btn-outline-dark'}" onclick="window.curCrsSess='${window.escAttr(i)}'; window.renderCourseModalBody();">${i+1}차수만</button>`;
+            sessBtnHtml += `<button type="button" class="btn ${sessFilt===String(i)?'btn-dark':'btn-outline-dark'}" onclick="window.curCrsSess='${window.escAttr(i)}'; window.renderCourseModalBody();">${i+1}차수만${mhs[i] === 0 ? '(휴강)' : ''}</button>`;
         }
         sessBtnHtml += `</div>`;
     }
@@ -1397,8 +1400,9 @@ window.getCurCrsBase = function() {
 window.buildBulkRefOptions = function() {
     const base = window.getCurCrsBase(); const q = window.curCrsQ;
     const idxEl = window.$('bulk_ref_idx'); if (!idxEl) return;
-    idxEl.innerHTML = (base.mh || '4,4,4').split(',').map((_, idx) => {
+    idxEl.innerHTML = window.mhArrOf(base.mh).map((h, idx) => {
         const isSessLocked = window.SysSet.closedSess && window.SysSet.closedSess[`${q}_${idx}`];
+        if (h === 0) return `<option value="${idx}" disabled>${idx + 1}차수 (휴강)</option>`;   // 환불할 수업이 없는 차수
         return `<option value="${idx}">${idx + 1}차수 환불 ${isSessLocked ? '(🔒잠김 — 적용하면 풀지 묻습니다)' : ''}</option>`;
     }).join('');
     window.updateBulkRefHours();
@@ -1406,9 +1410,9 @@ window.buildBulkRefOptions = function() {
 
 window.updateBulkRefHours = function() {
     const base = window.getCurCrsBase();
-    const mhArr = (base.mh || '4,4,4').split(',').map(x => window.num(x)).filter(x => x > 0);
+    const mhArr = window.mhArrOf(base.mh);   // 차수 선택지와 같은 원래 순번(휴강 포함)
     const idxEl = window.$('bulk_ref_idx'); const ahEl = window.$('bulk_ref_ah'); if (!idxEl || !ahEl) return;
-    const maxH = mhArr[window.num(idxEl.value)] || 4;
+    const sIdx = window.num(idxEl.value), maxH = mhArr[sIdx] !== undefined ? mhArr[sIdx] : 4;
     let opts = ''; for (let i = 0; i <= maxH; i++) opts += `<option value="${i}">${i}시수</option>`;
     ahEl.innerHTML = opts;
 };

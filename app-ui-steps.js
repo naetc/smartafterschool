@@ -213,7 +213,7 @@ window.updateM = async function(dept, k, el) {
 
     // 💡 차수별시수는 "4,4,4"처럼 콤마로 구분한 숫자만 허용 (오기 방지)
     if (k === 'mh' && !window.parseMh(el.value)) {
-        window.showAlert('⚠ 차수별시수 형식이 올바르지 않습니다. 숫자와 콤마만 사용해 주세요 (예: 4,4,4)');
+        window.showAlert(window.MH_INVALID_MSG);
         el.value = window.M[dept][window.gQ].mh;
         if (typeof window.updateMhPreview === 'function') window.updateMhPreview(el);
         return;
@@ -342,7 +342,7 @@ window.updateC = function(nm, key, el) {
     }
     // 💡 차수별시수는 "4,4,4"처럼 콤마로 구분한 숫자만 허용 (오기 방지)
     if (key === 'mh' && !window.parseMh(el.value)) {
-        window.showAlert('⚠ 차수별시수 형식이 올바르지 않습니다. 숫자와 콤마만 사용해 주세요 (예: 4,4,4)');
+        window.showAlert(window.MH_INVALID_MSG);
         el.value = window.C[nm][window.gQ].mh;
         if (typeof window.updateMhPreview === 'function') window.updateMhPreview(el);
         return;
@@ -467,6 +467,10 @@ window.toggleCourseActive = async function(cName, q, isChecked) {
 window.addDeptMaster = async function() {
     const dept = window.val('c_dept');
     if (!dept) { window.showAlert('⚠ 부서명을 입력해 주세요.'); if (window.$('c_dept')) window.$('c_dept').focus(); return; }
+    // 💡 [2026-12-09] 다른 입력 경로(부서 마스터·강좌 요금표 수정, 엑셀 업로드)처럼 차수별시수를 검사한다(예전에는 여기만 안 했다).
+    //    휴강(0시수) 차수는 받고, 모든 차수가 0이거나 형식이 틀리면 막는다(parseMh).
+    const mhArr = window.parseMh(window.val('c_mh') || '4,4,4');
+    if (!mhArr) { window.showAlert(window.MH_INVALID_MSG); if (window.$('c_mh')) window.$('c_mh').focus(); return; }
     // 💡 [2026-11-30] 빈 장부의 첫 부서 = 회계 유형이 굳는 순간. 한 번 확인한다(app-core.js confirmAccTypeBeforeFirstDept).
     if (!(await window.confirmAccTypeBeforeFirstDept())) return;
 
@@ -497,7 +501,7 @@ window.addDeptMaster = async function() {
         b: window.num(window.val('c_b')),
         m: is3D ? window.num(window.val('c_m')) : 0, // 💡 3D일 때만 재료비 값 인식
         unit: window.num(window.$('c_unit').value)||1,
-        mh: window.val('c_mh')||'4,4,4'
+        mh: mhArr.join(',')
     };
 
     const autoDeactivatedQ = [];
@@ -551,7 +555,7 @@ window.upCourse = async function() {
             if (!window.parseMh(mh)) badMh.push(`· ${dept} (입력값: "${mh}")`);
         });
         if (badMh.length) {
-            window.showAlert(`❌ "차수별시수" 형식이 올바르지 않은 부서가 있습니다. 숫자와 콤마만 사용해 주세요 (예: 4,4,4).\n\n${badMh.join('\n')}`);
+            window.showAlert(`❌ "차수별시수" 형식이 올바르지 않은 부서가 있습니다. 숫자와 콤마만 써 주세요 (예: 4,4,4). 휴강한 차수는 0으로 적고(예: 4,0,4), 모든 차수를 0으로 둘 수는 없습니다.\n\n${badMh.join('\n')}`);
             return;
         }
 
@@ -817,11 +821,20 @@ window.updateFsSessOptions = function(el) {
     const sSelect = row.querySelector('.fs-s');
     const curS = sSelect.options.length ? window.num(sSelect.value) : (window.num(sSelect.getAttribute('data-selected')) || 0);
     const base = window.C[course]?.[q] || {mh: '4,4,4'};
-    const mhArr = (base.mh || '4,4,4').split(',').map(x=>window.num(x)).filter(x=>x>0);
+    // 💡 [2026-12-09] 엔진의 지원시점(f.courses[강좌].s)은 휴강(0시수) 차수를 포함한 원래 순번이다. 예전엔 휴강을 빼고 세어
+    //    "4,0,3"의 실제 3차수가 '2차수'(값 1)로 나왔고, 엔진은 값 1을 휴강 차수로 읽어 3차수를 처음부터 지원했다.
+    //    휴강 차수는 지원을 시작할 수업이 없어 고르지 못하게 둔다.
+    const mhArr = window.mhArrOf(base.mh);
     const maxSess = mhArr.length || 3;
+    // 저장된 시작 차수가 휴강이면 그 뒤 첫 수업 차수를 고른다(휴강 차수부터 지원 = 다음 수업부터 지원과 같다)
+    const want = Math.min(curS, maxSess - 1);
+    const live = [...Array(maxSess).keys()].filter(i => mhArr[i] !== 0);
+    const pick = live.find(i => i >= want) ?? live[live.length - 1];
     let options = '';
     for (let i = 0; i < maxSess; i++) {
-        options += `<option value="${i}" ${i === Math.min(curS, maxSess - 1) ? 'selected' : ''}>${i + 1}차수</option>`;
+        options += mhArr[i] === 0
+            ? `<option value="${i}" disabled>${i + 1}차수 (휴강)</option>`
+            : `<option value="${i}" ${i === pick ? 'selected' : ''}>${i + 1}차수</option>`;
     }
     sSelect.innerHTML = options;
 };
@@ -836,7 +849,7 @@ window.updateFsHours = function(el) {
     const q = window.num(row.querySelector('.fs-q').value); const s = window.num(row.querySelector('.fs-s').value);
     const hSelect = row.querySelector('.fs-h'); const selectedH = window.num(hSelect.getAttribute('data-selected')) || 1;
     const base = window.C[course]?.[q] || {mh: '4,4,4'};
-    const mhArr = (base.mh || '4,4,4').split(',').map(x=>window.num(x)).filter(x=>x>0);
+    const mhArr = window.mhArrOf(base.mh);   // 차수 선택지와 같은 원래 순번(휴강 포함)
     const maxH = mhArr[s] || 4;
     let options = '';
     for(let i=1; i<=maxH; i++) {
@@ -1702,7 +1715,7 @@ window.populateFreeSessDefault = function () {
     let maxSess = 3;
     Object.keys(window.C).forEach(c => {
         Object.keys(window.C[c] || {}).forEach(q => {
-            const m = (window.C[c][q]?.mh || '4,4,4').split(',').filter(x => window.num(x) > 0).length;
+            const m = window.mhArrOf(window.C[c][q]?.mh).length;   // 휴강 포함 원래 순번(엔진의 startSess와 같은 순번)
             if (m > maxSess) maxSess = m;
         });
     });

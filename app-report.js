@@ -455,7 +455,7 @@ function buildReportDeadlineSection() {
     for (let q = 1; q <= 4; q++) {
         let maxSess = 1;
         Object.keys(window.C || {}).forEach(c => {
-            const m = (window.C[c]?.[q]?.mh || '4,4,4').split(',').filter(x => window.num(x) > 0).length;
+            const m = window.mhArrOf(window.C[c]?.[q]?.mh).length;   // 휴강 포함 원래 순번 — 아래 칸이 잠금 열쇠(q_i)를 그 순번으로 읽는다
             if (m > maxSess) maxSess = m;
         });
         maxSessByQ[q] = maxSess;

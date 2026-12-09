@@ -172,14 +172,22 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 // 💡 차수별시수("4,4,4" 형태) 입력 오기 방지: 형식 검증 + 실시간 미리보기.
-// 숫자와 콤마만 허용하고, 0 이하 값은 차수로 인정하지 않는다.
+// 숫자와 콤마만 허용한다. 0시수 차수는 휴강(휴교 등으로 그 차수 수업이 없음)이고, 모든 차수가 0이면 받지 않는다.
+// ⚠ [2026-12-09] 예전(2026-07-11~)에는 0을 오타로 보고 막았다. 그런데 엔진은 2026-09-17부터 휴강 차수를 계산하고
+//   (test/regression-2026-09-17 결함5), 헌법 제5조 6항도 0시수를 포함한 순번을 정했다. 그래서 0을 받고, 화면도 같은 순번을 쓴다(mhArrOf).
 window.parseMh = function (str) {
     const cleaned = String(str || '').replace(/\s+/g, '');
     if (!/^\d+(,\d+)*$/.test(cleaned)) return null;
     const arr = cleaned.split(',').map(Number);
-    if (arr.some(x => x <= 0)) return null;
+    if (!arr.some(x => x > 0)) return null;
     return arr;
 };
+// 차수별시수 오류 안내(모든 입력 경로 공통)
+window.MH_INVALID_MSG = '⚠ 차수별시수 형식이 올바르지 않습니다. 숫자와 콤마만 써 주세요 (예: 4,4,4). 휴강한 차수는 0으로 적고(예: 4,0,4), 모든 차수를 0으로 둘 수는 없습니다.';
+// 💡 [2026-12-09] 화면에서 차수를 셀 때 쓰는 차수별시수 배열 — 휴강(0시수) 차수를 빼지 않은 원래 순번이다.
+//    엔진·잠금 자료·청구서가 이 순번을 쓴다(헌법 제5조 6항). 예전에는 4스텝·3스텝 일부가 0시수를 빼고 세어,
+//    "4,0,3"에서 실제 3차수가 잠금 칸에서 사라지고 3스텝 지원시점이 한 차수씩 밀렸다.
+window.mhArrOf = mh => String(mh || '4,4,4').split(',').map(x => window.num(x));
 
 // 💡 수용비는 강사료의 5%(window.MGMT_RATIO_LIMIT) 이내여야 한다는 행정 규정 검증.
 //    부동소수점 오차로 경계값(정확히 5%)이 오검출되지 않도록 아주 작은 여유(1e-6)를 둔다.
@@ -215,7 +223,9 @@ window.updateMgmtRatioPreview = function (el) {
 window.mhPreviewText = function (str) {
     const arr = window.parseMh(str);
     if (!arr) return '⚠ 형식 오류(숫자,콤마만)';
-    return `→ ${arr.length}차수 · 총 ${arr.reduce((a, b) => a + b, 0)}시수`;
+    // 휴강 차수를 미리보기에 드러내 오타(4,0,4 ← 4,4,4)인지 입력하면서 알아보게 한다
+    const rest = arr.map((h, i) => (h === 0 ? `${i + 1}차` : null)).filter(Boolean);
+    return `→ ${arr.length}차수 · 총 ${arr.reduce((a, b) => a + b, 0)}시수${rest.length ? ` · ${rest.join('·')} 휴강` : ''}`;
 };
 
 window.updateMhPreview = function (el) {
@@ -240,7 +250,7 @@ window.openMhPopover = function (el) {
     window.closeMhPopover();
 
     const parsed = window.parseMh(el.value);
-    const fallback = String(el.value || '').split(',').map(v => parseInt(v, 10)).filter(n => !isNaN(n) && n > 0);
+    const fallback = String(el.value || '').split(',').map(v => parseInt(v, 10)).filter(n => !isNaN(n) && n >= 0);
     const arr = (parsed && parsed.length) ? parsed.slice() : (fallback.length ? fallback : [4, 4, 4]);
 
     const pop = document.createElement('div');
@@ -254,10 +264,10 @@ window.openMhPopover = function (el) {
         const label = document.createElement('label');
         label.textContent = `${idx + 1}차`;
         const inp = document.createElement('input');
-        inp.type = 'number'; inp.min = '1'; inp.step = '1'; inp.value = v;
+        inp.type = 'number'; inp.min = '0'; inp.step = '1'; inp.value = v;   // 0 = 휴강
         inp.className = 'form-control form-control-sm text-center';
         inp.addEventListener('input', () => {
-            arr[idx] = Math.max(1, window.num(inp.value) || 1);
+            arr[idx] = Math.max(0, window.num(inp.value) || 0);
             el.value = arr.join(',');
             el.dispatchEvent(new Event('input', { bubbles: true }));
         });
