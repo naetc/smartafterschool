@@ -22,6 +22,7 @@
      A13 한 학생의 상계 지정이 다른 학생 금액을 바꾸지 않는가
      A9b 경로 동등성 — 환불 뒤 같은 학생의 다른 강좌를 편집(조정·요금표·개별공제)해도 결과가 같은가
      A14 잠금 불변 — 지금 금액 그대로 1~N차수를 잠가도(청구서 발행) 누구의 금액도 안 바뀌는가 (2026-12-02)
+     A15 확정 몫 지키기 — 뒤 분기를 잠근 채 앞 분기만 풀어 수강료를 올려도 한도를 새로 넘지 않는가 (2026-12-09)
 
    [부가 서비스 불변식 — 계산 결과가 파일·백업으로 나갈 때] (2026-09-23 추가)
      엔진이 맞아도 행정실에 나가는 건 엑셀 파일이다. 2026-09-23에 교육비 청구서 파일이
@@ -327,6 +328,40 @@ function checkLockInvariants(seed, w) {
     w.recomputeAll();
     if (view() !== before) V.push({ code: 'A14-잠금불변', msg: `${q}분기 ${add.map(s => s + 1).join('·')}차수를 지금 금액으로 잠갔더니 금액이 바뀌었다`, ctx: `기존 잠금 ${Object.keys(JSON.parse(saved)).join(',') || '없음'}` });
     w.SysSet.closedSess = JSON.parse(saved);
+    w.recomputeAll();
+    return V;
+}
+
+// ── [A15] 확정 몫 지키기 (2026-12-09, 헌법 제5조) ───────────────────────
+// 뒤 분기가 확정(잠금)된 채 앞 분기만 풀어 고쳐도, 다시 계산한 앞 분기는 남은 한도 안에서만 지원금을 받는다.
+// 확정 몫은 그대로 재생되므로 앞 분기가 그 몫까지 가져가면 과다 청구가 된다(2026-12-09 이전 엔진).
+// 그래서 "요금을 올리기 전에 한도를 안 넘던 학생은 올린 뒤에도 안 넘는다"를 본다.
+// 잠그기·풀기·요금 수정은 앱의 진짜 함수(lockSessionsUpTo·unlockSessionsFrom·commitState)로 한다.
+// ⚠ 별도 난수열(시나리오 seed와 독립) — 기존 seed의 시나리오를 바꾸지 않는다.
+function checkFixedShareInvariants(seed, w) {
+    const V = [];
+    const fg = makeGen(seed * 15485863 + 11);
+    w.recomputeAll();
+    const qs = [1, 2, 3, 4].filter(q => w.quarterSessCount(q) > 0 && w.E.some(e => e.q === q));
+    if (qs.length < 2) return V;
+    const savedLocks = JSON.stringify(w.SysSet.closedSess || {}), savedC = JSON.stringify(w.C);
+    const savedSave = w.save; w.save = () => {};             // 퍼즈 장부는 저장하지 않는다(브라우저 DB 없음)
+    const i = fg.int(1, qs.length - 1);
+    const q2 = qs[i], q1 = qs[fg.int(0, i - 1)];
+    w.lockSessionsUpTo(q2, w.quarterSessCount(q2));          // 뒤 분기를 청구서 발행처럼 다 잠그고
+    w.unlockSessionsFrom(q1, 0);                              // 앞 분기만 4스텝에서 푼다
+    const overKeys = () => w.getBudgetOverruns().map(o => `${o.nm}|${o.kind}`);
+    const before = new Set(overKeys());
+    const cs = Object.keys(w.C).filter(c => w.C[c][q1] && w.E.some(e => e.q === q1 && e.course === c));
+    if (cs.length) {
+        const c = cs[fg.int(0, cs.length - 1)], up = fg.int(1, 10) * 20000;
+        w.commitState(() => { w.C[c][q1].t += up; });
+        const added = overKeys().filter(k => !before.has(k));
+        if (added.length) V.push({ code: 'A15-확정몫', msg: `${q2}분기를 잠근 채 ${q1}분기 ${c} 수강료를 ${up}원 올렸더니 새로 한도를 넘었다`, ctx: added.join(', ') });
+    }
+    w.SysSet.closedSess = JSON.parse(savedLocks);
+    w.C = JSON.parse(savedC);
+    w.save = savedSave;
     w.recomputeAll();
     return V;
 }
@@ -751,6 +786,7 @@ async function checkAll(seed, w) {
     return checkInvariants(w)
         .concat(checkOffsetInvariants(w))
         .concat(checkLockInvariants(seed, w))
+        .concat(checkFixedShareInvariants(seed, w))
         .concat(checkServiceInvariants(w))
         .concat(await checkBackupRoundTrip(w))
         .concat(checkPathEquivalence(seed))

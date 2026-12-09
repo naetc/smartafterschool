@@ -303,7 +303,23 @@ window.recaptureBaseline = function(e) {
     const stuId = window.uid(e.g, e.b, e.n, e.name);
     const group = window.E.filter(x => x.baseline && x.q === e.q && window.uid(x.g, x.b, x.n, x.name) === stuId);
     const keys = group.map(x => window.baselineChargeKey(x));
-    const sig = window.studentBaselineSig(e, group);
+    // 💡 [2026-12-09] credit: 이 분기 환불로 아껴 뒤 분기로 이월된 지원금. 엔진의 '확정 몫 지키기'가
+    //    뒤 분기 확정 몫을 이 가상 세계에서도 빼는데, 그 확정 몫에는 이 이월분을 쓴 것이 들어 있을 수 있다. 환불이 없던 세계라면
+    //    그 몫은 뒤 분기로 가지 않았으므로 그만큼 돌려준다. 그래야 아무것도 안 바꾸고 뒤 분기를 잠가도 baseline이 그대로다.
+    //    아낀 몫 = baseline − 실제로 재생하는 확정 몫(confirmedUse, 잠금 포함 — 진짜 세계 기준).
+    const credit = { c: 0, f: 0 };
+    if (!window.isRefundOffset(e.q, stuId)) {
+        const maxSess = window.quarterMaxSess(window.E.filter(x => x.q === e.q && window.uid(x.g, x.b, x.n, x.name) === stuId), e.q);
+        group.forEach(x => {
+            if (!x.frozenSplit) return;
+            const b = x.baseline, u = window.confirmedUse(stuId, x, window.recalcEnrollment(x), e.q, maxSess, false, false);
+            credit.c += Math.max(0, (b.tc + b.bc + (b.mc || 0)) - u.c);
+            credit.f += Math.max(0, (b.tf + b.bf + (b.mf || 0)) - u.f);
+        });
+    }
+    //    credit은 frozenSplit을 따라 바뀌므로 지문에 넣는다 — 바뀌면 다시 계산하고, resyncFrozenSplits(app-core.js)가
+    //    더 바뀌지 않을 때까지 되풀이한다(환불 강좌 자신의 수강료를 올리면 아낀 몫이 줄어든다 — 퍼즈 A15 seed 312).
+    const sig = window.studentBaselineSig(e, group) + `|${credit.c},${credit.f}`;
     // 청구액도, 이 학생의 계산 재료도 그대로면 baseline도 그대로다
     if (group.every((x, i) => x.baseline.chg === keys[i]) && window.__baselineSig.get(e) === sig) return;
     group.forEach(x => window.__baselineSig.set(x, sig));
@@ -323,7 +339,7 @@ window.recaptureBaseline = function(e) {
     //    둔다(이 분기 예산의 출발점).
     //    ⚠ closedSess에서 자료만 지우면 엔진은 그 차수를 "잠겼는데 이 강좌 자료 없음 = 0원"으로 친다.
     //      그래서 자료는 두고, 가상 실행 동안만 window.__cfOpenLocks가 가리키는 학생·분기를 '열린 차수'로 계산하게 한다.
-    window.__cfOpenLocks = { id: stuId, q: e.q };
+    window.__cfOpenLocks = { id: stuId, q: e.q, credit };
     group.forEach(x => { x.refunds = []; delete x.frozenSplit; delete x.baseline; });
     window.E.forEach(x => { if (window.uid(x.g, x.b, x.n, x.name) === stuId) window.recalcEnrollment(x); });
     let hs;
@@ -397,6 +413,44 @@ window.updateFrozenSplit = function(e) {
     e.frozenSplit = result;
 };
 
+// 💡 [2026-12-09] 그 분기 차수 수 = 그 학생 그 분기 강좌들의 시수 칸 수 중 가장 큰 값(autoRunSet 분기 루프의 maxSess와 같은 식)
+window.quarterMaxSess = function(es, q) {
+    let n = 0;
+    es.forEach(e => { const k = (window.C[e.course]?.[q]?.mh || '4,4,4').split(',').length; if (k > n) n = k; });
+    return n || 1;
+};
+// 💡 [2026-12-09] 한 등록(e)이 그 분기에 '확정 몫'으로 재생하는 지원금 { c: 초3, f: 자유 } (헌법 제5조).
+//    autoRunSet 분기 루프의 1번(잠긴 차수: 잠금 자료 그대로)·1-2번(이월 격리 환불 강좌: 열린 차수에 frozenSplit에서
+//    잠긴 몫을 뺀 나머지) 블록이 재생하는 값과 같다. 이월 몫은 안분 루프처럼 자유수강권을 먼저, 초3을 그 나머지로
+//    채우고 열린 차수 청구액을 넘지 않는다(감액 조정으로 청구액이 frozenSplit보다 작아진 강좌 — 퍼즈 A14 seed 1926).
+//    ignoreLocks: baseline 가상 계산처럼 그 분기 잠금을 열린 차수로 볼 때 · offset: 상계 지정(이월 격리 없음)
+window.confirmedUse = function(id, e, bs, q, maxSess, ignoreLocks, offset) {
+    const closed = window.SysSet.closedSess || {};
+    const k = { tc: 0, bc: 0, mc: 0, tf: 0, bf: 0, mf: 0 };
+    const mhArr = (window.C[e.course]?.[q]?.mh || '4,4,4').split(',').map(Number);
+    const firstActive = mhArr.findIndex(h => h > 0);
+    const open = { T: 0, B: 0, M: 0 };          // 열린 차수의 청구액(안분 루프와 같은 식)
+    for (let s = 0; s < maxSess; s++) {
+        const isLocked = !ignoreLocks && closed[`${q}_${s}`];
+        const d = isLocked && closed[`${q}_${s}`][`${id}_${e.course}`];
+        if (d) {
+            k.tc += d.cho3Amt; k.bc += d.cho3Bk; k.mc += (d.cho3Mt || 0);
+            k.tf += d.freeAmt; k.bf += d.freeBk; k.mf += (d.freeMt || 0);
+        }
+        if (isLocked || s >= mhArr.length) continue;
+        open.T += (bs.sessionT && bs.sessionT[s] !== undefined) ? bs.sessionT[s] : window.getSessSplit(bs.cT, s, mhArr);
+        if (s === firstActive) { open.B += bs.cB; open.M += (bs.cM || 0); }
+    }
+    let c = k.tc + k.bc + k.mc, f = k.tf + k.bf + k.mf;
+    const fs = !offset && e.frozenSplit && e.baseline ? e.frozenSplit : null;
+    if (fs) [['T', 'tc', 'tf'], ['B', 'bc', 'bf'], ['M', 'mc', 'mf']].forEach(([X, xc, xf]) => {
+        const uf = Math.min(Math.max(0, (fs[xf] || 0) - k[xf]), open[X]);
+        const uc = Math.min(Math.max(0, (fs[xc] || 0) - k[xc]), open[X] - uf);
+        f += uf; c += uc;
+    });
+    return { c, f };
+};
+
 // 💡 onlyId: 특정 학생 한 명만 계산하고 싶을 때 그 학생의 uid를 넘긴다.
 //    지원금 예산은 학생 단위로 완결돼 있어(core-rules.md 제1조) 학생끼리 서로 영향을 주지
 //    않으므로, 한 명만 돌려도 그 학생의 값은 전체를 돌린 것과 똑같이 나온다.
@@ -444,7 +498,26 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
         L.isC = L.items.some(it => window.isCho3Grade(it.e.g));
         const cTrans = L.items.find(it => it.e.transCho3Amt !== undefined)?.e.transCho3Amt;
         L.cTotal = L.isC ? ((cTrans !== undefined) ? cTrans : window.SysSet.cho3Annual) : 0;
-        L.spentC = 0; 
+        L.spentC = 0;
+    });
+
+    // 💡 [2026-12-09] 분기마다 확정된 몫(헌법 제5조) — 잠긴 차수의 지원금 + 이월로 격리한 환불 강좌의 지원금.
+    //    아래 분기 루프의 1번(잠금)·1-2번(환불 이월) 블록이 그 분기에서 재생하는 지원금과 같은 값이다.
+    //    분기 루프는 1분기부터 순서대로 나누면서 확정 몫을 그 분기 차례에야 빼므로, 뒤 분기가 확정된 채
+    //    앞 분기를 다시 계산하면(2분기를 잠근 채 1분기만 풀어 고침) 앞 분기가 뒤 분기 확정 몫까지 가져가
+    //    학생 한도를 넘었다(과다 청구). 그래서 각 분기는 '한도 − 쓴 돈 − 이 분기와 뒤 분기의 확정 몫'을
+    //    넘겨 받지 않는다(아래 '확정 몫 지키기'). 역순으로 다 풀면 뒤 분기 확정 몫이 없어 예전과 같다.
+    Object.keys(window.Ld).forEach(id => {
+        const L = window.Ld[id];
+        const closed = window.SysSet.closedSess || {};
+        L.fixed = {};
+        for (let q = 1; q <= 4; q++) {
+            const items = L.items.filter(it => it.e.q === q);
+            const maxSess = window.quarterMaxSess(items.map(it => it.e), q);
+            const offset = window.isRefundOffset(q, L.id);
+            const cfOpen = !!(window.__cfOpenLocks && window.__cfOpenLocks.id === L.id && window.__cfOpenLocks.q === q);
+            L.fixed[q] = items.reduce((a, it) => { const u = window.confirmedUse(L.id, it.e, it.bs, q, maxSess, cfOpen, offset); return { c: a.c + u.c, f: a.f + u.f }; }, { c: 0, f: 0 });
+        }
     });
 
     for (let curQ = 1; curQ <= 4; curQ++) {
@@ -708,9 +781,24 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
             };
 
             // 💡 육아기근로시간단축 대상 초3 학생은 예외적으로 자유수강권을 초3이용권보다 먼저 소진한다.
+            // 💡 [2026-12-09] 확정 몫 지키기: 이 분기에 새로 나눠 주는 지원금은 '한도 − 쓴 돈 − 이 분기와 뒤 분기의
+            //    확정 몫'까지만(맨 위 L.fixed 주석). 넘는 몫은 자부담이 된다. 초3 1·2분기는 상반기 한도와 연간 한도를 둘 다 본다.
+            //    남겨 둔 몫은 나누기가 끝나면 돌려놓는다 — 차수별 잔액 표시(remCho3/remFree)와 분기 잔액은 예전 그대로다.
+            //    baseline 가상 계산 중인 분기는 이 분기 환불로 이월됐던 몫(credit)을 돌려받는다(recaptureBaseline 주석) —
+            //    뒤 분기 확정 몫이 그 이월분을 쓴 것이라 환불이 없던 세계에서는 이 분기 몫이다(퍼즈 A14 seed 21).
+            const credit = (cfOpen() && window.__cfOpenLocks.credit) || { c: 0, f: 0 };
+            const fixedFrom = (to, k) => { let s = 0; for (let x = curQ; x <= to; x++) s += L.fixed[x][k]; return s; };
+            let guardC = L.cTotal - L.spentC - fixedFrom(4, 'c') + credit.c;
+            if (curQ <= 2) guardC = Math.min(guardC, curCho3Cap - L.spentC - fixedFrom(2, 'c') + credit.c);
+            const guardF = L.fTotal - L.spentF - fixedFrom(4, 'f') + credit.f;
+            const holdC = Math.max(0, L.cB - Math.max(0, guardC));
+            const holdF = Math.max(0, L.fB - Math.max(0, guardF));
+            L.cB -= holdC; L.fB -= holdF;
+
             const reverseOrder = L.isC && L.isF && L.reason === 'CHILDCARE_REDUCED';
             if (reverseOrder) { runFreeDeduction(); runCho3Deduction(); }
             else { runCho3Deduction(); runFreeDeduction(); }
+            L.cB += holdC; L.fB += holdF;
 
             // ---------------------------------------------------------
             // 📜 [헌법 제2조 적용] 연산 완료된 총액을 차수(Session)별로 안분
