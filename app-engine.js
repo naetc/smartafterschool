@@ -555,11 +555,13 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
                         || (ov.endQ > curQ)
                         || (ov.endQ === curQ && ov.endS >= firstActive);
                     it.freeBlockBM = !(startsAtOrBeforeBM && endsAtOrAfterBM);
-                    it.freeCeilT = ovMhArr.reduce((sum, h, sIdx) => {
-                        if (h <= 0) return sum;
-                        const sAmt = window.getSessSplit(it.cT, sIdx, ovMhArr);
-                        return sum + window.getFreeSessionEligible(sAmt, sIdx, ov, curQ, h);
-                    }, 0);
+                    // 💡 [2026-12-10] 분기 상한 = 차수별 실제 청구액(sessionT) 중 지원기간에 드는 몫의 합 — 아래 차수 안분(sessFreeElig)과
+                    //    같은 금액·같은 식이다. 예전에는 환불·조정 뒤 남은 총액을 시수 비율로 다시 나눠, 지원기간이 분기 중간에
+                    //    걸치면 상한이 어긋났다(2차수까지 지원되는 학생이 2차수에 포기·상계 → 남은 금액이 모두 지원 대상인데
+                    //    11,670원이 자부담, 퍼즈 A16 seed 534). 0시수(휴강) 차수도 건너뛰지 않는다 — 조정이 마지막 차수에 붙어
+                    //    휴강 차수에도 청구액이 있을 수 있다(퍼즈 seed 957).
+                    it.freeCeilT = ovMhArr.reduce((sum, h, sIdx) =>
+                        sum + window.getFreeSessionEligible(it.bs.sessionT[sIdx] || 0, sIdx, ov, curQ, h), 0);
                 } else {
                     it.freeBlockBM = false;
                     it.freeCeilT = it.cT;
@@ -729,8 +731,7 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
                 if (!(L.isF && list.length > 0 && L.fB > 0)) return;
                 const take = (sc, type) => {
                     // 이월 몫(fz)에는 자유수강권 분기 상한(freeCeilT)을 걸지 않는다 — 상한(fzCap = frozenSplit)이 이미 지원기간을 반영한
-                    // 값이다. freeCeilT는 지금 청구액을 시수 비율로 다시 나눠 구해 환불 뒤 차수 금액과 어긋나고, 걸면 환불하지 않은 앞 차수가
-                    // 자부담이 됐다(퍼즈 A16 seed 240: 4차수 포기 → 3차수 자유수강권 5,000 → 1,250). 예전에도 이월 몫은 이 상한을 거치지 않았다.
+                    // 값이다. 예전에도 이월 몫은 이 상한을 거치지 않았다(퍼즈 A16 seed 240).
                     if (type === 'T') { let d = Math.max(0, Math.min(L.fB, sc.rem_tT - sc.u_tc - sc.u_tf, fz ? Infinity : sc.freeCeilT - sc.u_tf, fzLim(sc, 'tf', fz))); sc.u_tf += d; L.fB -= d; }
                     if (type === 'B') { let d = sc.freeBlockBM ? 0 : Math.max(0, Math.min(L.fB, sc.rem_tB - sc.u_bc - sc.u_bf, fzLim(sc, 'bf', fz))); sc.u_bf += d; L.fB -= d; }
                     if (type === 'M') { let d = sc.freeBlockBM ? 0 : Math.max(0, Math.min(L.fB, sc.rem_tM - sc.u_mc - sc.u_mf, fzLim(sc, 'mf', fz))); sc.u_mf += d; L.fB -= d; }
