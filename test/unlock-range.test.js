@@ -81,3 +81,46 @@ test('[잠금 풀기 범위] 조정은 첫 차수부터 묻고 풀며, 바뀐 �
     w.commitState(() => adj(-50000, 0)(w));
     assert.ok(w.invoiceIssuePlan(4).corr.length > 0, '수강료 감액이 이전 차수 정정분으로(교육비 청구서는 수강료만 — 교재비는 수납요구서)');
 });
+
+// ── [2026-12-10] 환불이 그 차수보다 앞 차수의 청구액까지 바꾸는 경우 — 바뀌는 첫 차수부터 푼다 ──────────
+// 실제 화면 함수(addConsoleRef·delConsoleHist)로 넣고 지운다. 입력칸만 흉내 낸다.
+function fillRefund(w, v) {
+    const $0 = w.$;
+    w.val = id => (id in v ? String(v[id]) : '');
+    w.$ = id => (id in v ? { value: String(v[id]) } : ($0 ? $0(id) : null));
+    w.cActiveEIdx = 0; w.cEnrolls = [0]; w.document.querySelector = () => null;
+}
+const quit3 = { c_ref_idx: 2, c_ref_ty: 'STUDENT', c_ref_ah: 0, c_ref_bk_ty: 'NONE' };
+async function viaScreen(opts, input, before = () => {}) {
+    const locked = world({ ...opts, billed: 0 }), open = world({ ...opts, billed: 0 });
+    [locked, open].forEach(w => w.commitState(() => before(w)));
+    for (let N = 1; N <= 2; N++) locked.recordInvoiceIssue(4, N, [], null, null);
+    let asked = ''; locked.showConfirm = async m => { asked += m; return true; };
+    for (const w of [locked, open]) { fillRefund(w, input); await w.addConsoleRef(); }
+    return { locked, open, asked: () => asked };
+}
+[5, 6].forEach(g => test(`[잠금 풀기 범위] 3차수 포기 + 교재비 반환: 1차수 교재비까지 반영한다 (${g === 5 ? '자유수강권' : '일반'})`, async () => {
+    const { locked, open, asked } = await viaScreen({ g }, { ...quit3, c_ref_bk_ty: 'FULL' });
+    assert.equal(locked.E[0].refunds.length, 1);
+    assert.equal(view(locked), view(open));
+    assert.equal(locked.Hs[0].finB, 0, '예전: 자유수강권 학생은 교재비 자부담이 −20,000원');
+    assert.equal(locked.Hs[0].sessDetails[0].tB, 0);
+    assert.match(asked(), /1~2차수는 이미 청구/);
+}));
+test('[잠금 풀기 범위] 감액 조정 강좌의 마지막 차수 포기: 감액이 청구서에서 사라지지 않는다', async () => {
+    const { locked, open } = await viaScreen({ g: 6 }, quit3, adj(-10000, 0));
+    assert.equal(view(locked), view(open));
+    assert.equal(sessSum(locked), 90000, '수강료 120,000 − 조정 10,000 − 환불 40,000 + 교재비 20,000');
+});
+test('[잠금 풀기 범위] 교재비 반환 환불을 지워도 1차수 교재비가 되살아난다', async () => {
+    const { locked, open } = await viaScreen({ g: 5 }, { ...quit3, c_ref_bk_ty: 'FULL' });
+    for (let N = 1; N <= 3; N++) locked.recordInvoiceIssue(4, N, [], null, null);
+    for (const w of [locked, open]) await w.delConsoleHist('ref', 0, 0);
+    assert.equal(locked.E[0].refunds.length, 0);
+    assert.equal(view(locked), view(open));
+});
+test('[잠금 풀기 범위] 앞 차수가 안 바뀌는 환불은 예전처럼 그 차수부터만 푼다', async () => {
+    const { locked, asked } = await viaScreen({ g: 6 }, quit3);
+    assert.equal(asked(), '', '1~2차수만 청구했으니 3차수 포기는 묻지 않는다');
+    assert.equal(Object.keys(locked.SysSet.closedSess).join(), '4_0,4_1');
+});

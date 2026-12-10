@@ -23,6 +23,7 @@
      A9b 경로 동등성 — 환불 뒤 같은 학생의 다른 강좌를 편집(조정·요금표·개별공제)해도 결과가 같은가
      A14 잠금 불변 — 지금 금액 그대로 1~N차수를 잠가도(청구서 발행) 누구의 금액도 안 바뀌는가 (2026-12-02)
      A15 확정 몫 지키기 — 뒤 분기를 잠근 채 앞 분기만 풀어 수강료를 올려도 한도를 새로 넘지 않는가 (2026-12-09)
+     A16 잠금 풀기 범위 — 청구한 강좌를 고칠 때 앱이 정한 범위로 풀고 고친 결과 = 잠금 없이 고친 결과 (2026-12-09)
 
    [부가 서비스 불변식 — 계산 결과가 파일·백업으로 나갈 때] (2026-09-23 추가)
      엔진이 맞아도 행정실에 나가는 건 엑셀 파일이다. 2026-09-23에 교육비 청구서 파일이
@@ -77,18 +78,76 @@ function commitLike(w) {
 }
 
 const COURSE_NAMES = ['과학실험', '방송댄스', '쿠키클레이', '바이올린', '코딩', '축구', '한자'];
-// 💡 0이 섞인 패턴('4,0,4' 등)은 parseMh가 지금은 막지만, 구버전에서 만들어진 백업 파일이나
-//    손으로 고친 JSON에는 들어올 수 있다. 엔진이 그런 데이터에도 금액을 잃지 않는지 같이 본다.
+// 💡 0이 섞인 패턴('4,0,4' 등)은 휴강 차수다(2026-12-09부터 화면에서 입력할 수 있다).
+
+// ── 화면에서 입력할 수 있는 값 (2026-12-10 사용자 지적) ──────────────────────
+// ⚠ 테스트 데이터는 **실제 화면에서 입력할 수 있는 범위**에서만 만든다. 예전 생성기는 4시수 차수에 5시수 환불,
+//   휴강 차수 환불, 재료비를 안 쓰는 장부의 재료비, 화면에 없는 공제 순서, 1차수 없이 2차수만 잠금 등을 만들어
+//   2,000건 중 1,664건이 앱에 있을 수 없는 장부였다. 아래 값은 화면 코드와 같아야 하고, inputProblems가 지킨다.
+//   난수를 뽑는 횟수·순서는 그대로 두고 값만 화면 범위로 맞춘다(기록된 seed가 같은 학생·강좌를 가리키게).
+const PRIORITY_2D = ['T,B', 'B,T', 'T'];                             // 교재통합형: app-core.js renderPriorityOptions, 4스텝 개별공제
+const PRIORITY_3D = ['T,B,M', 'T,M,B', 'B,M,T', 'M,B,T', 'T'];       // 교재분리형(재료비 사용)
+const mhOf = (w, e) => w.C[e.course][e.q].mh.split(',').map(Number);
+// 환불 입력 화면이 허용하는 값으로 맞춘다: 휴강 차수는 못 고르고, 시수는 그 차수 시수까지, 재료비는 분리형만. 개시전은 차수·시수가 꺼진다.
+function screenRefund(w, e, r) {
+    const mh = mhOf(w, e), live = mh.map((h, k) => (h > 0 ? k : -1)).filter(k => k >= 0);
+    const sessIdx = r.ty === 'BEFORE' ? live[0] : (live.find(k => k >= r.sessIdx) ?? live[live.length - 1]);
+    return { ...r, sessIdx, ah: r.ty === 'BEFORE' ? 0 : Math.min(r.ah, mh[sessIdx]), bkRefAmtM: w.SysSet.accType === 'SEPARATED' ? (r.bkRefAmtM || 0) : 0 };
+}
+// 이미 포기 환불한 강좌에 같은·뒤 차수 환불을 또 넣는 것은 화면이 막는다(app-ui-settle.js refundOverlap).
+const refundBlocked = (w, e, r) => (w.refundOverlap(e, r.ty, r.sessIdx, r.bkRefTy) || {}).kind === 'block';
+// 장부에 화면에서 입력할 수 없는 값이 있으면 그 목록. 비어 있어야 한다(checkAll이 실패로 센다).
+function inputProblems(w) {
+    const P = [], is3D = w.SysSet.accType === 'SEPARATED', pri = is3D ? PRIORITY_3D : PRIORITY_2D, bad = (m, x) => P.push(`${m}: ${x}`);
+    if (w.SysSet.cho3H1Cap > w.SysSet.cho3Annual) bad('초3 상반기 한도 > 연간', w.SysSet.cho3H1Cap);
+    [w.SysSet.cho3Priority, w.SysSet.freePriority].forEach(v => { if (!pri.includes(v)) bad('화면에 없는 공제 순서', v); });
+    Object.keys(w.C).forEach(n => Object.values(w.C[n]).forEach(r => {
+        if (!w.parseMh(r.mh)) bad('차수별시수', r.mh);
+        if (!is3D && r.m) bad('재료비를 안 쓰는 장부의 재료비', n);
+        if ([r.t, r.b, r.m || 0].some(v => v < 0)) bad('음수 요금', n);
+        if (r.t !== r.instTot + r.mgmtTot) bad('수강료 ≠ 강사료 + 수용비', n);
+    }));
+    w.F.forEach(f => {
+        if (f.reason === 'CHILDCARE_REDUCED' && (f.endQ < f.startQ || (f.endQ === f.startQ && f.endSess < f.startSess))) bad('지원 종료가 시작보다 빠름', f.name);
+        if (f.transFreeAmt > w.SysSet.freeAnnual) bad('전입 한도 > 연간 한도', f.name);
+    });
+    w.E.forEach(e => {
+        const mh = mhOf(w, e), who = `${e.name} ${e.q}분기 ${e.course}`;
+        [e.overrideCho3, e.overrideFree].forEach(v => { if (v && !pri.includes(v)) bad('화면에 없는 개별공제', v); });
+        if (e.transCho3Amt !== undefined) {
+            if (!w.isCho3Grade(e.g) || e.transCho3Amt > w.SysSet.cho3Annual) bad('초3 전입 한도', who);
+            if (w.E.some(x => x.name === e.name && x.transCho3Amt !== e.transCho3Amt)) bad('초3 전입 한도가 등록마다 다름', who);
+        }
+        (e.refunds || []).forEach((r, i) => {
+            if (r.ty !== 'BEFORE' && !(mh[r.sessIdx] > 0)) bad('휴강·없는 차수 환불', who);
+            else if (r.ty !== 'BEFORE' && r.ah > mh[r.sessIdx]) bad('차수 시수보다 많은 환불', `${who} ${r.ah} > ${mh[r.sessIdx]}`);
+            if (!is3D && r.bkRefAmtM) bad('재료비를 안 쓰는 장부의 재료비 반환', who);
+            if (refundBlocked(w, { ...e, refunds: e.refunds.slice(0, i) }, r)) bad('화면이 막는 겹친 환불', who);
+        });
+        if (!is3D && (e.adjusts || []).some(a => a.amtM)) bad('재료비를 안 쓰는 장부의 재료비 조정', who);
+    });
+    Object.keys(w.SysSet.closedSess || {}).forEach(k => {
+        const [q, i] = k.split('_').map(Number);
+        if (i > 0 && !w.SysSet.closedSess[`${q}_${i - 1}`]) bad('앞 차수 없이 뒤 차수만 잠금', k);
+        if (i >= w.quarterSessCount(q)) bad('없는 차수 잠금', k);
+    });
+    return P;
+}
+const feeParts = t => { const inst = Math.round(t * 0.96 / 10) * 10; return { instTot: inst, mgmtTot: t - inst }; };
 const MH_PATTERNS = ['4,4,4', '4,3,3', '4,4,3', '3,3,3', '5,4,4', '4,4', '4', '4,0,4', '0,4,4', '4,4,0', '2,2,2,2', '11,11,11'];
 
 // ── 무작위 시나리오 생성 ────────────────────────────────────────────────
 function buildScenario(seed) {
     const g = makeGen(seed);
+    const priC = g.int(0, 4), priF = g.int(0, 4), deductMode = g.pick(['ITEM_FIRST', 'COURSE_FIRST']);
+    const is3D = g.chance(0.5);                                  // 회계 유형: 교재분리형이면 재료비를 쓴다
+    const PRI = is3D ? PRIORITY_3D : PRIORITY_2D;
     const w = freshEngine({
-        cho3Priority: g.pick(['T,B', 'B,T', 'T,B,M', 'B,M,T', 'M,T,B']),
-        freePriority: g.pick(['T,B', 'B,T', 'T,B,M', 'B,M,T', 'M,T,B']),
-        deductMode: g.pick(['ITEM_FIRST', 'COURSE_FIRST']),
-        useMaterialFee: g.chance(0.5),
+        accType: is3D ? 'SEPARATED' : 'INTEGRATED',
+        useMaterialFee: is3D,
+        cho3Priority: PRI[priC % PRI.length],
+        freePriority: PRI[priF % PRI.length],
+        deductMode,
         cho3Annual: g.pick([500000, 500000, 250000, 380000]),
         cho3H1Cap: 250000,
         freeAnnual: g.pick([600000, 600000, 300000, 450000]),
@@ -97,7 +156,8 @@ function buildScenario(seed) {
     //    써야 해서 화면 파일까지 같이 올린다. 규칙을 퍼즈 쪽에 베껴 쓰면 판별력이 사라진다.
     //    B군은 백업(app-db.js)과 서식(app-ui-export.js, app-utils.js)을 실제 함수로 만든다.
     //    파일을 더 올려도 난수를 뽑는 순서는 그대로라 기존 seed의 시나리오는 바뀌지 않는다.
-    }, ['app-db.js', 'app-ui-steps.js', 'app-ui-export.js', 'app-utils.js']);
+    //    A16은 잠긴 강좌를 고칠 때 푸는 범위(unlockForEdit·refundUnlockFrom)를 앱과 똑같이 써야 해서 4스텝 파일도 올린다.
+    }, ['app-db.js', 'app-ui-steps.js', 'app-ui-export.js', 'app-utils.js', 'app-ui-settle.js']);
 
     // 강좌 요금표(C) / 부서 마스터(M)
     const courses = [];
@@ -111,10 +171,10 @@ function buildScenario(seed) {
             const mh = g.pick(MH_PATTERNS);
             const t = g.int(0, 12) * 10000;
             const b = g.chance(0.6) ? g.int(0, 6) * 5000 : 0;
-            const m = g.chance(0.3) ? g.int(0, 4) * 3000 : 0;
-            const inst = Math.round(t * 0.96 / 10) * 10;
-            w.C[name][q] = { t, b, m, mh, instTot: inst, mgmtTot: t - inst, unit: g.pick([1, 1, 2]), isActive: true };
-            w.M[base][q] = { cnt: 2, inst_m: g.int(2, 4) * 10000, mgmt_m: 1000, b, unit: w.C[name][q].unit, mh };
+            const m0 = g.chance(0.3) ? g.int(0, 4) * 3000 : 0, m = is3D ? m0 : 0;
+            // 요금표는 부서 마스터와 따로 뽑는다 = 강좌 요금표를 직접 고친 강좌(_isAuto: false)
+            w.C[name][q] = { t, b, m, mh, ...feeParts(t), unit: g.pick([1, 1, 2]), isActive: true, _isAuto: false };
+            w.M[base][q] = { cnt: i + 1, m, inst_m: g.int(2, 4) * 10000, mgmt_m: 1000, b, unit: w.C[name][q].unit, mh };
         }
     }
 
@@ -129,22 +189,26 @@ function buildScenario(seed) {
             if (g.chance(0.25)) {   // 육아기 근로시간 단축 (차감순서 역전 + 지원기간 종료)
                 f.reason = 'CHILDCARE_REDUCED';
                 f.endQ = g.int(f.startQ, 4); f.endSess = g.int(0, 2); f.endHour = g.int(1, 4);
+                if (f.endQ === f.startQ) f.endSess = Math.max(f.endSess, f.startSess);
             }
-            if (g.chance(0.2)) f.transFreeAmt = g.int(0, 60) * 10000;   // 전학생 이관 잔액
+            if (g.chance(0.2)) f.transFreeAmt = Math.min(g.int(0, 60) * 10000, w.SysSet.freeAnnual);   // 전학생 이관 잔액
             w.F.push(f);
         }
 
+        let transCho3;
         for (let q = 1; q <= 4; q++) {
             courses.filter(() => g.chance(0.45)).forEach((cn, ci) => {
                 const e = {
                     q, ...st, course: cn, seq: ci, refunds: [], adjusts: [],
-                    overrideCho3: g.chance(0.2) ? g.pick(['T,B', 'B,T', 'M,T,B']) : null,
-                    overrideFree: g.chance(0.2) ? g.pick(['T,B', 'B,T', 'M,T,B']) : null,
+                    overrideCho3: g.chance(0.2) ? g.pick(PRI) : null,
+                    overrideFree: g.chance(0.2) ? g.pick(PRI) : null,
                 };
-                if (g.chance(0.08)) e.transCho3Amt = g.int(0, 50) * 10000;
+                if (g.chance(0.08)) transCho3 = Math.min(g.int(0, 50) * 10000, w.SysSet.cho3Annual);
                 w.E.push(e);
             });
         }
+        // 초3 전입 한도는 3스텝에서 초3 대상 학생에게만, 그 학생의 모든 등록에 함께 저장된다
+        if (transCho3 !== undefined && w.isCho3Grade(st.g)) w.E.filter(e => e.name === st.name).forEach(e => { e.transCho3Amt = transCho3; });
     }
 
     // 환불 — 실제 UI(addConsoleRef)와 똑같은 순서로 baseline/frozenSplit 파이프라인을 태운다.
@@ -154,14 +218,15 @@ function buildScenario(seed) {
         const mhLen = w.C[e.course][e.q].mh.split(',').length;
         for (let k = 0, n = g.int(1, 2); k < n; k++) {
             const bkRefTy = g.pick(['NONE', 'FULL', 'MANUAL']);
-            const r = {
+            const r = screenRefund(w, e, {
                 sessIdx: g.int(0, mhLen - 1),
                 ty: g.pick(['BEFORE', 'DISEASE', 'STUDENT']),
                 ah: g.int(0, 4),
                 bkRefTy,
                 bkRefAmt: bkRefTy === 'MANUAL' ? g.int(0, 5) * 5000 : 0,
                 bkRefAmtM: bkRefTy === 'MANUAL' ? g.int(0, 3) * 3000 : 0,
-            };
+            });
+            if (refundBlocked(w, e, r)) continue;
             w.captureEnrollmentBaseline(e);   // 반드시 push 이전에
             e.refunds.push(r);
             w.updateFrozenSplit(e);
@@ -184,6 +249,7 @@ function buildScenario(seed) {
         const rec = w.C[cn][q];
         rec.b = Math.max(0, rec.b + g.int(-2, 2) * 2000);
         rec.t = Math.max(0, rec.t + g.int(-2, 2) * 5000);
+        Object.assign(rec, feeParts(rec.t));
         commitLike(w);
     }
 
@@ -191,17 +257,10 @@ function buildScenario(seed) {
     if (g.chance(0.3)) {
         commitLike(w);
         const lockQ = g.int(1, 3), lockS = g.int(0, 1);
-        const bucket = {};
-        w.Hs.filter(h => h.q === lockQ).forEach(h => {
-            const sd = h.sessDetails[lockS];
-            if (!sd) return;
-            bucket[`${h.id}_${h.c}`] = {
-                cho3Amt: sd.tc, cho3Bk: sd.bc, cho3Mt: sd.mc,
-                freeAmt: sd.tf, freeBk: sd.bf, freeMt: sd.mf,
-                selfAmt: sd.finT, selfBk: sd.finB, selfMt: sd.finM,
-            };
-        });
-        w.SysSet.closedSess[`${lockQ}_${lockS}`] = bucket;
+        // 청구서 발행은 1차수부터 이어서 잠근다(app-core.js lockSessionsUpTo와 같은 sessLockSnapshot)
+        const n = Math.min(lockS + 1, w.quarterSessCount(lockQ));
+        const snaps = Array.from({ length: n }, (_, k) => w.sessLockSnapshot(lockQ, k));
+        snaps.forEach((x, k) => { w.SysSet.closedSess[`${lockQ}_${k}`] = x; });
     }
 
     // 환불 지원금 상계 지정(제6조 3의2, 2026-11-25) — 환불이 있는 학생·분기 일부를 상계로.
@@ -355,7 +414,7 @@ function checkFixedShareInvariants(seed, w) {
     const cs = Object.keys(w.C).filter(c => w.C[c][q1] && w.E.some(e => e.q === q1 && e.course === c));
     if (cs.length) {
         const c = cs[fg.int(0, cs.length - 1)], up = fg.int(1, 10) * 20000;
-        w.commitState(() => { w.C[c][q1].t += up; });
+        w.commitState(() => { const r = w.C[c][q1]; r.t += up; Object.assign(r, feeParts(r.t)); });
         const added = overKeys().filter(k => !before.has(k));
         if (added.length) V.push({ code: 'A15-확정몫', msg: `${q2}분기를 잠근 채 ${q1}분기 ${c} 수강료를 ${up}원 올렸더니 새로 한도를 넘었다`, ctx: added.join(', ') });
     }
@@ -363,6 +422,69 @@ function checkFixedShareInvariants(seed, w) {
     w.C = JSON.parse(savedC);
     w.save = savedSave;
     w.recomputeAll();
+    return V;
+}
+
+// ── [A16] 잠긴 강좌를 고칠 때 푸는 범위 (2026-12-09, 헌법 제5조 5항 · 제6조) ──────
+// 잠긴(청구한) 강좌를 고치면 시스템이 작업 종류로 풀 차수를 정한다 — 조정·개별공제·개시전 환불은 첫 차수부터,
+// 포기·일할 환불은 그 차수부터. 정한 범위가 모자라면 잠긴 차수가 옛 금액을 재생해 고친 금액이 청구서에 빠진다.
+// 그래서 "분기를 다 잠그고, 앱이 정한 범위로 풀고, 고친 결과 = 그 분기에 잠금이 없을 때 같은 작업의 결과"를 본다.
+// 같은 seed로 장부를 두 벌 만들어 비교한다. 다른 분기의 잠금은 두 벌이 같다.
+// ⚠ 별도 난수열(시나리오 seed와 독립) — 기존 seed의 시나리오를 바꾸지 않는다.
+// bk: 환불에 함께 넣는 교재비 반환. checkAll은 'NONE'과 반환이 있는 경우를 각각 검사한다(같은 시나리오·같은 작업).
+async function checkUnlockRangeInvariants(seed, bk = 'NONE') {
+    const V = [];
+    const ug = makeGen(seed * 32452843 + 5);
+    const a = buildScenario(seed), b = buildScenario(seed);
+    [a, b].forEach(w => { w.save = () => {}; w.showConfirm = async () => true; w.showAlert = () => {}; w.logActivity = () => {}; });
+    const qs = [1, 2, 3, 4].filter(q => a.E.some(e => e.q === q) && a.quarterSessCount(q) > 0);
+    if (!qs.length) return V;
+    const q = ug.pick(qs);
+    const idx = a.E.map((e, i) => (e.q === q ? i : -1)).filter(i => i >= 0);
+    const i = ug.pick(idx);
+    // ⚠ 앱에서 만들 수 있는 입력만 쓴다(2026-12-09 사용자 지적 — 처음엔 화면에서 못 만드는 입력으로 실패를 냈다):
+    //   · 환불 차수는 시수가 있는 차수, 시수(ah)는 그 차수 시수까지(4스텝 환불 입력의 시수 목록과 같은 범위)
+    //   · 일할 단가는 부서 마스터에서 오므로, 마스터를 요금표 수강료와 맞춘다(앱은 요금표를 마스터에서 만든다).
+    //     시나리오는 둘을 따로 뽑아 단가 × 시수가 그 차수 청구액을 넘는, 앱에서는 수동 요금 수정 없이는 없는 장부가 된다.
+    const mhArr = a.C[a.E[i].course][q].mh.split(',').map(Number);
+    const live = mhArr.map((h, k) => (h > 0 ? k : -1)).filter(k => k >= 0);
+    const kind = ug.pick(['adjT', 'adjB', 'override', 'BEFORE', 'STUDENT', 'DISEASE']);
+    const amt = ug.int(-6, 4) * 10000 || 10000, sIdx = live.length ? ug.pick(live) : 0, ah = ug.int(0, mhArr[sIdx] || 0);
+    const ov = ug.pick(a.SysSet.accType === 'SEPARATED' ? PRIORITY_3D : PRIORITY_2D);
+    // 교재비 반환도 함께 넣어 본다 — 첫 차수에 청구한 금액이라 환불 차수보다 앞을 바꾼다(2026-12-10)
+    const isRefund = ['BEFORE', 'STUDENT', 'DISEASE'].includes(kind);
+    if (bk !== 'NONE' && !isRefund) return V;               // 환불이 아니면 교재비 반환 없는 검사와 똑같다
+    const newRefund = screenRefund(a, a.E[i], { ty: kind, sessIdx: sIdx, ah, bkRefTy: bk, bkRefAmt: bk === 'MANUAL' ? 3000 : 0, bkRefAmtM: bk === 'MANUAL' ? 1000 : 0 });
+    if (isRefund && refundBlocked(a, a.E[i], newRefund)) return V;   // 화면이 막는 환불은 검사하지 않는다
+    const edit = w => {
+        const e = w.E[i];
+        if (kind === 'adjT') e.adjusts.push({ title: '조정', amtT: amt, amtB: 0, amtM: 0 });
+        else if (kind === 'adjB') e.adjusts.push({ title: '조정', amtT: 0, amtB: Math.round(amt / 5), amtM: 0 });
+        else if (kind === 'override') { e.overrideCho3 = ov; e.overrideFree = ov; }
+        else {
+            w.captureEnrollmentBaseline(e);
+            e.refunds.push({ ...newRefund });
+            w.updateFrozenSplit(e);
+        }
+    };
+    // 두 벌 모두 그 분기의 기존 잠금을 지운다. b만 그 분기를 다 잠갔다가 앱이 정한 범위로 푼다.
+    [a, b].forEach(w => {
+        Object.keys(w.SysSet.closedSess).filter(k => k.startsWith(q + '_')).forEach(k => delete w.SysSet.closedSess[k]);
+        const c = w.C[w.E[i].course][q], m = (w.M[w.E[i].course.replace(/\([A-Z]\)$/, '')] || {})[q];
+        const hours = c.mh.split(',').map(Number).reduce((x, y) => x + y, 0);
+        if (m && hours > 0) { m.inst_m = Math.floor(c.t / hours * (c.unit || 1) * 4 / 10) * 10; m.mgmt_m = 0; }
+        w.recomputeAll();
+    });
+    b.lockSessionsUpTo(q, b.quarterSessCount(q));
+    const from = kind.startsWith('adj') || kind === 'override' ? null : b.refundUnlockFrom(q, b.E[i].course, kind, sIdx, [{ e: b.E[i], refunds: [...b.E[i].refunds, newRefund] }]);
+    if (from === null) await b.unlockForEdit(q, b.E[i].course, '조정'); else await b.askUnlock(q, from, '환불');
+    a.commitState(() => edit(a)); b.commitState(() => edit(b));
+    const sess = h => Object.entries(h.sessDetails || {}).map(([k, d]) => [k, d.tT, d.tB, d.tM || 0, d.tc, d.bc, d.mc || 0, d.tf, d.bf, d.mf || 0, d.finT, d.finB, d.finM || 0])
+        .filter(r => r.slice(1).some(v => v));
+    const view = w => w.Hs.map(h => JSON.stringify([h.nm, h.q, h.c, h.tc, h.bc, h.mc || 0, h.tf, h.bf, h.mf || 0, h.finT, h.finB, h.finM || 0, sess(h)]));
+    const va = view(a), vb = view(b);
+    const diff = va.findIndex((x, k) => x !== vb[k]);
+    if (diff >= 0 || va.length !== vb.length) V.push({ code: 'A16-잠금풀기범위', msg: `${q}분기를 잠근 뒤 ${a.E[i].course} ${kind}${kind.startsWith('adj') ? ' ' + amt : ''}${['BEFORE', 'STUDENT', 'DISEASE'].includes(kind) ? ' ' + (sIdx + 1) + '차수' + (bk !== 'NONE' ? ' +교재비 반환 ' + bk : '') : ''}: 풀고 고친 결과가 잠금 없이 고친 결과와 다르다`, ctx: diff >= 0 ? JSON.parse(va[diff]).slice(0, 3).join(' ') : '줄 수 다름' });
     return V;
 }
 
@@ -483,9 +605,7 @@ function checkInvariants(w) {
     //   override로 적은 상태"다. 둘 다 같은 override 경로를 타야 순수하게 '시점 규칙'만 비교된다.
     //   (override 없음 ↔ 그와 같은 뜻의 명시 override는 지금 엔진에서 완전히 같지는 않다.
     //    freeCeilT가 차수별 몫을 더해 만드는데, mh의 마지막 차수 시수가 0이면(예 '4,4,0')
-    //    나머지를 떠안는 그 차수를 건너뛰어 상한이 10원쯤 모자라진다. seed 3703에서 잡혔다.
-    //    지금 앱에서는 만들 수 없는 mh이고 실 운영 백업에도 없어서 별건으로 남겨둔다.
-    //    여기서 그 차이까지 같이 보면 시점 규칙의 회귀를 가려버린다.)
+    //    나머지를 떠안는 그 차수를 건너뛰어 상한이 10원쯤 모자랐다(seed 3703) — 2026-12-10에 고쳤다.)
     if (typeof w.freeCourseDefaultTiming === 'function' && w.F.length && w.E.length) {
         const origCourses = w.F.map(f => f.courses);
         const view = () => JSON.stringify(w.Hs.map(h => [h.q, h.id, h.c, h.tc, h.bc, h.mc, h.tf, h.bf, h.mf, h.finT, h.finB, h.finM]));
@@ -784,9 +904,12 @@ async function checkBackupRoundTrip(w) {
 
 async function checkAll(seed, w) {
     return checkInvariants(w)
+        .concat(inputProblems(w).map(m => ({ code: 'H1-입력범위', msg: '화면에서 입력할 수 없는 테스트 데이터 — 생성기를 고칠 것', ctx: m })))
         .concat(checkOffsetInvariants(w))
         .concat(checkLockInvariants(seed, w))
         .concat(checkFixedShareInvariants(seed, w))
+        .concat(await checkUnlockRangeInvariants(seed))
+        .concat(await checkUnlockRangeInvariants(seed, seed % 2 ? 'FULL' : 'MANUAL'))
         .concat(checkServiceInvariants(w))
         .concat(await checkBackupRoundTrip(w))
         .concat(checkPathEquivalence(seed))
@@ -1017,5 +1140,5 @@ if (require.main === module) {
     main.then(n => { process.exitCode = n ? 1 : 0; });
 }
 
-module.exports = { checkOtherEditPathEquivalence, buildOtherEditScenario, buildScenario, checkInvariants, checkOffsetInvariants, checkServiceInvariants, checkBackupRoundTrip, checkAll,
+module.exports = { PRIORITY_2D, PRIORITY_3D, screenRefund, refundBlocked, inputProblems, checkUnlockRangeInvariants, checkOtherEditPathEquivalence, buildOtherEditScenario, buildScenario, checkInvariants, checkOffsetInvariants, checkServiceInvariants, checkBackupRoundTrip, checkAll,
     checkPathEquivalence, dumpScenario, runFuzz };

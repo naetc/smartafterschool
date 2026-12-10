@@ -18,9 +18,28 @@ window.isFullyLocked = function(q, cName) {
 //      개별공제는 첫 차수의 교재비 지원까지 바꾸는데 그 차수가 잠긴 채 재생돼, 분기 청구액은 줄었는데 차수별 청구서와
 //      정정분에는 빠지지 않았다(과다 청구). 어느 차수가 바뀌는지 미리 짐작하지 않는다 — 짐작이 엔진과 어긋나면 조용히 틀린다.
 window.unlockForEdit = function(q, cName, what) { return window.askUnlock(q, 0, what); };
-// 환불이 바꾸는 가장 앞 차수: 개시전(전액)은 분기 수강료 전체를 앞 차수부터 빼므로 첫 차수부터, 포기·일할은 그 차수부터
-// (2026-12-09 전에는 개시전도 마지막 차수만 풀거나, 일부만 잠겼으면 아예 안 풀었다 — 위와 같은 과다 청구)
-window.refundUnlockFrom = function(q, cName, ty, sIdx) { return ty === 'BEFORE' ? 0 : sIdx; };
+// 환불을 넣거나 지울 때 풀 가장 앞 차수: 개시전(전액)은 첫 차수, 포기·일할은 그 차수. 단, **더 앞 차수의 청구액이 바뀌면 그 차수부터.**
+//   edits: [{ e, refunds }] — 고칠 등록과 '고친 뒤'의 환불 목록(일괄 환불은 여러 명).
+//   💡 [2026-12-10] 예전에는 작업 종류만 보고 정해서, 앞 차수 금액이 바뀌어도 그 차수가 잠긴 채 옛 금액을 재생했다.
+//     · 교재비·재료비 반환: 첫 차수에 청구한 금액이라, 3차수 포기에 교재비 반환을 함께 넣으면 청구서에서 빠지고
+//       지원금으로 낸 교재비는 자부담이 음수가 됐다(분기 0원인데 잠긴 1차수가 지원 20,000원을 재생 → 자부담 −20,000원).
+//     · 감액 조정이 있는 강좌: 환불로 마지막 차수가 0원이 되면 감액이 앞 차수로 옮겨 가는데 빠지지 않았다(퍼즈 A16 seed 146).
+//   어느 차수가 바뀌는지는 짐작하지 않고 엔진(recalcEnrollment)으로 고치기 전·후의 차수별 청구액을 구해 비교한다.
+function sessCharges(e, refunds) {
+    const r = window.recalcEnrollment(JSON.parse(JSON.stringify({ ...e, refunds })));   // 사본 — 원본 환불 금액을 건드리지 않는다
+    const mh = String((window.C[e.course] && window.C[e.course][e.q] && window.C[e.course][e.q].mh) || '4,4,4').split(',').map(Number);
+    const first = mh.findIndex(h => h > 0);                                             // 교재비·재료비를 청구하는 차수(엔진과 같은 순번)
+    return r.sessionT.map((t, i) => [t, i === first ? r.cB : 0, i === first ? r.cM : 0].join());
+}
+window.refundUnlockFrom = function(q, cName, ty, sIdx, edits = []) {
+    let from = ty === 'BEFORE' ? 0 : sIdx;
+    edits.forEach(({ e, refunds }) => {
+        const before = sessCharges(e, e.refunds || []), after = sessCharges(e, refunds);
+        const i = before.findIndex((x, k) => x !== after[k]);
+        if (i >= 0 && i < from) from = i;
+    });
+    return from;
+};
 
 window.setFilt = function(f) { 
     window.s4_filt = f; 
@@ -894,7 +913,8 @@ window.addConsoleRef = async function() {
     const mode = consoleRefMode();
     const { refund: draft } = readConsoleRefund(e);
     const { refund, tyNm } = readConsoleRefund(e);
-    if (!(await window.askUnlock(e.q, window.refundUnlockFrom(e.q, e.course, refund.ty, si), `${e.name} ${e.course} 환불`))) return;
+    const from = window.refundUnlockFrom(e.q, e.course, refund.ty, si, [{ e, refunds: [...(e.refunds || []), refund] }]);
+    if (!(await window.askUnlock(e.q, from, `${e.name} ${e.course} 환불`))) return;
 
     // 💡 [2026-11-25] 이월/상계를 환불과 함께 정한다. 상계를 고르면(또는 이 학생 분기의 지정을
     //    바꾸면) 환불한 강좌 말고도 바뀌는 강좌를 먼저 보여 주고 확인을 받는다.
@@ -1005,7 +1025,7 @@ window.saveConsoleRule = async function() {
 // 강좌콘솔의 "강좌 처리 이력"에서는 그 줄이 속한 등록의 window.E 인덱스를 직접 넘겨서 재사용한다.
 window.delConsoleHist = async function(ty, idx, eIdx = window.cActiveEIdx) {
     const e = window.E[eIdx];
-    const from = ty === 'ref' ? window.refundUnlockFrom(e.q, e.course, e.refunds[idx].ty, e.refunds[idx].sessIdx || 0) : 0;
+    const from = ty === 'ref' ? window.refundUnlockFrom(e.q, e.course, e.refunds[idx].ty, e.refunds[idx].sessIdx || 0, [{ e, refunds: e.refunds.filter((_, i) => i !== idx) }]) : 0;
     if (!(await window.askUnlock(e.q, from, `${e.name} ${e.course} ${ty === 'ref' ? '환불' : '조정'} 이력 삭제`))) return;
 
     if (ty === 'adj' && e.adjusts[idx].title.includes('[예외설정]')) {
@@ -1444,12 +1464,11 @@ window.previewBulkRef = function() {
     const bkAmt = bkTy === 'MANUAL' ? window.num(window.val('bulk_ref_bk_amt')) : 0;
     const bkAmtM = (is3D && bkTy === 'MANUAL') ? window.num(window.val('bulk_ref_bk_amt_m')) : 0;
 
-    let totT = 0, totB = 0, totM = 0, cnt = 0, skipLocked = 0;
+    let totT = 0, totB = 0, totM = 0, cnt = 0;
     checkedBoxes.forEach(chk => {
         const eId = chk.value;
         window.E.filter(e => window.uid(e.g, e.b, e.n, e.name) === eId && e.q === window.curCrsQ && (window.curCrsIsExact ? e.course === window.curCrsName : e.course.startsWith(window.curCrsName)))
             .forEach(e => {
-                if (ty !== 'BEFORE' && window.SysSet.closedSess && window.SysSet.closedSess[`${e.q}_${sIdx}`]) skipLocked++;
                 const mockE = JSON.parse(JSON.stringify(e));
                 mockE.refunds.push({ sessIdx: sIdx, ty, ah, reqBk: false, bkRefTy: bkTy, bkRefAmt: bkAmt, bkRefAmtM: bkAmtM });
                 window.recalcEnrollment(mockE);
@@ -1461,7 +1480,8 @@ window.previewBulkRef = function() {
     let msg = `대상 ${cnt}명 예상 환불액: 수강료 ${window.fmt(totT)}원 / 교재비 ${window.fmt(totB)}원`;
     if (is3D) msg += ` / 재료비 ${window.fmt(totM)}원`;
     msg += ` (총 ${window.fmt(totT + totB + totM)}원)`;
-    if (skipLocked > 0) msg += `<br><span class="text-warning small">⚠ ${sIdx + 1}차수는 청구해서 잠겨 있습니다. 적용하면 ${sIdx + 1}차수부터 풀지 묻습니다.</span>`;
+    const from = window.refundUnlockFrom(window.curCrsQ, window.curCrsName, ty, sIdx, bulkRefundEdits(bulkRefundItems()));
+    if (window.SysSet.closedSess && window.SysSet.closedSess[`${window.curCrsQ}_${from}`]) msg += `<br><span class="text-warning small">⚠ ${from + 1}차수는 청구해서 잠겨 있습니다. 적용하면 ${from + 1}차수부터 풀지 묻습니다.</span>`;
     preview.innerHTML = `<i class="bi bi-lightbulb-fill text-warning"></i><span>${msg}</span>`;
     window.previewBulkRefMode();
 };
@@ -1482,6 +1502,11 @@ function bulkRefundItems() {
             .forEach(e => items.push({ e, refund: { sessIdx: sIdx, ty, ah, reqBk: false, bkRefTy: bkTy, bkRefAmt: bkAmt, bkRefAmtM: bkAmtM, rt: 0, rb: 0, rm: 0 } }));
     });
     return items;
+}
+// 일괄 환불이 실제로 넣을 환불(이미 포기한 학생의 겹치는 환불은 뺀다 — applyBulkRefund와 같은 기준)
+function bulkRefundEdits(items) {
+    return items.filter(({ e, refund: r }) => (window.refundOverlap(e, r.ty, r.sessIdx, r.bkRefTy) || {}).kind !== 'block')
+        .map(({ e, refund }) => ({ e, refunds: [...(e.refunds || []), refund] }));
 }
 function bulkOffsetSummary(items) {
     const keep = window.previewRefundOutcome(items, 'keep');
@@ -1526,7 +1551,8 @@ window.applyBulkRefund = async function() {
     const bkAmt = bkTy === 'MANUAL' ? window.num(window.val('bulk_ref_bk_amt')) : 0;
     const bkAmtM = (is3D && bkTy === 'MANUAL') ? window.num(window.val('bulk_ref_bk_amt_m')) : 0;
 
-    if (!(await window.askUnlock(window.curCrsQ, window.refundUnlockFrom(window.curCrsQ, window.curCrsName, ty, sIdx), `${window.curCrsName} 일괄 환불`))) return;
+    const from = window.refundUnlockFrom(window.curCrsQ, window.curCrsName, ty, sIdx, bulkRefundEdits(bulkRefundItems()));
+    if (!(await window.askUnlock(window.curCrsQ, from, `${window.curCrsName} 일괄 환불`))) return;
 
     let tyNm = '';
     if (ty === 'BEFORE') tyNm = '개시전(전액)';

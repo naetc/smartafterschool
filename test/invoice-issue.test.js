@@ -24,10 +24,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { freshEngine, backupText, simulateRestore, simulateReload } = require('./harness');
 
-const FILES = ['app-db.js', 'app-utils.js', 'app-ui-export.js', 'app-xlsx.js', 'app-issue.js'];
+const FILES = ['app-db.js', 'app-utils.js', 'app-ui-export.js', 'app-xlsx.js', 'app-issue.js', 'app-ui-settle.js'];
 function stub(w) {
     w.save = () => {}; w.logActivity = () => {}; w.showAlert = msg => { w.alerts.push(msg); }; w.showToast = () => {};
     w.alerts = [];
+    w.renderSetTabs = () => {};                  // 4스텝 화면은 그리지 않는다
     w.APP_VERSION = 'test';
     w.downloads = [];
     w.XL.download = (model, name) => { w.downloads.push({ name, model: JSON.parse(JSON.stringify(model)) }); return Promise.resolve(); };
@@ -166,10 +167,14 @@ test('[V4] 무작위 편집·잠금 풀기·청구서 발행을 섞어도 발행
                 await w.askUnlock(q, s, '무작위');
             } else if (x < 8) {
                 const c = courses[rnd(3)], s = rnd(3);
-                if (await w.askUnlock(q, s, '환불')) sessRefund(w, c, s, 1 + rnd(3), q);
+                const ah = 1 + rnd(3), e = enr(w, c, q);
+                // 화면과 같게: 이미 포기한 강좌의 겹친 환불은 막고, 앱이 정한 차수부터 푼다(2026-12-10)
+                const blocked = (w.refundOverlap(e, 'STUDENT', s, 'NONE') || {}).kind === 'block';
+                const from = w.refundUnlockFrom(q, c, 'STUDENT', s, [{ e, refunds: [...e.refunds, { sessIdx: s, ty: 'STUDENT', ah, bkRefTy: 'NONE' }] }]);
+                if (!blocked && await w.askUnlock(q, from, '환불')) sessRefund(w, c, s, ah, q);
             } else {
                 const c = courses[rnd(3)];
-                if (await w.askUnlock(q, w.quarterSessCount(q) - 1, '조정')) adjust(w, c, [-20000, -5000, 10000][rnd(3)], q);
+                if (await w.unlockForEdit(q, c, '조정')) adjust(w, c, [-20000, -5000, 10000][rnd(3)], q);
             }
             // 잠금은 늘 1차수부터 이어져 있다
             [3, 4].forEach(qq => {

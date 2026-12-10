@@ -1,16 +1,16 @@
 // A16 한 seed 추적: 테스트 본문을 그대로 쓰고, 고치기 직전·직후 상태를 붙잡는다(합성 데이터)
-const root = require('path').resolve(process.argv[2]), seed = +process.argv[3];
+const root = require('path').resolve(process.argv[2]), seed = +process.argv[3], bk = process.argv[4] || 'NONE';   // 교재비 반환: NONE(기본)·FULL·MANUAL
 const fz = require(root + '/test/fuzz-engine.js');
 const src = require('fs').readFileSync(root + '/test/fuzz-engine.js', 'utf8');
 let body = src.slice(src.indexOf('async function checkUnlockRangeInvariants'), src.indexOf('// ── 불변식(어떤 입력에도'));
 body = body.replace("a.commitState(() => edit(a)); b.commitState(() => edit(b));",
   "const pre = { e: JSON.parse(JSON.stringify(a.E[i])), hs: a.Hs.map(h => ({ c: h.c, id: h.id, q: h.q, sd: JSON.parse(JSON.stringify(h.sessDetails)) })), locks: JSON.parse(JSON.stringify(b.SysSet.closedSess)) };\n    a.commitState(() => edit(a)); b.commitState(() => edit(b));")
   .replace("const va = view(a), vb = view(b);", "return { a, b, i, q, kind, sIdx, ah, amt, ov, pre };");
-const run = new Function('makeGen', 'buildScenario', body + '; return checkUnlockRangeInvariants;');
+const run = new Function('makeGen', 'buildScenario', 'PRIORITY_2D', 'PRIORITY_3D', 'screenRefund', 'refundBlocked', body + '; return checkUnlockRangeInvariants;');
 function makeGen(a){let t=a>>>0;const r=()=>{t+=0x6D2B79F5;let x=t;x=Math.imul(x^(x>>>15),x|1);x^=x+Math.imul(x^(x>>>7),x|61);return((x^(x>>>14))>>>0)/4294967296;};const int=(lo,hi)=>lo+Math.floor(r()*(hi-lo+1));return{int,pick:arr=>arr[int(0,arr.length-1)],chance:p=>r()<p};}
 const f = v => (v || 0).toLocaleString();
 (async () => {
-  const { a, b, i, q, kind, sIdx, ah, amt, ov, pre } = await run(makeGen, fz.buildScenario)(seed);
+  const { a, b, i, q, kind, sIdx, ah, amt, ov, pre } = await run(makeGen, fz.buildScenario, fz.PRIORITY_2D, fz.PRIORITY_3D, fz.screenRefund, fz.refundBlocked)(seed, bk);
   const e = a.E[i], id = a.uid(e.g, e.b, e.n, e.name);
   const c = a.C[e.course][q], m = (a.M[e.course.replace(/\([A-Z]\)$/, '')] || {})[q] || {};
   const unit = c.unit || m.unit || 1, unitFee = Math.ceil(((m.inst_m || 0) + (m.mgmt_m || 0)) / (unit * 4) / 10) * 10;
