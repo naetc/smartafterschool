@@ -217,6 +217,17 @@ window.startTutorial = async function() {
     await window.startGateway('SANDBOX');
 };
 
+// 빈 장부의 [시작하기]에서 회계 유형을 고른다 — 환경설정 0번과 같은 값이다.
+window.homePickAccType = function(t) {
+    if (window.isAccTypeLocked() || (window.SysSet.accType || 'INTEGRATED') === t) return;
+    window.commitState(() => window.applyAccType(t), null, `회계 유형 선택: ${window.accTypeLabel(t)}`);
+    if (typeof window.updateSettingsBadge === 'function') window.updateSettingsBadge();
+    if (typeof window.renderStaticHeaders === 'function') window.renderStaticHeaders();
+    window.renderHome();
+};
+// 홈의 [백업 파일로 복구] = 오른쪽 위 [복구]
+window.homeRestore = function() { const f = window.$('restoreFile'); if (f) f.click(); };
+
 window.renderHome = function() {
     const $ = window.$;
     if (!$('homePane')) return;
@@ -236,13 +247,15 @@ window.renderHome = function() {
     $('homeStart').innerHTML = (!sandbox && empty)
         ? `<div class="card border-primary mb-3"><div class="card-header bg-primary text-white fw-bold"><i class="bi bi-rocket-takeoff-fill"></i> 우리 학교 장부 시작하기</div>
             <div class="card-body">
-              <div class="mb-2"><span class="badge bg-primary me-1">1</span> 회계 유형: <strong>${esc(window.accTypeLabel(window.SysSet.accType))}</strong>
-                <button class="btn btn-sm btn-outline-secondary py-0 ms-1" onclick="openSettings()"><i class="bi bi-gear-fill"></i> 환경설정에서 바꾸기</button>
-                <div class="small text-danger ms-4 mt-1">부서를 등록하기 전에 정해 주세요. 부서를 등록한 뒤에는 바꿀 수 없습니다.</div></div>
+              <div class="mb-2"><span class="badge bg-primary me-1">1</span> 교재비와 별도로 <strong>재료비</strong>를 따로 받나요?
+                <span class="btn-group ms-1" role="group">${[['INTEGRATED', '아니요'], ['SEPARATED', '네, 따로 받아요']].map(([v, t]) =>
+                    `<button class="btn btn-sm py-0 ${(window.SysSet.accType || 'INTEGRATED') === v ? 'btn-primary fw-bold' : 'btn-outline-primary'}" aria-pressed="${(window.SysSet.accType || 'INTEGRATED') === v}" onclick="homePickAccType('${v}')">${t}</button>`).join('')}</span>
+                <div class="small text-muted ms-4 mt-1">지금 회계 유형: ${esc(window.accTypeLabel(window.SysSet.accType))} — 부서를 등록한 뒤에는 바꿀 수 없습니다.</div></div>
               <div class="mb-3"><span class="badge bg-primary me-1">2</span> 1스텝에서 부서를 등록하면 장부가 시작됩니다.
                 <button class="btn btn-sm btn-primary py-0 ms-1 fw-bold" onclick="goStep(1)">1스텝으로 가기 <i class="bi bi-arrow-right"></i></button></div>
               <div class="small text-muted border-top pt-2">처음이라면 <button class="btn btn-sm btn-outline-primary py-0" onclick="startTutorial()"><i class="bi bi-play-circle"></i> 튜토리얼로 먼저 체험하기</button> — 가상 데이터로 연습하고, 마치면 이 화면으로 돌아옵니다.
-              · 다른 PC에서 쓰던 장부가 있으면 오른쪽 위 <strong>[복구]</strong>로 백업 파일을 불러오세요.</div>
+              </div>
+              <div class="small text-muted mt-2">쓰던 장부가 있다면 <button class="btn btn-sm btn-outline-dark py-0" onclick="homeRestore()"><i class="bi bi-upload"></i> 백업 파일로 복구</button> — PC를 바꾸거나 인터넷 기록을 지우면 장부가 비어 보입니다.</div>
             </div></div>`
         : '';
 

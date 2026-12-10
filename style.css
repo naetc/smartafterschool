@@ -270,3 +270,20 @@ tr.total-row .text-warning {
 .home-hint { background: #e7f1ff; color: #0a58ca; border: 1px solid #b6d4fe; font-weight: 600; }
 /* 💡 [2026-12-09] 동명이인 뱃지 — 학생 이름 옆에 늘(app-core.js homonymBadge) */
 .homonym-badge { background: #e7f1ff; color: #0a58ca; border: 1px solid #b6d4fe; font-weight: 600; font-size: .68rem; vertical-align: middle; }
+
+/* 처음 온 사람의 첫 화면과 예시 학교 둘러보기(app-welcome.js) */
+#welcomePane { max-width: 900px; margin: 6vh auto 0; }
+#tourBar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1900; background: #0b3d91; color: #fff; padding: .75rem 1.25rem; box-shadow: 0 -4px 16px rgba(0,0,0,.25); word-break: keep-all; }
+#tourBar .tour-btns .btn { white-space: nowrap; }
+#tourBar .tour-line { display: flex; gap: .6rem; line-height: 1.5; }
+#tourBar .tour-who { flex: 0 0 9.2em; font-weight: bold; opacity: .85; }
+body.tour { padding-bottom: 170px; }
+body.tour .modal { padding-bottom: 150px; }
+#welcomeBody td, #welcomeBody th { text-align: left; word-break: keep-all; }
+/* 예시에서는 쓸 일이 없는 것을 가린다: 홈 탭, 저장·백업·복구, 튜토리얼 창 */
+body.tour #sandboxWidget, body.tour #tabHomeBtn, body.tour #storageUsage, body.tour #storageUsage + div { display: none !important; }
+@media (max-width: 767px) {
+    #tourBar > div { flex-direction: column; align-items: stretch !important; }
+    body.tour { padding-bottom: 220px; }
+    body.tour .modal { padding-bottom: 200px; }
+}

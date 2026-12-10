@@ -796,6 +796,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 // 💡 [2026-12-01] 그날 처음 열면 백업 폴더에 자동 백업(app-backup.js)
                 if (typeof window.autoBackupOnOpen === 'function') window.autoBackupOnOpen();
             }
+            if (typeof window.welcomeOnOpen === 'function') window.welcomeOnOpen();   // 처음 온 사람의 첫 화면(app-welcome.js)
         });
     }
     const docTitle = document.querySelector('title'); if (docTitle) docTitle.innerText = `방과후 정산 시스템 (v${window.APP_VERSION})`;
