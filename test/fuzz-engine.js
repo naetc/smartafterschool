@@ -24,6 +24,7 @@
      A14 잠금 불변 — 지금 금액 그대로 1~N차수를 잠가도(청구서 발행) 누구의 금액도 안 바뀌는가 (2026-12-02)
      A15 확정 몫 지키기 — 뒤 분기를 잠근 채 앞 분기만 풀어 수강료를 올려도 한도를 새로 넘지 않는가 (2026-12-09)
      A16 잠금 풀기 범위 — 청구한 강좌를 고칠 때 앱이 정한 범위로 풀고 고친 결과 = 잠금 없이 고친 결과 (2026-12-09)
+     A17 지원기간과 환불 — 이월 환불 뒤 자유수강권이 쓸 수 있는 차수 금액을 넘지 않고, 환불 이력서의 합 = 장부가 바뀐 몫 (2026-12-10)
 
    [부가 서비스 불변식 — 계산 결과가 파일·백업으로 나갈 때] (2026-09-23 추가)
      엔진이 맞아도 행정실에 나가는 건 엑셀 파일이다. 2026-09-23에 교육비 청구서 파일이
@@ -592,6 +593,30 @@ function checkInvariants(w) {
         }
         if (fp() !== fpBefore) fail('A10-가상실행복원', '조정을 미리 계산해본 뒤 되돌렸는데 상태가 원래대로 안 돌아왔다', target.course);
     }
+
+    // [A17] 지원기간이 분기 중간에 걸친 학생의 이월 환불 — 자유수강권이 쓸 곳 없이 남으면 다른 차수가 자부담이 된다
+    w.E.filter(e => e.baseline && e.frozenSplit).forEach(e => {
+        const tag = `Q${e.q} ${e.name} ${e.course}`, fs = e.frozenSplit, bl = e.baseline;
+        const f = w.F.find(x => w.uid(x.g, x.b, x.n, x.name) === w.uid(e.g, e.b, e.n, e.name)) || {};
+        const c = (f.courses || {})[e.course], childEnd = f.reason === 'CHILDCARE_REDUCED';
+        if (!c && !childEnd && !((f.startQ || 1) > 1 || f.startSess > 0)) return;
+        // 쓸 수 있는 차수 금액은 엔진 함수를 빌리지 않고 여기서 따로 센다
+        const ov = c || { q: f.startQ || 1, s: f.startSess || 0, h: 1 };
+        const mh = mhOf(w, e), sT = w.recalcEnrollment(e).sessionT;
+        const room = mh.reduce((a, h, k) => {
+            const at = e.q * 100 + k, from = ov.q * 100 + ov.s, to = childEnd ? f.endQ * 100 + f.endSess : 9999;
+            if (at < from || at > to) return a;
+            const h0 = at === from ? Math.min(ov.h || 1, h || 1) : 1, h1 = at === to ? Math.min(f.endHour || h, h) : h;
+            return a + (h ? Math.max(0, Math.round((sT[k] || 0) * (h1 - h0 + 1) / h / 10) * 10) : (sT[k] || 0));
+        }, 0);
+        if (fs.tf > room) fail('A17-지원기간환불', `남은 자유수강권 ${fs.tf} > 쓸 수 있는 차수 금액 ${room}`, tag);
+        if ((e.adjusts || []).length) return;            // 조정과 겹치면 환불액과 줄어든 청구액이 다를 수 있다(B6k)
+        const sp = e.refunds.map(r => w.computeRefundBudgetSplit(e, r));
+        [['cho3T', 'tc'], ['freeT', 'tf'], ['selfT', 'finT']].forEach(([a, b]) => {
+            const got = sp.reduce((x, y) => x + y[a], 0);
+            if (got !== bl[b] - fs[b]) fail('A17-지원기간환불', `이력서 ${b} 합 ${got} != 장부가 바뀐 몫 ${bl[b] - fs[b]}`, tag);
+        });
+    });
 
     // [A11] 지원시점 창 기본값의 무해성 — "지원 시점 수동 조작" 창을 열어 아무것도 건드리지
     //   않고 [저장]을 눌렀을 때 금액이 1원도 달라지면 안 된다. 창이 미리 선택해 둔 기본값이,

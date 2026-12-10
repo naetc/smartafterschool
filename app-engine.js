@@ -50,6 +50,23 @@ window.getFreeSessionEligible = function(sAmt, sIdx, override, curQ, sessHours) 
     return Math.round(sAmt * (endHour - startHour + 1) / sessHours / 10) * 10;
 };
 
+// 이 학생(자유수강권 등록 f)이 이 강좌에서 자유수강권을 쓸 수 있는 기간. null이면 제한 없음.
+// 강좌별 지원시점(f.courses)이 없으면 학생 단위 지원시점을 따르고, 육아기 근로시간 단축은 종료 시점까지 붙인다.
+window.freeOverrideOf = function(f, course) {
+    if (!f) return null;
+    const child = f.reason === 'CHILDCARE_REDUCED';
+    const q = f.startQ || 1, s = f.startSess || 0;
+    // 육아기 단축은 시작이 1분기 1차수여도 종료 시점을 붙여야 하므로 반드시 만든다
+    const ov = (f.courses && f.courses[course]) || (q > 1 || s > 0 || child ? { q, s, h: 1 } : null);
+    return ov && child ? { ...ov, endQ: f.endQ, endS: f.endSess, endH: f.endHour } : ov;
+};
+
+// 차수별 수강료 청구액 중 자유수강권을 쓸 수 있는 금액의 합(지원기간 안 차수). 0시수(휴강) 차수도 건너뛰지 않는다.
+window.freeEligibleT = function(sessionT, ov, course, q) {
+    const mh = (window.C[course]?.[q]?.mh || '4,4,4').split(',').map(Number);
+    return mh.reduce((sum, h, sIdx) => sum + window.getFreeSessionEligible(sessionT[sIdx] || 0, sIdx, ov, q, h), 0);
+};
+
 // 💡 3D 마스터플랜: 환불/조정 시 재료비(M) 3차원 반영 완료
 window.recalcEnrollment = function(e) {
     const base = window.C[e.course]?.[e.q] || {t:0, b:0, m:0, mh:'4,4,4'};
@@ -196,6 +213,35 @@ window.getRefundPeelOrder = function(e) {
     return reverse
         ? { T: ['finT', 'tc', 'tf'], B: ['finB', 'bc', 'bf'], M: ['finM', 'mc', 'mf'] }
         : { T: ['finT', 'tf', 'tc'], B: ['finB', 'bf', 'bc'], M: ['finM', 'mf', 'mc'] };
+};
+
+// 💡 [2026-12-10] 환불 뒤 남은 차수 금액으로 자유수강권을 쓸 수 있는 한도. 지원기간 설정이 없으면 Infinity(제한 없음).
+window.freeRoomAfterRefund = function(e, sessionT) {
+    const id = window.uid(e.g, e.b, e.n, e.name);
+    const ov = window.freeOverrideOf(window.F.find(x => window.uid(x.g, x.b, x.n, x.name) === id), e.course);
+    return ov ? window.freeEligibleT(sessionT, ov, e.course, e.q) : Infinity;
+};
+
+// split(baseline 사본)에서 환불액 dT/dB/dM을 벗겨낸다. updateFrozenSplit과 환불 이력서(peelBaselineUpTo)가 함께 쓴다.
+// 💡 [2026-12-10 결함 수정, 헌법 제6조 1의2] 남은 수강료에 자유수강권을 쓸 수 있는 차수가 모자라면(freeRoom), 그만큼은
+//    자유수강권에서 **먼저** 뺀다. 예전에는 순서(자부담 → 나중에 쓴 지원금 → 먼저 쓴 지원금)만 보고 환불한 차수를 실제로
+//    낸 돈이 무엇인지 보지 않아, 3차수부터 지원받는 학생이 3차수를 포기하면 자유수강권이 쓸 곳 없이 남았다 —
+//    육아기 단축 초3 학생은 2차수가 자부담이 되고(퍼즈 A16 seed 617·1181), 일반 학생은 환불 이력서에 자부담 환불로 나왔다.
+window.peelRefund = function(split, order, dT, dB, dM, freeRoom) {
+    const peel = (keys, amount) => {
+        let rem = amount;
+        for (const k of keys) {
+            if (rem <= 0) break;
+            const take = Math.min(split[k], rem);
+            split[k] -= take;
+            rem -= take;
+        }
+        return amount - rem;
+    };
+    dT -= peel(['tf'], Math.min(dT, Math.max(0, split.tf - freeRoom)));
+    peel(order.T, dT);
+    peel(order.B, dB);
+    peel(order.M, dM);
 };
 
 // 💡 baseline이 대표해야 하는 "청구액"의 지문. 환불만 뺀 상태(=조정·요금표는 반영된 상태)의
@@ -388,18 +434,7 @@ window.updateFrozenSplit = function(e) {
         tf: bl.tf, bf: bl.bf, mf: bl.mf,
         finT: bl.finT, finB: bl.finB, finM: bl.finM
     };
-    const peel = (keys, amount) => {
-        let rem = amount;
-        for (const k of keys) {
-            if (rem <= 0) break;
-            const take = Math.min(result[k], rem);
-            result[k] -= take;
-            rem -= take;
-        }
-    };
-    peel(order.T, dT);
-    peel(order.B, dB);
-    peel(order.M, dM);
+    window.peelRefund(result, order, dT, dB, dM, window.freeRoomAfterRefund(e, cur.sessionT));
 
     e.frozenSplit = result;
 };
@@ -457,15 +492,9 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
         L.isF = !!fInfo;
         L.fTotal = L.isF ? ((fInfo.transFreeAmt !== undefined) ? fInfo.transFreeAmt : window.SysSet.freeAnnual) : 0;
         L.spentF = 0;
-        L.freeCourses = (fInfo && fInfo.courses) ? fInfo.courses : {}; // 💡 강좌별 지원시점(override)
-        // 💡 등록 화면(개별/일괄)에서 지정한 학생 단위 기본 지원시점. 강좌별 override가 없는 강좌는 이 값을 따른다.
-        L.fStartQ = fInfo ? (fInfo.startQ || 1) : 1;
-        L.fStartSess = fInfo ? (fInfo.startSess || 0) : 0;
+        L.fInfo = fInfo; // 💡 지원시점·지원기간(freeOverrideOf)에 쓴다
         // 💡 자유수강권 구분(사유). '육아기근로시간단축'은 지원기간(종료시점)과 초3/자유 차감순서 역전이 적용됨.
         L.reason = fInfo ? fInfo.reason : undefined;
-        L.fEndQ = fInfo ? fInfo.endQ : undefined;
-        L.fEndSess = fInfo ? fInfo.endSess : undefined;
-        L.fEndHour = fInfo ? fInfo.endHour : undefined;
 
         // 🧒 초3 지원금
         L.isC = L.items.some(it => window.isCho3Grade(it.e.g));
@@ -537,14 +566,7 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
                 //    부과되는 시점)에 부과되므로, 지원 시작 시점이 그 시점과 같거나 더 이르면 함께
                 //    공제 대상이 되고, 그보다 늦으면(도중 개시) 이미 지난 부과이므로 자부담으로 남는다.
                 //    강좌별 override(f.courses)가 없으면, 등록 화면에서 지정한 학생 단위 기본 지원시점(f.startQ/startSess)을 따른다.
-                //    육아기근로시간단축(reason)은 시작이 1분기1차수와 같아도 반드시 override가 생성돼야
-                //    아래에서 종료 경계(endQ/endS)를 붙일 수 있으므로 hasStudentDefault에 별도로 포함시킨다.
-                const hasStudentDefault = L.fStartQ > 1 || L.fStartSess > 0 || L.reason === 'CHILDCARE_REDUCED';
-                it.freeOverride = (L.freeCourses && L.freeCourses[it.e.course])
-                    || (hasStudentDefault ? { q: L.fStartQ, s: L.fStartSess, h: 1 } : null);
-                if (it.freeOverride && L.reason === 'CHILDCARE_REDUCED') {
-                    it.freeOverride = { ...it.freeOverride, endQ: L.fEndQ, endS: L.fEndSess, endH: L.fEndHour };
-                }
+                it.freeOverride = window.freeOverrideOf(L.fInfo, it.e.course);
                 if (it.freeOverride) {
                     const ov = it.freeOverride;
                     const ovMhArr = (window.C[it.e.course]?.[curQ]?.mh || '4,4,4').split(',').map(Number);
@@ -560,8 +582,7 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
                     //    걸치면 상한이 어긋났다(2차수까지 지원되는 학생이 2차수에 포기·상계 → 남은 금액이 모두 지원 대상인데
                     //    11,670원이 자부담, 퍼즈 A16 seed 534). 0시수(휴강) 차수도 건너뛰지 않는다 — 조정이 마지막 차수에 붙어
                     //    휴강 차수에도 청구액이 있을 수 있다(퍼즈 seed 957).
-                    it.freeCeilT = ovMhArr.reduce((sum, h, sIdx) =>
-                        sum + window.getFreeSessionEligible(it.bs.sessionT[sIdx] || 0, sIdx, ov, curQ, h), 0);
+                    it.freeCeilT = window.freeEligibleT(it.bs.sessionT, ov, it.e.course, curQ);
                 } else {
                     it.freeBlockBM = false;
                     it.freeCeilT = it.cT;
@@ -892,20 +913,17 @@ window.peelBaselineUpTo = function(e, refunds) {
     const order = window.getRefundPeelOrder(e);
     const bl = e.baseline;
     const result = { tc: bl.tc, bc: bl.bc, mc: bl.mc, tf: bl.tf, bf: bl.bf, mf: bl.mf, finT: bl.finT, finB: bl.finB, finM: bl.finM };
-    const peel = (keys, amount) => {
-        let rem = amount;
-        for (const k of keys) {
-            if (rem <= 0) break;
-            const take = Math.min(result[k], rem);
-            result[k] -= take;
-            rem -= take;
-        }
-    };
-    refunds.forEach(r => {
-        peel(order.T, r.rt || 0);
-        peel(order.B, r.rb || 0);
-        peel(order.M, r.rm || 0);
+    // 환불을 하나씩 더하며, 그때까지의 환불만 있을 때 자유수강권을 쓸 수 있는 한도를 구한다. recalcEnrollment가
+    // r.rt/rb/rm을 고쳐 쓰므로 환불액을 먼저 적어 두고, 끝나면 전체 환불 기준으로 되돌린다.
+    const amts = refunds.map(r => [r.rt || 0, r.rb || 0, r.rm || 0]);
+    const saved = e.refunds;
+    const rooms = refunds.map((_, i) => {
+        e.refunds = refunds.slice(0, i + 1);
+        return window.freeRoomAfterRefund(e, window.recalcEnrollment(e).sessionT);
     });
+    e.refunds = saved;
+    window.recalcEnrollment(e);
+    amts.forEach(([t, b, m], i) => window.peelRefund(result, order, t, b, m, rooms[i]));
     return result;
 };
 
