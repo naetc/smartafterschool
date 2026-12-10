@@ -24,6 +24,7 @@
 이미 만들어져 있다 — 새로 만들지 말고 여기에 불변식을 추가할 것.
 
 ```bash
+npm run fuzz:quick                    # 200건 — 고치는 중에 빠르게 (커밋·배포 전에는 npm run fuzz로 2,000건)
 npm run fuzz -- 5000                  # 무작위 시나리오 (엔진 불변식 A1~A11 + 서식·백업 불변식 B1~B7)
 node test/fuzz-engine.js --seed 116   # 위반 seed를 그대로 재현
 ```

@@ -5,6 +5,7 @@
   "description": "방과후 스마트 정산 시스템 - 빌드 없는 정적 웹앱 (테스트 실행 전용 package.json)",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "fuzz": "node test/fuzz-engine.js"
+    "fuzz": "node test/fuzz-engine.js",
+    "fuzz:quick": "node test/fuzz-engine.js 200"
   }
 }

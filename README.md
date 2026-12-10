@@ -93,7 +93,8 @@ npm test
 ### 2) 퍼즈 테스트 — `npm run fuzz`
 
 ```
-npm run fuzz                          # 기본 2,000건
+npm run fuzz:quick                    # 200건 — 고치는 중에 빠르게
+npm run fuzz                          # 2,000건 — 커밋·배포 전에(기본)
 npm run fuzz -- 5000                  # 5,000건
 node test/fuzz-engine.js --seed 116   # 특정 시나리오 하나만 상세 덤프
 ```

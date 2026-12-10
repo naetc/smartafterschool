@@ -10,6 +10,14 @@ const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
 
+// 소스는 한 번만 읽고 번역해 두고 다시 쓴다(퍼즈는 시나리오마다 엔진을 십여 개 만든다).
+// 번역해 둔 것만 공유하고 실행은 매번 새 샌드박스에서 하므로, 엔진끼리 값이 섞이지 않는다.
+const scripts = new Map();
+function scriptOf(file) {
+    if (!scripts.has(file)) scripts.set(file, new vm.Script(fs.readFileSync(path.join(ROOT, file), 'utf-8'), { filename: file }));
+    return scripts.get(file);
+}
+
 function loadEngine(extraFiles = []) {
     const sandbox = {};
     sandbox.window = sandbox;
@@ -29,8 +37,7 @@ function loadEngine(extraFiles = []) {
     vm.createContext(sandbox);
 
     ['app-core.js', 'app-engine.js'].concat(extraFiles).forEach(file => {
-        const code = fs.readFileSync(path.join(ROOT, file), 'utf-8');
-        vm.runInContext(code, sandbox, { filename: file });
+        scriptOf(file).runInContext(sandbox);
     });
 
     return sandbox.window;

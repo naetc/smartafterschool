@@ -43,9 +43,11 @@
      B9 수강현황 종합 파일 6시트 합계 = 엔진, 어느 줄이든 원가 + 환불·조정 = 초3 + 자유 + 자부담 (2026-11-27)
 
    [실행]
-     npm run fuzz              기본 2,000건
+     npm run fuzz:quick        200건   — 고치는 중에 빠르게
+     npm run fuzz              2,000건 — 커밋·배포 전에(기본)
      npm run fuzz -- 5000      5,000건
      npm run fuzz -- 5000 3001 seed 3001부터 5,000건
+     npm run fuzz -- 2000 --jobs 1   나누지 않고 하나씩(기본은 최대 8묶음으로 나눠 동시에. 결과는 같다)
      node test/fuzz-engine.js --seed 116   특정 시나리오 하나만 상세 덤프
 
    [재현성] 시나리오는 seed 기반 결정론적 난수로 만든다. 위반이 보고된 seed를
@@ -1234,34 +1236,83 @@ async function dumpScenario(seed) {
 }
 
 // ── 대량 실행 ──────────────────────────────────────────────────────────
-async function runFuzz(N, START) {
+// 시나리오 하나를 검사한다. 묶음(자식 프로그램)에서 돌린 결과를 그대로 넘길 수 있게 글자만 담아 돌려준다.
+async function runSeed(seed) {
+    let w;
+    try { w = buildScenario(seed); }
+    catch (err) { return { seed, crash: `엔진예외: ${String(err.message).slice(0, 70)}` }; }
+    try { return { seed, V: (await checkAll(seed, w)).map(v => ({ code: v.code, known: !!v.known, text: `${v.ctx} :: ${v.msg}` })) }; }
+    catch (err) { return { seed, V: [{ code: `검사예외: ${String(err.message).slice(0, 70)}`, known: false, text: ` :: ${err.stack.split('\n')[1] || ''}` }] }; }
+}
+
+// seed를 여러 묶음으로 나눠 동시에 검사한다. 시나리오는 seed로만 정해지므로 몇 묶음으로 나눠도 결과가 같다.
+// 결과는 seed 순서로 되돌려 합치고, 돌아오지 않은 seed가 있으면 통과로 치지 않고 멈춘다.
+async function runSeeds(N, START, jobs) {
+    const results = new Array(N);
+    if (jobs <= 1) {
+        for (let i = 0; i < N; i++) results[i] = await runSeed(START + i);
+        return results;
+    }
+    const { fork } = require('child_process');
+    const CHUNK = 10;
+    let next = 0;
+    const kids = [];
+    try {
+        await Promise.all(Array.from({ length: Math.min(jobs, Math.ceil(N / CHUNK)) }, () => new Promise((resolve, reject) => {
+            const kid = fork(__filename, ['--worker']);
+            kids.push(kid);
+            let finished = false;
+            const give = () => {
+                if (next >= N) { finished = true; kid.disconnect(); return; }
+                const from = next;
+                next = Math.min(N, next + CHUNK);
+                kid.send({ from: START + from, to: START + next });
+            };
+            kid.on('message', list => { list.forEach(r => { results[r.seed - START] = r; }); give(); });
+            kid.on('error', reject);
+            kid.on('exit', code => (finished && !code ? resolve() : reject(new Error(`퍼즈 묶음이 도중에 꺼졌다(종료 코드 ${code})`))));
+            give();
+        })));
+    } finally { kids.forEach(k => { if (k.exitCode === null) k.kill(); }); }
+    const missing = [];
+    for (let i = 0; i < N; i++) if (!results[i]) missing.push(START + i);
+    if (missing.length) throw new Error(`검사하지 못한 seed ${missing.length}개: ${missing.slice(0, 5).join(', ')}`);
+    return results;
+}
+
+function workerMain() {
+    process.on('message', async ({ from, to }) => {
+        const list = [];
+        for (let seed = from; seed < to; seed++) list.push(await runSeed(seed));
+        process.send(list);
+    });
+}
+
+const defaultJobs = () => Math.max(1, Math.min(8, require('os').cpus().length - 1));
+
+async function runFuzz(N, START, jobs = defaultJobs()) {
     const byCode = new Map();
     let failedSeeds = 0, crashed = 0;
     const t0 = Date.now();
 
-    for (let seed = START; seed < START + N; seed++) {
-        let w;
-        try { w = buildScenario(seed); }
-        catch (err) {
+    for (const { seed, crash, V } of await runSeeds(N, START, jobs)) {
+        if (crash) {
             crashed++;
-            const k = `엔진예외: ${String(err.message).slice(0, 70)}`;
+            const k = crash;
             if (!byCode.has(k)) byCode.set(k, { n: 0, seeds: [], sample: '' });
             const r = byCode.get(k); r.n++; if (r.seeds.length < 6) r.seeds.push(seed);
             continue;
         }
-        let V;
-        try { V = await checkAll(seed, w); }
-        catch (err) { V = [{ code: `검사예외: ${String(err.message).slice(0, 70)}`, msg: err.stack.split('\n')[1] || '', ctx: '' }]; }
         if (V.some(v => !v.known)) failedSeeds++;
         V.forEach(v => {
-            if (!byCode.has(v.code)) byCode.set(v.code, { n: 0, seeds: [], sample: '', known: !!v.known });
+            if (!byCode.has(v.code)) byCode.set(v.code, { n: 0, seeds: [], sample: '', known: v.known });
             const r = byCode.get(v.code);
             r.n++; if (r.seeds.length < 6) r.seeds.push(seed);
-            if (!r.sample) r.sample = `${v.ctx} :: ${v.msg}`;
+            if (!r.sample) r.sample = v.text;
         });
     }
 
-    console.log(`\n=== 정산 엔진 퍼즈 테스트: ${N}건 (seed ${START}~${START + N - 1}), ${((Date.now() - t0) / 1000).toFixed(1)}초 ===`);
+    console.log(`\n=== 정산 엔진 퍼즈 테스트: ${N}건 (seed ${START}~${START + N - 1}), ${((Date.now() - t0) / 1000).toFixed(1)}초, ${jobs}묶음 ===`);
     console.log(`위반이 발생한 시나리오: ${failedSeeds} / ${N}${crashed ? `   (엔진 예외 ${crashed}건)` : ''}\n`);
     const print = ([code, r]) => {
         console.log(`[${code}]  ${r.n}건`);
@@ -1283,11 +1334,15 @@ async function runFuzz(N, START) {
 // ── CLI ────────────────────────────────────────────────────────────────
 if (require.main === module) {
     const args = process.argv.slice(2);
-    const si = args.indexOf('--seed');
-    const main = si >= 0
-        ? dumpScenario(Number(args[si + 1]))
-        : runFuzz(Number(args[0]) || 2000, Number(args[1]) || 1);
-    main.then(n => { process.exitCode = n ? 1 : 0; });
+    const si = args.indexOf('--seed'), ji = args.indexOf('--jobs');
+    if (args[0] === '--worker') workerMain();
+    else {
+        const jobs = ji >= 0 ? Number(args.splice(ji, 2)[1]) || 1 : undefined;
+        const main = si >= 0
+            ? dumpScenario(Number(args[args.indexOf('--seed') + 1]))
+            : runFuzz(Number(args[0]) || 2000, Number(args[1]) || 1, jobs);
+        main.then(n => { process.exitCode = n ? 1 : 0; });
+    }
 }
 
 module.exports = { checkConstitution, checkRefundIsolation, PRIORITY_2D, PRIORITY_3D, screenRefund, refundBlocked, inputProblems, checkUnlockRangeInvariants, checkOtherEditPathEquivalence, buildOtherEditScenario, buildScenario, checkInvariants, checkOffsetInvariants, checkServiceInvariants, checkBackupRoundTrip, checkAll,
