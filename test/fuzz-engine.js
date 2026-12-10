@@ -25,6 +25,11 @@
      A15 확정 몫 지키기 — 뒤 분기를 잠근 채 앞 분기만 풀어 수강료를 올려도 한도를 새로 넘지 않는가 (2026-12-09)
      A16 잠금 풀기 범위 — 청구한 강좌를 고칠 때 앱이 정한 범위로 풀고 고친 결과 = 잠금 없이 고친 결과 (2026-12-09)
      A17 지원기간과 환불 — 이월 환불 뒤 자유수강권이 쓸 수 있는 차수 금액을 넘지 않고, 환불 이력서의 합 = 장부가 바뀐 몫 (2026-12-10)
+     A18 환불 격리(제6조 1항·1의2) — 환불 1건을 넣어도 앞 차수·다른 강좌·다른 학생은 그대로, 환불 이력서 = 장부가 바뀐 몫.
+         앞 차수를 잠갔든 안 잠갔든 같다 (2026-12-10)
+     A19 차수에 나누는 순서(제3조의2) — 초3 → 자유, 육아기 단축만 반대 (2026-12-10)
+     A20 헌법 제1~3조를 엔진과 따로 다시 계산한 지원금 = 엔진의 지원금 (2026-12-10)
+         A1·A4 같은 합계 검사는 초3과 자유수강권이 뒤바뀌어도 통과한다. A18~A20은 **어느 돈인지**를 본다.
 
    [부가 서비스 불변식 — 계산 결과가 파일·백업으로 나갈 때] (2026-09-23 추가)
      엔진이 맞아도 행정실에 나가는 건 엑셀 파일이다. 2026-09-23에 교육비 청구서 파일이
@@ -927,8 +932,116 @@ async function checkBackupRoundTrip(w) {
     return V;
 }
 
+// 자유수강권 지원기간(헌법 제3조의2 2항)을 엔진 함수를 빌리지 않고 따로 센다. 위치는 분기×100 + 차수.
+function freeWindow(w, e) {
+    const f = w.F.find(x => w.uid(x.g, x.b, x.n, x.name) === w.uid(e.g, e.b, e.n, e.name));
+    const child = !!f && f.reason === 'CHILDCARE_REDUCED';
+    const c = f && (f.courses || {})[e.course];
+    const ov = c || { q: (f && f.startQ) || 1, s: (f && f.startSess) || 0, h: 1 };
+    const from = ov.q * 100 + ov.s, to = child ? f.endQ * 100 + f.endSess : 9999, mh = mhOf(w, e);
+    const part = k => {     // k차수 중 지원기간에 드는 시수 [처음, 끝]
+        const at = e.q * 100 + k, h = mh[k];
+        return at < from || at > to ? null : [at === from ? Math.min(ov.h || 1, h || 1) : 1, at === to ? Math.min(f.endHour || h, h) : h];
+    };
+    const room = (amt, k) => { const p = part(k), h = mh[k]; return !p ? 0 : !h ? amt : Math.max(0, Math.round(amt * (p[1] - p[0] + 1) / h / 10) * 10); };
+    const first = mh.findIndex(h => h > 0), fp = part(first), at = e.q * 100 + first;
+    return { f, child, room, bm: at >= from && at <= to && (at > from || (ov.h || 1) <= 1) && !!fp };
+}
+
+// [A19] 차수에 나누는 순서, [A20] 헌법 제1~3조를 따로 다시 계산
+function checkConstitution(w) {
+    const V = [], fail = (code, msg, ctx) => V.push({ code, msg, ctx });
+    const uid = e => w.uid(e.g, e.b, e.n, e.name), S = w.SysSet;
+    const lockedIds = new Set(); Object.values(S.closedSess || {}).forEach(o => Object.keys(o).forEach(k => lockedIds.add(k)));
+    const charge = new Map(w.E.map(e => [e, w.recalcEnrollment(e)]));
+    w.Hs.forEach(h => {
+        if (lockedIds.has(`${h.id}_${h.c}`)) return;
+        const win = freeWindow(w, h.e), c3 = w.isCho3Grade(h.e.g), sds = Object.keys(h.sessDetails).map(Number).sort((a, b) => a - b).map(k => [k, h.sessDetails[k]]);
+        sds.forEach(([k, d], i) => sds.slice(i + 1).forEach(([k2, d2]) => {
+            const bad = win.child && c3 ? (d.tc > 0 && d.tf < Math.min(d.tT, win.room(d.tT, k)) && d2.tf > 0) : (d.tf > 0 && d2.tc > 0);
+            if (bad) fail('A19-차수순서', `${k + 1}차수 초3 ${d.tc}/자유 ${d.tf}, ${k2 + 1}차수 초3 ${d2.tc}/자유 ${d2.tf}`, `Q${h.q} ${h.nm} ${h.c}`);
+        }));
+    });
+    [...new Set(w.E.map(uid))].forEach(id => {
+        const mine = w.E.filter(e => uid(e) === id);
+        if (mine.some(e => e.frozenSplit && !w.isRefundOffset(e.q, id))) return;      // 이월 환불은 A17·A18이 본다
+        if ([...lockedIds].some(k => k.startsWith(id + '_'))) return;                   // 잠긴 차수는 A14·A15가 본다
+        const { f, child } = freeWindow(w, mine[0]), c3 = mine.some(e => w.isCho3Grade(e.g));
+        const tr = mine.find(e => e.transCho3Amt !== undefined), cTot = c3 ? (tr ? tr.transCho3Amt : S.cho3Annual) : 0;
+        const fTot = f ? (f.transFreeAmt !== undefined ? f.transFreeAmt : S.freeAnnual) : 0;
+        const spent = { c: 0, f: 0 };
+        for (let q = 1; q <= 4; q++) {
+            const list = mine.filter(e => e.q === q).sort((a, b) => (a.seq || 0) - (b.seq || 0) || a.course.localeCompare(b.course)).map(e => {
+                const r = charge.get(e), win = freeWindow(w, e);
+                return { e, win, left: { T: r.cT, B: r.cB, M: r.cM }, ceil: r.sessionT.reduce((x, t, k) => x + win.room(t, k), 0), got: {} };
+            });
+            const wallet = { c: Math.max(0, (q <= 2 ? Math.max(0, S.cho3H1Cap - (S.cho3Annual - cTot)) : cTot) - spent.c), f: Math.max(0, fTot - spent.f) };
+            (child && c3 ? ['f', 'c'] : ['c', 'f']).forEach(k => {
+                const rule = x => ((k === 'c' ? x.e.overrideCho3 || S.cho3Priority : x.e.overrideFree || S.freePriority) || 'T,B').split(',');
+                const pay = (x, ty) => {
+                    if (!ty) return;
+                    const lim = k === 'c' ? Infinity : ty === 'T' ? x.ceil : x.win.bm ? Infinity : 0;
+                    const d = Math.min(wallet[k], x.left[ty], lim);
+                    x.left[ty] -= d; wallet[k] -= d; spent[k] += d; x.got[ty.toLowerCase() + k] = d;
+                };
+                if (S.deductMode === 'COURSE_FIRST') list.forEach(x => rule(x).forEach(ty => pay(x, ty)));
+                else [0, 1, 2].forEach(n => list.forEach(x => pay(x, rule(x)[n])));
+            });
+            list.forEach(x => {
+                const h = w.Hs.find(y => y.e === x.e);
+                const diff = ['tc', 'bc', 'mc', 'tf', 'bf', 'mf'].filter(y => (h[y] || 0) !== (x.got[y] || 0));
+                if (diff.length) fail('A20-헌법대조', diff.map(y => `${y} 엔진 ${h[y] || 0} 헌법 ${x.got[y] || 0}`).join(', '), `Q${q} ${x.e.name} ${x.e.course}`);
+            });
+        }
+    });
+    return V;
+}
+
+// [A18] 환불 격리. 실무처럼 앞 차수를 청구(잠금)한 뒤 환불 1건을 넣는다. 잠그지 않은 장부와도 같은 성질이어야 한다.
+function checkRefundIsolation(seed) {
+    const V = [], probe = buildScenario(seed), id0 = e => probe.uid(e.g, e.b, e.n, e.name), T = ['tc', 'tf', 'finT'];
+    const isMix = i => { const h = probe.Hs.find(x => x.e === probe.E[i]); return h && h.tc && h.tf ? 0 : 1; };   // 초3·자유를 섞어 쓴 강좌부터
+    const pick = probe.E.map((e, i) => i).filter(i => !(probe.E[i].refunds || []).length && !probe.isRefundOffset(probe.E[i].q, id0(probe.E[i])));
+    pick.sort((a, b) => isMix(a) - isMix(b) || a - b);
+    pick.slice(0, 2).forEach(i => [false, true].forEach(lock => {
+        const w = buildScenario(seed), e = w.E[i], q = e.q;
+        w.save = () => {}; w.showAlert = () => {}; w.logActivity = () => {};
+        Object.keys(w.SysSet.closedSess).filter(k => k.startsWith(q + '_')).forEach(k => delete w.SysSet.closedSess[k]);
+        w.recomputeAll();
+        const mh = mhOf(w, e), live = mh.map((h, k) => (h > 0 ? k : -1)).filter(k => k >= 0);
+        if (live.length < 2) return;
+        const sIdx = live[live.length - 1 - (seed % (live.length - 1))], ty = seed % 3 ? 'STUDENT' : 'DISEASE';
+        const r = screenRefund(w, e, { ty, sessIdx: sIdx, ah: ty === 'DISEASE' || seed % 2 === 0 ? 1 : 0, bkRefTy: 'NONE', bkRefAmt: 0, bkRefAmtM: 0, rt: 0, rb: 0, rm: 0 });
+        const from = w.refundUnlockFrom(q, e.course, ty, sIdx, [{ e, refunds: [r] }]);
+        if (lock) for (let k = 0; k < from; k++) w.SysSet.closedSess[`${q}_${k}`] = w.sessLockSnapshot(q, k);
+        w.recomputeAll();
+        const pickH = h => JSON.stringify(['tc', 'bc', 'mc', 'tf', 'bf', 'mf', 'finT', 'finB', 'finM'].map(k => h[k] || 0));
+        const me = w.uid(e.g, e.b, e.n, e.name), was = w.Hs.map(h => [h.e, h.id, h.q, h.c, pickH(h)]);
+        const h0 = JSON.parse(JSON.stringify({ ...w.Hs.find(h => h.e === e), e: 0 }));
+        w.commitState(() => { w.captureEnrollmentBaseline(e); e.refunds.push(r); w.updateFrozenSplit(e); });
+        const h1 = w.Hs.find(h => h.e === e);
+        const tag = `Q${q} ${e.name} ${e.course} ${ty} ${sIdx + 1}차수${lock ? ` (1~${from}차수 청구)` : ''}`;
+        const fail = (msg) => V.push({ code: 'A18-환불격리', msg, ctx: tag });
+        for (let k = 0; k < from; k++) {
+            const a = h0.sessDetails[k], b = h1.sessDetails[k];
+            if (a && b && T.some(x => a[x] !== b[x])) { fail(`${k + 1}차수가 바뀌었다: 초3/자유/자부담 ${T.map(x => a[x])} → ${T.map(x => b[x])}`); break; }
+        }
+        was.forEach(([x, id, hq, c, v]) => {
+            if (x === e || (id === me && hq > q)) return;              // 같은 학생의 뒤 분기는 이월로 바뀔 수 있다
+            const h = w.Hs.find(y => y.e === x);
+            if (pickH(h) !== v) fail(`다른 줄이 바뀌었다: ${hq}분기 ${id === me ? '같은' : '다른'} 학생 ${c} ${v} → ${pickH(h)}`);
+        });
+        if ((e.adjusts || []).length) return;                           // 조정과 겹치면 환불액과 줄어든 청구액이 다를 수 있다(B6k)
+        const sp = w.computeRefundBudgetSplit(e, r), slip = [sp.cho3T, sp.freeT, sp.selfT], led = T.map(k => h0[k] - h1[k]);
+        if (slip.join() !== led.join()) fail(`이력서 초3/자유/자부담 ${slip} ≠ 장부가 바뀐 몫 ${led}`);
+    }));
+    return V;
+}
+
 async function checkAll(seed, w) {
     return checkInvariants(w)
+        .concat(checkConstitution(w))
+        .concat(checkRefundIsolation(seed))
         .concat(inputProblems(w).map(m => ({ code: 'H1-입력범위', msg: '화면에서 입력할 수 없는 테스트 데이터 — 생성기를 고칠 것', ctx: m })))
         .concat(checkOffsetInvariants(w))
         .concat(checkLockInvariants(seed, w))
@@ -1165,5 +1278,5 @@ if (require.main === module) {
     main.then(n => { process.exitCode = n ? 1 : 0; });
 }
 
-module.exports = { PRIORITY_2D, PRIORITY_3D, screenRefund, refundBlocked, inputProblems, checkUnlockRangeInvariants, checkOtherEditPathEquivalence, buildOtherEditScenario, buildScenario, checkInvariants, checkOffsetInvariants, checkServiceInvariants, checkBackupRoundTrip, checkAll,
+module.exports = { checkConstitution, checkRefundIsolation, PRIORITY_2D, PRIORITY_3D, screenRefund, refundBlocked, inputProblems, checkUnlockRangeInvariants, checkOtherEditPathEquivalence, buildOtherEditScenario, buildScenario, checkInvariants, checkOffsetInvariants, checkServiceInvariants, checkBackupRoundTrip, checkAll,
     checkPathEquivalence, dumpScenario, runFuzz };

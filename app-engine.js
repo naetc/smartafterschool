@@ -61,6 +61,18 @@ window.freeOverrideOf = function(f, course) {
     return ov && child ? { ...ov, endQ: f.endQ, endS: f.endSess, endH: f.endHour } : ov;
 };
 
+// ==========================================================================
+// 💡 지원금을 쓰는 순서 (2026-12-10) — 헌법 제3조의2. **순서를 정하는 곳은 여기 하나뿐이다.**
+//    'c' = 초3지원금, 'f' = 자유수강권. 초3 → 자유가 원칙이고, 육아기 근로시간 단축 초3 학생만 뒤집힌다.
+//    세 곳이 이 값을 쓴다: ① 분기 지원금 정하기(runBoth) ② 차수에 나누기 ③ 환불할 때 빼기(이 순서의 반대).
+//    [왜 모았나] 세 곳에 따로 적혀 있어 서로 달라졌다. ②는 2026-07-27부터 모든 학생에게 자유수강권을 먼저 채워
+//    제3조의2를 어겼고(초3·자유를 함께 쓰는 학생의 환불 이력서와 장부가 어긋남, 퍼즈 A16 seed 793),
+//    ③은 지원기간을 보지 않았다(seed 617). ⚠ 다른 곳에서 순서를 따로 정하지 말 것.
+// ==========================================================================
+window.fundingOrder = function(f, isCho3) {
+    return f && isCho3 && f.reason === 'CHILDCARE_REDUCED' ? ['f', 'c'] : ['c', 'f'];
+};
+
 // 차수별 수강료 청구액 중 자유수강권을 쓸 수 있는 금액의 합(지원기간 안 차수). 0시수(휴강) 차수도 건너뛰지 않는다.
 window.freeEligibleT = function(sessionT, ov, course, q) {
     const mh = (window.C[course]?.[q]?.mh || '4,4,4').split(',').map(Number);
@@ -204,15 +216,12 @@ window.recalcEnrollment = function(e) {
 // 환불로 타겟이 줄어들 때 baseline의 어느 버킷부터 뺄지 정한다. core-rules.md 제3조의2가
 // 정한 "초3→자유" 충전 순서의 정확한 역순 — 즉 항상 자부담부터 줄고, 그다음이 나중에 채워진
 // 지원금(보통 자유수강권, 육아기근로단축 학생은 초3)부터, 맨 마지막에 먼저 채워진 지원금이 줄어든다.
+// 쓰는 순서(fundingOrder)를 뒤집어 만든다 — 여기서 순서를 따로 정하지 않는다.
 window.getRefundPeelOrder = function(e) {
     const id = window.uid(e.g, e.b, e.n, e.name);
     const fInfo = window.F.find(x => window.uid(x.g, x.b, x.n, x.name) === id);
-    const isF = !!fInfo;
-    const isC = window.isCho3Grade(e.g);
-    const reverse = isC && isF && fInfo.reason === 'CHILDCARE_REDUCED';
-    return reverse
-        ? { T: ['finT', 'tc', 'tf'], B: ['finB', 'bc', 'bf'], M: ['finM', 'mc', 'mf'] }
-        : { T: ['finT', 'tf', 'tc'], B: ['finB', 'bf', 'bc'], M: ['finM', 'mf', 'mc'] };
+    const back = window.fundingOrder(fInfo, window.isCho3Grade(e.g)).slice().reverse();
+    return { T: ['finT', ...back.map(k => 't' + k)], B: ['finB', ...back.map(k => 'b' + k)], M: ['finM', ...back.map(k => 'm' + k)] };
 };
 
 // 💡 [2026-12-10] 환불 뒤 남은 차수 금액으로 자유수강권을 쓸 수 있는 한도. 지원기간 설정이 없으면 Infinity(제한 없음).
@@ -546,8 +555,7 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
                 // 셌다. 그런데 아래 안분 루프는 0을 포함한 원래 배열(mhArr)의 인덱스를 쓰기 때문에,
                 // '4,0,4'처럼 중간이 휴강인 강좌는 maxSess가 2로 잡혀 3차수가 통째로 누락됐다.
                 // 그 결과 분기 지원금 공제액까지 절반으로 줄고 나머지가 자부담이 되어버린다.
-                // (지금은 parseMh가 0 입력을 막지만, 구버전 백업 복구나 손으로 고친 JSON에는
-                //  0시수가 들어올 수 있고, 엔진 내부는 firstActive 등 0시수를 전제한 코드가 많다.)
+                // (0시수는 휴강 차수다 — 2026-12-09부터 화면에서 입력할 수 있다.)
                 const mhArr = (window.C[it.e.course]?.[curQ]?.mh || '4,4,4').split(',').map(Number);
                 if (mhArr.length > maxSess) maxSess = mhArr.length;
             });
@@ -771,8 +779,8 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
             };
 
             // 💡 육아기근로시간단축 대상 초3 학생은 예외적으로 자유수강권을 초3이용권보다 먼저 소진한다.
-            const reverseOrder = L.isC && L.isF && L.reason === 'CHILDCARE_REDUCED';
-            const runBoth = (list, fz) => { if (reverseOrder) { runFreeDeduction(list, fz); runCho3Deduction(list, fz); } else { runCho3Deduction(list, fz); runFreeDeduction(list, fz); } };
+            const order = window.fundingOrder(L.fInfo, L.isC);
+            const runBoth = (list, fz) => order.forEach(k => (k === 'c' ? runCho3Deduction : runFreeDeduction)(list, fz));
 
             // 💡 [2026-12-09] 확정 몫 지키기(헌법 제5조 7항): 이 분기에 새로 나눠 주는 지원금은 '한도 − 쓴 돈 − 이 분기와 뒤 분기의
             //    잠긴 몫'(guard)까지만. 초3 1·2분기는 상반기 한도와 연간 한도를 둘 다 본다.
@@ -840,20 +848,22 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
                         let s_tM = (sIdx === firstActive) ? (it.cM || 0) : 0;
 
                         // 엔진이 확정한 분기 차감액(u_tc/u_tf 등)에서 현재 차수의 몫만큼만 덜어옴.
-                        // 💡 지원시점(override) 반영: 자유수강권(tf)은 차수별 대상 여부 제약(sessFreeElig)이
-                        //    있고 초3(tc)은 그런 제약이 없으므로, 제약이 있는 tf를 먼저 그 차수 한도만큼
-                        //    배정한 뒤 tc가 나머지를 채우도록 한다. (반대 순서로 하면, 예를 들어 육아기
-                        //    근로단축처럼 자유수강권 대상 구간이 분기 중간에 끝나는 경우 tc가 앞 차수를
-                        //    먼저 다 차지해버려 뒤 차수의 tf가 갈 곳을 잃고, 분기 예산에서는 이미 빠졌는데
-                        //    화면상 그 차수는 자부담으로 표시되는 회계 불일치가 생긴다.)
+                        // 💡 쓰는 순서는 fundingOrder(헌법 제3조의2)를 그대로 따른다. 자유수강권은 그 차수에서 지원기간에
+                        //    드는 금액(sessFreeElig)까지만 넣는다. 지원이 분기 중간에 시작되는 학생은 초3을 앞 차수부터 채워도
+                        //    지원기간인 뒤 차수에 자유수강권 자리가 남고, 지원이 중간에 끝나는 경우(육아기 단축)는 순서가
+                        //    자유 먼저라 자리를 잃지 않는다. 어느 쪽이든 분기에서 정한 자유수강권이 갈 곳을 잃지 않는다.
                         const sessFreeElig = window.getFreeSessionEligible(s_tT, sIdx, it.freeOverride, curQ, mhArr[sIdx]);
-                        let s_tf = Math.min(s_tT, sessFreeElig, it.u_tf); it.u_tf -= s_tf;
-                        let s_bf = it.freeBlockBM ? 0 : Math.min(s_tB, it.u_bf); it.u_bf -= s_bf;
-                        let s_mf = it.freeBlockBM ? 0 : Math.min(s_tM, it.u_mf); it.u_mf -= s_mf;
-
-                        let s_tc = Math.min(s_tT - s_tf, it.u_tc); it.u_tc -= s_tc;
-                        let s_bc = Math.min(s_tB - s_bf, it.u_bc); it.u_bc -= s_bc;
-                        let s_mc = Math.min(s_tM - s_mf, it.u_mc); it.u_mc -= s_mc;
+                        const s_use = {};
+                        order.forEach(k => {
+                            const room = { t: s_tT, b: s_tB, m: s_tM };
+                            ['t', 'b', 'm'].forEach(p => {
+                                const key = p + k, other = p + (k === 'c' ? 'f' : 'c');
+                                let d = Math.min(room[p] - (s_use[other] || 0), it['u_' + key]);
+                                if (k === 'f') d = p === 't' ? Math.min(d, sessFreeElig) : (it.freeBlockBM ? 0 : d);
+                                s_use[key] = d; it['u_' + key] -= d;
+                            });
+                        });
+                        const { tc: s_tc, bc: s_bc, mc: s_mc, tf: s_tf, bf: s_bf, mf: s_mf } = s_use;
 
                         it.sessDetails[sIdx] = {
                             tT: s_tT, tB: s_tB, tM: s_tM,
