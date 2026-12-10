@@ -35,6 +35,24 @@ test('[순서] 육아기 단축 초3 학생만 자유수강권부터 채운다',
     assert.deepEqual(sess(world({ reason: 'CHILDCARE_REDUCED', endQ: 1, endSess: 1 })), [[0, 20000, 0], [0, 20000, 0], [20000, 0, 0]]);
 });
 
+// 2026-12-10 전에 청구한 차수는 자유수강권부터 채운 나눔 그대로 잠겨 있다(헌법 제5조 — 고치지 않는다).
+test('[청구한 차수] 환불은 청구한 차수가 쓴 돈을 건드리지 않고 열린 차수의 돈에서 뺀다', () => {
+    const w = world(), id = w.Hs[0].id;
+    const lock = (c, f) => ({ [`${id}_바둑`]: { cho3Amt: c, freeAmt: f, selfAmt: 0, cho3Bk: 0, freeBk: 0, selfBk: 0 } });
+    w.SysSet.closedSess = { '1_0': lock(0, 20000), '1_1': lock(10000, 10000) };
+    w.recomputeAll();
+    assert.deepEqual(sess(w), [[0, 20000, 0], [10000, 10000, 0], [20000, 0, 0]]);
+    w.commitState(() => {
+        const e = w.E[0];
+        w.captureEnrollmentBaseline(e);
+        e.refunds.push({ ty: 'STUDENT', sessIdx: 2, ah: 0, bkRefTy: 'NONE', bkRefAmt: 0, bkRefAmtM: 0, rt: 0, rb: 0, rm: 0 });
+        w.updateFrozenSplit(e);
+    });
+    const s = w.computeRefundBudgetSplit(w.E[0], w.E[0].refunds[0]);
+    assert.deepEqual(sess(w), [[0, 20000, 0], [10000, 10000, 0], [0, 0, 0]]);
+    assert.deepEqual([s.cho3T, s.freeT, s.selfT], [20000, 0, 0], '예전: 자유수강권 20,000원 환불로 나왔다');
+});
+
 test('[순서] 1·2차수를 청구한 뒤 3차수를 포기하면 청구한 차수는 그대로, 환불 이력서 = 장부', () => {
     for (const locked of [0, 1, 2]) {
         const w = world(), before = sess(w);

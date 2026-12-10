@@ -236,21 +236,22 @@ window.freeRoomAfterRefund = function(e, sessionT) {
 //    자유수강권에서 **먼저** 뺀다. 예전에는 순서(자부담 → 나중에 쓴 지원금 → 먼저 쓴 지원금)만 보고 환불한 차수를 실제로
 //    낸 돈이 무엇인지 보지 않아, 3차수부터 지원받는 학생이 3차수를 포기하면 자유수강권이 쓸 곳 없이 남았다 —
 //    육아기 단축 초3 학생은 2차수가 자부담이 되고(퍼즈 A16 seed 617·1181), 일반 학생은 환불 이력서에 자부담 환불로 나왔다.
-window.peelRefund = function(split, order, dT, dB, dM, freeRoom) {
-    const peel = (keys, amount) => {
+// 💡 [2026-12-10, 헌법 제5조·제6조 1의2] floor: 잠긴(청구한) 차수가 쓴 몫. 확정된 회계이므로 환불이 건드리지 않고, 열린 차수의
+//    돈에서 뺀다. 예전에는 청구한 차수가 쓴 돈까지 빼려고 해서, 이력서가 장부와 어긋나고 잠긴 몫만큼 예산을 한 번 더 잡아
+//    같은 학생 다른 강좌의 자부담이 늘기도 했다. 열린 차수 몫만으로 모자라면(잠근 뒤 요금표를 낮춘 장부 등) 나머지를 마저 뺀다.
+window.peelRefund = function(split, order, dT, dB, dM, freeRoom, floor) {
+    const peel = (keys, amount, keepLocked = true) => {
         let rem = amount;
         for (const k of keys) {
             if (rem <= 0) break;
-            const take = Math.min(split[k], rem);
+            const take = Math.min(Math.max(0, split[k] - (keepLocked ? floor[k] : 0)), rem);
             split[k] -= take;
             rem -= take;
         }
         return amount - rem;
     };
     dT -= peel(['tf'], Math.min(dT, Math.max(0, split.tf - freeRoom)));
-    peel(order.T, dT);
-    peel(order.B, dB);
-    peel(order.M, dM);
+    [['T', dT], ['B', dB], ['M', dM]].forEach(([item, amount]) => peel(order[item], amount - peel(order[item], amount), false));
 };
 
 // 💡 baseline이 대표해야 하는 "청구액"의 지문. 환불만 뺀 상태(=조정·요금표는 반영된 상태)의
@@ -443,7 +444,7 @@ window.updateFrozenSplit = function(e) {
         tf: bl.tf, bf: bl.bf, mf: bl.mf,
         finT: bl.finT, finB: bl.finB, finM: bl.finM
     };
-    window.peelRefund(result, order, dT, dB, dM, window.freeRoomAfterRefund(e, cur.sessionT));
+    window.peelRefund(result, order, dT, dB, dM, window.freeRoomAfterRefund(e, cur.sessionT), window.lockedSplit(e));
 
     e.frozenSplit = result;
 };
@@ -456,16 +457,23 @@ window.quarterMaxSess = function(es, q) {
 };
 // 💡 [2026-12-09] 한 등록(e)이 그 분기 잠긴 차수에서 재생하는 지원금 { c: 초3, f: 자유 } — 잠금 자료 그대로.
 //    확정 몫은 잠긴 차수뿐이다(헌법 제5조 7항). maxSess는 autoRunSet 분기 루프와 같은 차수 수(quarterMaxSess).
-window.lockedUse = function(id, e, q, maxSess) {
-    const closed = window.SysSet.closedSess || {};
-    let c = 0, f = 0;
-    for (let s = 0; s < maxSess; s++) {
-        const d = closed[`${q}_${s}`] && closed[`${q}_${s}`][`${id}_${e.course}`];
-        if (!d) continue;
-        c += d.cho3Amt + d.cho3Bk + (d.cho3Mt || 0);
-        f += d.freeAmt + d.freeBk + (d.freeMt || 0);
-    }
-    return { c, f };
+// 💡 [2026-12-10] 이 강좌의 그 분기 잠긴(청구한) 차수가 쓴 몫, 항목·출처별 합.
+window.lockedSplit = function(e, maxSess = Infinity) {
+    const id = window.uid(e.g, e.b, e.n, e.name), closed = window.SysSet.closedSess || {};
+    const sum = { tc: 0, bc: 0, mc: 0, tf: 0, bf: 0, mf: 0, finT: 0, finB: 0, finM: 0 };
+    Object.keys(closed).forEach(k => {
+        const [q, s] = k.split('_').map(Number);
+        const d = q === e.q && s < maxSess && closed[k] && closed[k][`${id}_${e.course}`];
+        if (!d) return;
+        sum.tc += d.cho3Amt || 0; sum.bc += d.cho3Bk || 0; sum.mc += d.cho3Mt || 0;
+        sum.tf += d.freeAmt || 0; sum.bf += d.freeBk || 0; sum.mf += d.freeMt || 0;
+        sum.finT += d.selfAmt || 0; sum.finB += d.selfBk || 0; sum.finM += d.selfMt || 0;
+    });
+    return sum;
+};
+window.lockedUse = function(e, maxSess) {
+    const u = window.lockedSplit(e, maxSess);
+    return { c: u.tc + u.bc + u.mc, f: u.tf + u.bf + u.mf };
 };
 
 // 💡 onlyId: 특정 학생 한 명만 계산하고 싶을 때 그 학생의 uid를 넘긴다.
@@ -528,7 +536,7 @@ window.autoRunSet = function(skipRender = false, onlyId = null) {
             if (cf && q >= cf) { L.fixed[q] = { c: 0, f: 0 }; continue; }
             const items = L.items.filter(it => it.e.q === q);
             const maxSess = window.quarterMaxSess(items.map(it => it.e), q);
-            L.fixed[q] = items.reduce((a, it) => { const u = window.lockedUse(L.id, it.e, q, maxSess); return { c: a.c + u.c, f: a.f + u.f }; }, { c: 0, f: 0 });
+            L.fixed[q] = items.reduce((a, it) => { const u = window.lockedUse(it.e, maxSess); return { c: a.c + u.c, f: a.f + u.f }; }, { c: 0, f: 0 });
         }
     });
 
@@ -933,7 +941,8 @@ window.peelBaselineUpTo = function(e, refunds) {
     });
     e.refunds = saved;
     window.recalcEnrollment(e);
-    amts.forEach(([t, b, m], i) => window.peelRefund(result, order, t, b, m, rooms[i]));
+    const locked = window.lockedSplit(e);
+    amts.forEach(([t, b, m], i) => window.peelRefund(result, order, t, b, m, rooms[i], locked));
     return result;
 };
 

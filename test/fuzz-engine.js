@@ -1003,7 +1003,7 @@ function checkRefundIsolation(seed) {
     const isMix = i => { const h = probe.Hs.find(x => x.e === probe.E[i]); return h && h.tc && h.tf ? 0 : 1; };   // 초3·자유를 섞어 쓴 강좌부터
     const pick = probe.E.map((e, i) => i).filter(i => !(probe.E[i].refunds || []).length && !probe.isRefundOffset(probe.E[i].q, id0(probe.E[i])));
     pick.sort((a, b) => isMix(a) - isMix(b) || a - b);
-    pick.slice(0, 2).forEach(i => [false, true].forEach(lock => {
+    pick.slice(0, 2).forEach(i => [false, true, 'old'].forEach(lock => {
         const w = buildScenario(seed), e = w.E[i], q = e.q;
         w.save = () => {}; w.showAlert = () => {}; w.logActivity = () => {};
         Object.keys(w.SysSet.closedSess).filter(k => k.startsWith(q + '_')).forEach(k => delete w.SysSet.closedSess[k]);
@@ -1013,14 +1013,26 @@ function checkRefundIsolation(seed) {
         const sIdx = live[live.length - 1 - (seed % (live.length - 1))], ty = seed % 3 ? 'STUDENT' : 'DISEASE';
         const r = screenRefund(w, e, { ty, sessIdx: sIdx, ah: ty === 'DISEASE' || seed % 2 === 0 ? 1 : 0, bkRefTy: 'NONE', bkRefAmt: 0, bkRefAmtM: 0, rt: 0, rb: 0, rm: 0 });
         const from = w.refundUnlockFrom(q, e.course, ty, sIdx, [{ e, refunds: [r] }]);
+        if (lock === 'old' && (isMix(i) || freeWindow(w, e).child || !from)) return;
         if (lock) for (let k = 0; k < from; k++) w.SysSet.closedSess[`${q}_${k}`] = w.sessLockSnapshot(q, k);
+        // 2026-12-10 전에 청구한 장부: 차수에 자유수강권부터 채워 잠갔다(분기 합계는 같다)
+        if (lock === 'old') {
+            const h = w.Hs.find(x => x.e === e), win = freeWindow(w, e);
+            let remF = h.tf, remC = h.tc;
+            for (let k = 0; k < mh.length; k++) {
+                const t = (h.sessDetails[k] || {}).tT || 0, f = Math.min(t, win.room(t, k), remF), c = Math.min(t - f, remC);
+                remF -= f; remC -= c;
+                const d = k < from && w.SysSet.closedSess[`${q}_${k}`][`${w.uid(e.g, e.b, e.n, e.name)}_${e.course}`];
+                if (d) { d.cho3Amt = c; d.freeAmt = f; d.selfAmt = t - f - c; }
+            }
+        }
         w.recomputeAll();
         const pickH = h => JSON.stringify(['tc', 'bc', 'mc', 'tf', 'bf', 'mf', 'finT', 'finB', 'finM'].map(k => h[k] || 0));
         const me = w.uid(e.g, e.b, e.n, e.name), was = w.Hs.map(h => [h.e, h.id, h.q, h.c, pickH(h)]);
         const h0 = JSON.parse(JSON.stringify({ ...w.Hs.find(h => h.e === e), e: 0 }));
         w.commitState(() => { w.captureEnrollmentBaseline(e); e.refunds.push(r); w.updateFrozenSplit(e); });
         const h1 = w.Hs.find(h => h.e === e);
-        const tag = `Q${q} ${e.name} ${e.course} ${ty} ${sIdx + 1}차수${lock ? ` (1~${from}차수 청구)` : ''}`;
+        const tag = `Q${q} ${e.name} ${e.course} ${ty} ${sIdx + 1}차수${lock ? ` (1~${from}차수 청구${lock === 'old' ? ', 예전 나눔' : ''})` : ''}`;
         const fail = (msg) => V.push({ code: 'A18-환불격리', msg, ctx: tag });
         for (let k = 0; k < from; k++) {
             const a = h0.sessDetails[k], b = h1.sessDetails[k];
