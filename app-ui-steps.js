@@ -1658,6 +1658,8 @@ window.renderE = function() {
         return a.q - b.q || a.g - b.g || a.b - b.b || a.n - b.n || a.name.localeCompare(b.name);
     });
     
+    // 안내 카드는 누를 이름이 있을 때만
+    if (window.$('s2CardAdj')) window.$('s2CardAdj').classList.toggle('d-none', !ls.some(e => e.course !== '미배정(누락)'));
     if(window.$('cnt_e')) window.$('cnt_e').textContent = ls.length;
     if (ls.length === 0) {
         let msg = window.E.length === 0 ? `<i class="bi bi-emoji-smile fs-2 d-block mb-2 text-primary"></i>수강생 데이터가 비어 있습니다.<br><button class="btn btn-outline-primary btn-sm mt-3 fw-bold" onclick="document.querySelector('#myTab button[data-bs-target=\\'#step1\\']').click()">👉 1스텝 부서 세팅 먼저 확인하기</button>` : `<i class="bi bi-search fs-2 d-block mb-2 text-secondary"></i>조건에 맞는 수강생이 없습니다.`;
@@ -1666,7 +1668,7 @@ window.renderE = function() {
     
     let h = `<thead class="table-light"><tr>`;
     if (window.f_ec !== 'ALL') h += `<th><input type="checkbox" id="chkAllE" onclick="window.toggleAllE(this)" class="form-check-input"></th>`;
-    h += `<th>분기</th><th>학적/이름 (팝업콘솔)</th><th>강좌명 (팝업명세)</th><th>수강료</th><th>교재비</th><th>상세 증빙 적요</th><th>관리</th></tr></thead><tbody>`;
+    h += `<th>분기</th><th>학적/이름</th><th>강좌명</th><th>수강료</th><th>교재비</th><th>상세 증빙 적요</th><th>관리</th></tr></thead><tbody>`;
 
     // 💡 [버그 픽스] e.cT/e.cB는 등록 시점에 항상 null로 채워지는 자리표시자일 뿐, 실제 금액은
     // autoRunSet()이 계산해 window.Hs에 채워 넣는다(학생 팝업/강좌 팝업도 이걸 읽는다). 그런데

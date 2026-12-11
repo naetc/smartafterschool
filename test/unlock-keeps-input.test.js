@@ -98,7 +98,7 @@ test('[학생 콘솔 개별공제] 잠긴 강좌에서도 고른 예외 순서�
 
 test('[학생 콘솔 조정] 잠긴 강좌에서도 입력한 조정액이 저장된다', async () => {
     const w = world(); lockAll(w);
-    setForm(w, { c_adj_title: '다자녀할인', c_adj_t: '-10000', c_adj_b: '0' });
+    setForm(w, { c_adj_title: '교재 있음', c_adj_t: '-10000', c_adj_b: '0' });
     await w.addConsoleAdj();
     assert.deepEqual(w.alerts, []);
     assert.equal(w.E[0].adjusts.length, 1);

@@ -375,6 +375,18 @@ window.toggleSessCheck = async function(targetQ, sessIdx, isChecked) {
 //    이미 강제 마감(🛠️)된 장부는 그대로 열리고 해제 절차("재계산" 입력)도 남아 있다(toggleSessCheck) — test/hard-lock.test.js.
 //    중간 도입 학교는 이전 분기를 정상 등록 → 실제 정산과 다른 학생만 [조정] → 일반 마감으로 맞춘다.
 
+// 안내 카드를 누르면 표에서 눌러야 할 칸을 잠깐 반짝인다. kind: 'stu'(이름) | 'crs'(강좌명) | 'both'
+//   scope: 표가 있는 곳(4스텝은 지금 보이는 탭, 2스텝은 수강 신청 명단)
+window.flashGuideCells = function(kind, scope = '#step4 .tab-pane.active') {
+    const fns = kind === 'both' ? ['openStuConsole', 'openCourseSummary'] : [kind === 'crs' ? 'openCourseSummary' : 'openStuConsole'];
+    document.querySelectorAll(fns.map(fn => `${scope} tbody [onclick*="${fn}"]`).join(',')).forEach(el => {
+        const td = el.closest('td') || el;
+        td.classList.remove('s4-flash'); void td.offsetWidth;   // 다시 눌러도 처음부터 반짝이게
+        td.classList.add('s4-flash');
+        td.addEventListener('animationend', () => td.classList.remove('s4-flash'), { once: true });
+    });
+};
+
 // 💡 [통일 2026-09-28] 학생 통합 콘솔(mdlStuConsole)과 강좌 정산 명세(mdlCourseSummary)는
 // 서로가 서로를 열 수 있다(콘솔의 강좌명 클릭 → 명세, 명세의 학생명 클릭 → 콘솔). 이걸
 // "열려있는 채로 위에 얹는" 방식으로 두면, 이미 열려있는 모달을 다시 열려고 할 때
@@ -629,7 +641,7 @@ window.renderConsole = function() {
     let hAction = `<h6 class="fw-bold text-dark border-bottom pb-2 d-flex justify-content-between align-items-center"><span><i class="bi bi-crosshair text-primary"></i> 제어 대상: <span class="text-primary">${window.escHtml(e.course)}</span></span>${lockBadge}</h6>`;
     
     const adjM_Input = is3D ? `<input type="number" id="c_adj_m" class="form-control form-control-sm text-end border-success text-success fw-bold" placeholder="재료비 증감" ${disPanel}>` : '';
-    hAction += `<div class="card mb-2 border-warning no-print"><div class="card-header bg-warning bg-opacity-10 py-1 fw-bold small text-dark">✍️ 1. 강좌 요금 조정</div><div class="card-body p-2"><input type="text" id="c_adj_title" class="form-control form-control-sm mb-1" placeholder="조정 사유 (예: 다자녀할인)" ${disPanel}><div class="d-flex gap-1 mb-2"><input type="number" id="c_adj_t" class="form-control form-control-sm text-end" placeholder="수강료 증감" ${disPanel}><input type="number" id="c_adj_b" class="form-control form-control-sm text-end" placeholder="교재비 증감" ${disPanel}>${adjM_Input}</div><button class="btn btn-warning btn-sm w-100 fw-bold shadow-sm" onclick="window.addConsoleAdj()" ${disPanel}>조정액 반영</button></div></div>`;
+    hAction += `<div class="card mb-2 border-warning no-print"><div class="card-header bg-warning bg-opacity-10 py-1 fw-bold small text-dark">✍️ 1. 강좌 요금 조정</div><div class="card-body p-2"><input type="text" id="c_adj_title" class="form-control form-control-sm mb-1" placeholder="조정 사유 (예: 교재 있음)" ${disPanel}><div class="d-flex gap-1 mb-2"><input type="number" id="c_adj_t" class="form-control form-control-sm text-end" placeholder="수강료 증감" ${disPanel}><input type="number" id="c_adj_b" class="form-control form-control-sm text-end" placeholder="교재비 증감" ${disPanel}>${adjM_Input}</div><button class="btn btn-warning btn-sm w-100 fw-bold shadow-sm" onclick="window.addConsoleAdj()" ${disPanel}>조정액 반영</button></div></div>`;
     
     // 💡 [2026-12-09] 휴강(0시수) 차수는 환불할 수업이 없어 고르지 못하게 둔다(번호는 그대로 — 잠금·청구서와 같은 순번)
     const options = window.mhArrOf(base.mh).map((h,idx)=> {

@@ -287,3 +287,17 @@ body.tour #sandboxWidget, body.tour #tabHomeBtn, body.tour #storageUsage, body.t
     body.tour { padding-bottom: 220px; }
     body.tour .modal { padding-bottom: 200px; }
 }
+
+/* 2·4스텝 안내 카드와 눌리는 이름·강좌명 (2026-12-11) */
+.s4-cards { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: .5rem; }
+.s4-card { flex: 1 1 280px; display: flex; align-items: center; gap: .9rem; padding: .45rem 1rem; background: #fff; border: 1px solid #cfe2ff; border-left: 4px solid #0d6efd; border-radius: .5rem; text-align: left; line-height: 1.35; }
+.s4-card:hover { background: #f5f9ff; }
+.s4-card > i { font-size: 1.6rem; color: #0d6efd; }
+.s4-card b { display: block; color: #212529; }
+.s4-card em { font-style: normal; color: #0d6efd; text-decoration: underline; text-underline-offset: 3px; }
+.s4-card-sub { display: block; font-size: .82rem; color: #6c757d; }
+#step4:has(#tStat.active) #s4CardStu { display: none; }   /* 총괄 통계 표에는 학생 이름이 없다 */
+#tbEnroll [onclick*="openStuConsole"], #tbEnroll [onclick*="openCourseSummary"], #step4 tbody [onclick*="openStuConsole"], #step4 tbody [onclick*="openCourseSummary"] { color: #0d6efd !important; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+#tbEnroll [onclick*="openStuConsole"]:hover, #tbEnroll [onclick*="openCourseSummary"]:hover, #step4 tbody [onclick*="openStuConsole"]:hover, #step4 tbody [onclick*="openCourseSummary"]:hover { background-color: #cfe2ff !important; }
+@keyframes s4Flash { 0%, 100% { background-color: transparent; } 50% { background-color: #ffe69c; } }
+.s4-flash { animation: s4Flash .6s ease-in-out 3; }
