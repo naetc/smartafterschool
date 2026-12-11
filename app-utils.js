@@ -184,6 +184,18 @@ window.parseMh = function (str) {
 };
 // 차수별시수 오류 안내(모든 입력 경로 공통)
 window.MH_INVALID_MSG = '⚠ 차수별시수 형식이 올바르지 않습니다. 숫자와 콤마만 써 주세요 (예: 4,4,4). 휴강한 차수는 0으로 적고(예: 4,0,4), 모든 차수를 0으로 둘 수는 없습니다.';
+// 💡 [2026-12-11] 사람이 새로 적는 차수별시수는 세 개여야 한다. 차수는 '월'이고 4분기제라 한 분기는 3개월이다.
+//    일부러 4,4로 줄이면 3차수에 환불이 있는 학생의 금액이 NaN이 되고(화면에는 0원), 4차수로 늘리면 4·5스텝에서 골라 볼 수 없다.
+//    수업이 없는 달은 0으로 적는다(4,4,0). ⚠ 이미 저장된 값과 엔진은 개수를 가리지 않는다 — parseMh는 형식만 본다.
+//    맞으면 '4,4,4'로 다듬은 값을, 아니면 사용자에게 보여 줄 안내를 준다.
+window.MH_COUNT = 3;
+window.MH_COUNT_MSG = '⚠ 한 분기는 3차수(3개월)입니다. 차수별시수를 세 개로 적어 주세요 (예: 4,4,4).\n수업이 없는 달은 0으로 적습니다 (예: 4,4,0).';
+window.checkMhInput = function (str) {
+    const arr = window.parseMh(str);
+    if (!arr) return { msg: window.MH_INVALID_MSG };
+    if (arr.length !== window.MH_COUNT) return { msg: window.MH_COUNT_MSG };
+    return { mh: arr.join(',') };
+};
 // 💡 [2026-12-09] 화면에서 차수를 셀 때 쓰는 차수별시수 배열 — 휴강(0시수) 차수를 빼지 않은 원래 순번이다.
 //    엔진·잠금 자료·청구서가 이 순번을 쓴다(헌법 제5조 6항). 예전에는 4스텝·3스텝 일부가 0시수를 빼고 세어,
 //    "4,0,3"에서 실제 3차수가 잠금 칸에서 사라지고 3스텝 지원시점이 한 차수씩 밀렸다.
@@ -223,6 +235,7 @@ window.updateMgmtRatioPreview = function (el) {
 window.mhPreviewText = function (str) {
     const arr = window.parseMh(str);
     if (!arr) return '⚠ 형식 오류(숫자,콤마만)';
+    if (arr.length !== window.MH_COUNT) return `⚠ ${arr.length}차수 → 3차수로(예: 4,4,0)`;
     // 휴강 차수를 미리보기에 드러내 오타(4,0,4 ← 4,4,4)인지 입력하면서 알아보게 한다
     const rest = arr.map((h, i) => (h === 0 ? `${i + 1}차` : null)).filter(Boolean);
     return `→ ${arr.length}차수 · 총 ${arr.reduce((a, b) => a + b, 0)}시수${rest.length ? ` · ${rest.join('·')} 휴강` : ''}`;
@@ -252,6 +265,8 @@ window.openMhPopover = function (el) {
     const parsed = window.parseMh(el.value);
     const fallback = String(el.value || '').split(',').map(v => parseInt(v, 10)).filter(n => !isNaN(n) && n >= 0);
     const arr = (parsed && parsed.length) ? parsed.slice() : (fallback.length ? fallback : [4, 4, 4]);
+
+    while (arr.length < window.MH_COUNT) arr.push(0);   // 예전에 적은 '4,4'도 세 칸으로 열어 고칠 수 있게 한다(없는 달 = 0)
 
     const pop = document.createElement('div');
     pop.id = 'mhPopover';

@@ -211,16 +211,17 @@ window.updateM = async function(dept, k, el) {
         return;
     }
 
-    // 💡 차수별시수는 "4,4,4"처럼 콤마로 구분한 숫자만 허용 (오기 방지)
-    if (k === 'mh' && !window.parseMh(el.value)) {
-        window.showAlert(window.MH_INVALID_MSG);
+    // 💡 차수별시수는 "4,4,4"처럼 콤마로 구분한 숫자 세 개만 받는다(checkMhInput). 고치지 않고 칸만 지나가면 예전 값은 그대로 둔다.
+    const mhChk = (k === 'mh' && el.value.trim() !== window.M[dept][window.gQ].mh) ? window.checkMhInput(el.value) : null;
+    if (mhChk && mhChk.msg) {
+        window.showAlert(mhChk.msg);
         el.value = window.M[dept][window.gQ].mh;
         if (typeof window.updateMhPreview === 'function') window.updateMhPreview(el);
         return;
     }
 
     const oldVal = window.M[dept][window.gQ][k];
-    const newVal = (k === 'mh') ? el.value.trim() : window.num(el.value);
+    const newVal = (k === 'mh') ? (mhChk ? mhChk.mh : oldVal) : window.num(el.value);
     if (oldVal === newVal) {
         el.value = (k === 'mh') ? newVal : window.fmt(newVal);
         return;
@@ -340,9 +341,10 @@ window.updateC = function(nm, key, el) {
         el.value = (key==='mh') ? window.C[nm][window.gQ][key] : window.fmt(window.C[nm][window.gQ][key]);
         return;
     }
-    // 💡 차수별시수는 "4,4,4"처럼 콤마로 구분한 숫자만 허용 (오기 방지)
-    if (key === 'mh' && !window.parseMh(el.value)) {
-        window.showAlert(window.MH_INVALID_MSG);
+    // 💡 차수별시수는 "4,4,4"처럼 콤마로 구분한 숫자 세 개만 받는다(checkMhInput). 고치지 않고 칸만 지나가면 예전 값은 그대로 둔다.
+    const mhChk = (key === 'mh' && el.value.trim() !== window.C[nm][window.gQ].mh) ? window.checkMhInput(el.value) : null;
+    if (mhChk && mhChk.msg) {
+        window.showAlert(mhChk.msg);
         el.value = window.C[nm][window.gQ].mh;
         if (typeof window.updateMhPreview === 'function') window.updateMhPreview(el);
         return;
@@ -350,7 +352,7 @@ window.updateC = function(nm, key, el) {
 
     const rec = window.C[nm][window.gQ];
     const oldVal = rec[key];
-    let newVal = (key==='mh') ? el.value.trim() : window.num(el.value);
+    let newVal = (key==='mh') ? (mhChk ? mhChk.mh : oldVal) : window.num(el.value);
     if (oldVal === newVal) {
         el.value = (key==='mh') ? newVal : window.fmt(newVal);
         return;
@@ -468,9 +470,9 @@ window.addDeptMaster = async function() {
     const dept = window.val('c_dept');
     if (!dept) { window.showAlert('⚠ 부서명을 입력해 주세요.'); if (window.$('c_dept')) window.$('c_dept').focus(); return; }
     // 💡 [2026-12-09] 다른 입력 경로(부서 마스터·강좌 요금표 수정, 엑셀 업로드)처럼 차수별시수를 검사한다(예전에는 여기만 안 했다).
-    //    휴강(0시수) 차수는 받고, 모든 차수가 0이거나 형식이 틀리면 막는다(parseMh).
-    const mhArr = window.parseMh(window.val('c_mh') || '4,4,4');
-    if (!mhArr) { window.showAlert(window.MH_INVALID_MSG); if (window.$('c_mh')) window.$('c_mh').focus(); return; }
+    //    휴강(0시수) 차수는 받고, 모든 차수가 0이거나 형식이 틀리거나 세 개가 아니면 막는다(checkMhInput).
+    const mhChk = window.checkMhInput(window.val('c_mh') || '4,4,4');
+    if (mhChk.msg) { window.showAlert(mhChk.msg); if (window.$('c_mh')) window.$('c_mh').focus(); return; }
     // 💡 [2026-11-30] 빈 장부의 첫 부서 = 회계 유형이 굳는 순간. 한 번 확인한다(app-core.js confirmAccTypeBeforeFirstDept).
     if (!(await window.confirmAccTypeBeforeFirstDept())) return;
 
@@ -501,7 +503,7 @@ window.addDeptMaster = async function() {
         b: window.num(window.val('c_b')),
         m: is3D ? window.num(window.val('c_m')) : 0, // 💡 3D일 때만 재료비 값 인식
         unit: window.num(window.$('c_unit').value)||1,
-        mh: mhArr.join(',')
+        mh: mhChk.mh
     };
 
     const autoDeactivatedQ = [];
@@ -552,10 +554,10 @@ window.upCourse = async function() {
         rows.forEach(r => {
             const dept = String(r['부서명']||r['강좌명']||'').trim(); if (!dept) return;
             const mh = String(r['차수별시수']||r['시수']||'4,4,4').trim();
-            if (!window.parseMh(mh)) badMh.push(`· ${dept} (입력값: "${mh}")`);
+            if (window.checkMhInput(mh).msg) badMh.push(`· ${dept} (입력값: "${mh}")`);
         });
         if (badMh.length) {
-            window.showAlert(`❌ "차수별시수" 형식이 올바르지 않은 부서가 있습니다. 숫자와 콤마만 써 주세요 (예: 4,4,4). 휴강한 차수는 0으로 적고(예: 4,0,4), 모든 차수를 0으로 둘 수는 없습니다.\n\n${badMh.join('\n')}`);
+            window.showAlert(`❌ "차수별시수" 형식이 올바르지 않은 부서가 있습니다. 한 분기는 3차수(3개월)이니 숫자 세 개를 콤마로 나눠 적어 주세요 (예: 4,4,4). 휴강한 차수는 0으로 적고(예: 4,0,4), 모든 차수를 0으로 둘 수는 없습니다.\n\n${badMh.join('\n')}`);
             return;
         }
 
@@ -581,7 +583,7 @@ window.upCourse = async function() {
             const m = is3D ? window.num(r['분기 기초 재료비']||r['재료비']||0) : 0;
 
             const unit = window.num(r['주간단위'])||1;
-            const mh = String(r['차수별시수']||r['시수']||'4,4,4').trim();
+            const mh = window.checkMhInput(String(r['차수별시수']||r['시수']||'4,4,4')).mh;
 
             window.pendingCourseData.push({ dept, vals: {cnt,inst_m,mgmt_m,b,m,unit,mh} });
         });
