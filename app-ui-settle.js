@@ -537,7 +537,7 @@ window.renderConsole = function() {
     let tHeadHtml = `<table class="table table-sm table-bordered text-center align-middle mb-0" style="font-size:0.9rem;">
         <thead class="table-light"><tr>
         <th rowspan="2" class="align-middle" style="min-width: 130px;">강좌명(차감순)</th>
-        <th colspan="${is3D?3:2}">실부담금(지원전)</th>
+        <th colspan="${is3D?3:2}">적용 요금</th>
         <th colspan="${is3D?3:2}" class="bg-cho3 text-primary">초3 공제</th>
         <th colspan="${is3D?3:2}" class="bg-free text-success">자유 공제</th>
         <th colspan="${is3D?3:2}" class="text-danger fw-bold">최종(자부담)</th>
@@ -629,7 +629,7 @@ window.renderConsole = function() {
     let hAction = `<h6 class="fw-bold text-dark border-bottom pb-2 d-flex justify-content-between align-items-center"><span><i class="bi bi-crosshair text-primary"></i> 제어 대상: <span class="text-primary">${window.escHtml(e.course)}</span></span>${lockBadge}</h6>`;
     
     const adjM_Input = is3D ? `<input type="number" id="c_adj_m" class="form-control form-control-sm text-end border-success text-success fw-bold" placeholder="재료비 증감" ${disPanel}>` : '';
-    hAction += `<div class="card mb-2 border-warning no-print"><div class="card-header bg-warning bg-opacity-10 py-1 fw-bold small text-dark">✍️ 1. 실부담금 강제 조정</div><div class="card-body p-2"><input type="text" id="c_adj_title" class="form-control form-control-sm mb-1" placeholder="조정 사유 (예: 다자녀할인)" ${disPanel}><div class="d-flex gap-1 mb-2"><input type="number" id="c_adj_t" class="form-control form-control-sm text-end" placeholder="수강료 증감" ${disPanel}><input type="number" id="c_adj_b" class="form-control form-control-sm text-end" placeholder="교재비 증감" ${disPanel}>${adjM_Input}</div><button class="btn btn-warning btn-sm w-100 fw-bold shadow-sm" onclick="window.addConsoleAdj()" ${disPanel}>조정액 반영</button></div></div>`;
+    hAction += `<div class="card mb-2 border-warning no-print"><div class="card-header bg-warning bg-opacity-10 py-1 fw-bold small text-dark">✍️ 1. 강좌 요금 조정</div><div class="card-body p-2"><input type="text" id="c_adj_title" class="form-control form-control-sm mb-1" placeholder="조정 사유 (예: 다자녀할인)" ${disPanel}><div class="d-flex gap-1 mb-2"><input type="number" id="c_adj_t" class="form-control form-control-sm text-end" placeholder="수강료 증감" ${disPanel}><input type="number" id="c_adj_b" class="form-control form-control-sm text-end" placeholder="교재비 증감" ${disPanel}>${adjM_Input}</div><button class="btn btn-warning btn-sm w-100 fw-bold shadow-sm" onclick="window.addConsoleAdj()" ${disPanel}>조정액 반영</button></div></div>`;
     
     // 💡 [2026-12-09] 휴강(0시수) 차수는 환불할 수업이 없어 고르지 못하게 둔다(번호는 그대로 — 잠금·청구서와 같은 순번)
     const options = window.mhArrOf(base.mh).map((h,idx)=> {
@@ -1314,10 +1314,10 @@ window.renderCourseModalBody = function(savedUids = []) {
             // 환불은 상단 규정 기반 패널로만 입력받게 해서, 표에 떠 있는 자유 입력칸을 보고
             // 규정과 무관한 금액을 즉흥적으로 넣는 실수를 원천적으로 막기 위함.
             const showInline = window.curBulkTab !== 'REF';
-            const thM = is3D ? `<th class="table-warning">실부담 재료비</th>` : '';
+            const thM = is3D ? `<th class="table-warning">재료비</th>` : '';
             const thM_adj = (is3D && showInline) ? `<th class="table-warning" style="width: 80px;">재료(±)</th>` : '';
             const inlineHead = showInline ? `<th class="table-warning" style="width: 80px;">수강(±)</th><th class="table-warning" style="width: 80px;">교재(±)</th>${thM_adj}<th class="table-warning" style="width: 140px;">📝 사유(선택)</th><th class="table-warning" style="width: 60px;">관리</th>` : '';
-            if(window.$('crsSummaryHead')) window.$('crsSummaryHead').innerHTML = `<tr><th><input type="checkbox" id="chkAllStu" class="form-check-input" checked onclick="window.toggleAllCourseStu(this)"></th><th data-col="dp">학적</th><th>이름</th><th>대상</th><th>실부담 수강료</th><th>실부담 교재비</th>${thM}${inlineHead}</tr>`;
+            if(window.$('crsSummaryHead')) window.$('crsSummaryHead').innerHTML = `<tr><th><input type="checkbox" id="chkAllStu" class="form-check-input" checked onclick="window.toggleAllCourseStu(this)"></th><th data-col="dp">학적</th><th>이름</th><th>대상</th><th>수강료</th><th>교재비</th>${thM}${inlineHead}</tr>`;
 
             const cSum = {sT:0, sB:0, sM:0};
             list.forEach(hItem => {

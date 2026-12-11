@@ -293,7 +293,7 @@ window.sysBackup = async function() {
 window.addEventListener('beforeunload', function (e) {
     // 마지막 백업 이후 바뀐 게 없고 저장도 정상이면 굳이 붙잡지 않는다(위 dirtySinceBackup 주석 참고).
     if (!window.dirtySinceBackup && !window.saveFailed) return;
-    if (window.leavingForTour && !window.saveFailed) return;   // 예시 학교 둘러보기로 가는 중 — 장부는 저장돼 있다(app-welcome.js)
+    if (window.leavingForTour && !window.saveFailed) return;   // 시스템 둘러보기로 가는 중 — 장부는 저장돼 있다(app-welcome.js)
     if (window.SysSet && window.SysSet.isSandbox && !window.saveFailed) return;   // 튜토리얼 가상 데이터는 백업할 이유가 없다
 
     const msg = window.saveFailed

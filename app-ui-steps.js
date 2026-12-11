@@ -328,7 +328,7 @@ window.notifyAmountChange = function(dept) {
     const studentCnt = window.E.filter(e => e.q === window.gQ && reflected.includes(e.course)).length;
 
     let msg = `${dept} 강좌 요금 변경`;
-    msg += studentCnt > 0 ? ` → 배정 학생 ${studentCnt}명 실부담 갱신됨` : ' 반영됨';
+    msg += studentCnt > 0 ? ` → 배정 학생 ${studentCnt}명 금액 갱신됨` : ' 반영됨';
     if (skipped.length > 0) msg += ` (${skipped.join(', ')}는 수동수정 상태라 미반영)`;
 
     window.showToast(msg);
@@ -416,7 +416,7 @@ window.updateC = function(nm, key, el) {
 window.notifyCourseAmountChange = function(nm) {
     const studentCnt = window.E.filter(e => e.q === window.gQ && e.course === nm).length;
     let msg = `${nm} 강좌 요금 변경`;
-    msg += studentCnt > 0 ? ` → 배정 학생 ${studentCnt}명 실부담 갱신됨` : ' 반영됨';
+    msg += studentCnt > 0 ? ` → 배정 학생 ${studentCnt}명 금액 갱신됨` : ' 반영됨';
     window.showToast(msg);
 };
 
@@ -1666,7 +1666,7 @@ window.renderE = function() {
     
     let h = `<thead class="table-light"><tr>`;
     if (window.f_ec !== 'ALL') h += `<th><input type="checkbox" id="chkAllE" onclick="window.toggleAllE(this)" class="form-check-input"></th>`;
-    h += `<th>분기</th><th>학적/이름 (팝업콘솔)</th><th>강좌명 (팝업명세)</th><th>실부담(수강료)</th><th>실부담(교재비)</th><th>상세 증빙 적요</th><th>관리</th></tr></thead><tbody>`;
+    h += `<th>분기</th><th>학적/이름 (팝업콘솔)</th><th>강좌명 (팝업명세)</th><th>수강료</th><th>교재비</th><th>상세 증빙 적요</th><th>관리</th></tr></thead><tbody>`;
 
     // 💡 [버그 픽스] e.cT/e.cB는 등록 시점에 항상 null로 채워지는 자리표시자일 뿐, 실제 금액은
     // autoRunSet()이 계산해 window.Hs에 채워 넣는다(학생 팝업/강좌 팝업도 이걸 읽는다). 그런데

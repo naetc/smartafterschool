@@ -1,9 +1,9 @@
 /* ==========================================================================
    파일닉네임: app-welcome.js
-   기능설명: 처음 온 사람의 첫 화면과 '예시 학교 둘러보기' (2026-12-10).
+   기능설명: 처음 온 사람의 첫 화면과 '시스템 둘러보기' (2026-12-10).
      · 첫 화면은 장부가 비어 있고 이 브라우저에서 처음일 때 한 번만 나온다.
        그 뒤에는 홈 도움말의 [시스템 한눈에 둘러보기]로 언제든 다시 연다.
-       선택지는 [예시 학교 둘러보기]와 [홈으로 가기] 둘뿐이다(복구·회계 유형은 홈에서 — 사용자 결정).
+       선택지는 [시스템 둘러보기]와 [홈으로 가기] 둘뿐이다(복구·회계 유형은 홈에서 — 사용자 결정).
      · 둘러보기는 축소판을 따로 그리지 않고 **진짜 앱 화면**을 학생 200명짜리 예시 학교로 연다(사용자 결정).
        화면 아래 안내 막대를 따라가며, 어느 화면에서든 실제로 눌러 볼 수 있다. 앱이 바뀌면 둘러보기도 따라 바뀐다.
    ⚠ 실무 장부 보호: 둘러보기는 주소에 ?tour를 붙여 앱을 새로 여는 것이고, 그때 저장소 함수(dbGet·dbSet…)를
@@ -72,7 +72,7 @@ window.welcomeSchool = function() {
 // 첫 화면의 표와 둘러보기 안내 막대가 함께 쓴다. 단계 이름은 앱 위쪽 탭(1~5스텝)과 같은 차례다.
 window.WELCOME_PHASES = [
     ['부서·강좌', '강사료·수용비·교재비를 넣습니다', '강좌별 분기 요금표를 만듭니다'],
-    ['수강생', '엑셀 명단을 올립니다', '잘못된 줄을 찾아 알려 줍니다'],
+    ['수강생', '엑셀 명단을 올리고, 요금이 다른 학생은 조정합니다', '잘못된 줄을 찾아 알려 줍니다'],
     ['지원 대상', '자유수강권 대상을 올립니다', '초3 지원금은 학년을 보고 적용합니다'],
     ['정산·환불', '환불이 생기면 사유를 고릅니다', '지원금을 나누고 환불액을 계산합니다'],
     ['서류', '발행을 눌러 행정실에 냅니다', '엑셀 서류와 정정 서류를 만듭니다'],
@@ -86,9 +86,9 @@ window.showWelcome = function() {
         + '<div class="table-responsive"><table class="table mb-0"><thead><tr><th>단계</th><th class="text-primary"><i class="bi bi-person-fill"></i> 내가 할 일</th><th class="text-success"><i class="bi bi-cpu"></i> 시스템이 하는 일</th></tr></thead><tbody>'
         + window.WELCOME_PHASES.map(([t, me, sys], i) => `<tr><td class="fw-bold text-nowrap">${i + 1}. ${t}</td><td>${me}</td><td class="text-muted">${sys}</td></tr>`).join('')
         + '</tbody></table></div>'
-        + '<div class="d-flex flex-wrap gap-2 mt-4"><button class="btn btn-primary btn-lg fw-bold" onclick="startTour()">예시 학교 둘러보기 <i class="bi bi-arrow-right"></i></button>'
+        + '<div class="d-flex flex-wrap gap-2 mt-4"><button class="btn btn-primary btn-lg fw-bold" onclick="startTour()">시스템 둘러보기 <i class="bi bi-arrow-right"></i></button>'
         + '<button class="btn btn-lg btn-outline-secondary" onclick="leaveWelcome()"><i class="bi bi-house-door"></i> 홈으로 가기</button></div>'
-        + '<div class="small text-muted mt-3">학생 200명이 든 예시 학교로 실제 화면을 차례로 보여 드립니다. 직접 넣을 것은 없고, 우리 학교 장부는 바뀌지 않습니다.</div>';
+        + '<div class="small text-muted mt-3">학생 200명의 예시 데이터로 실제 화면을 차례로 보여 드립니다. 직접 넣을 것은 없고, 우리 학교 장부는 바뀌지 않습니다.</div>';
     pane.style.display = '';
     main.style.display = 'none';
 };
@@ -101,7 +101,7 @@ window.leaveWelcome = function() {
     if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
 };
 
-// ── 예시 학교 둘러보기 ────────────────────────────────────────────────────
+// ── 시스템 둘러보기 ────────────────────────────────────────────────────
 // 같은 앱을 주소 뒤에 ?tour를 붙여 다시 연다. 이때는 저장소 함수를 메모리로 바꿔 끼우므로 실무 장부에 닿을 길이 없다.
 window.startTour = function() {
     window.markWelcomeSeen();
@@ -114,16 +114,24 @@ const tourTabs = (...sels) => sels.forEach(s => { const b = document.querySelect
 const tourSub = id => `[data-bs-target="${id}"]`;
 const tourRefundStep = k => {
     const x = window.WELCOME_REFUNDS[k];
-    return { console: true, phase: 4, title: `환불 ${k + 1}/3 — ${x.type}`,
+    return { console: true, modal: 'mdlStuConsole', phase: 4, title: `환불 ${k + 1}/3 — ${x.type}`,
         me: () => `${x.name} 학생이 ${x.story} ${x.me || ''} ` + (((tourEnroll(k) || {}).refunds || []).length
             ? '<strong><i class="bi bi-check-circle-fill text-warning"></i> 환불이 들어갔습니다.</strong> [다음]을 눌러 주세요.'
             : '오른쪽 <strong>환불 처리</strong> 영역에 설정해 두었으니 빨간 <strong>[환불 승인]</strong>을 눌러 보세요.'),
         sys: x.rule,
         enter: () => { tourTabs(tourSub('#step4'), tourSub('#tStuDtl')); window.tourOpenRefund(k); }, leave: () => window.tourApplyRefund(k) };
 };
+// 요금이 남과 다른 학생 — 세팅 때 늘 하는 일이라 명단 바로 다음에 보여 준다(사용자 지적 2026-12-11)
+const TOUR_ADJ = { course: '로봇과학(A)', title: '교재 있음', amtT: 0, amtB: -40000, amtM: 0 };
 window.TOUR_STEPS = [
     { title: '강좌 요금 넣기', phase: 1, me: '부서마다 한 달 강사료·수용비와 교재비를 적습니다. 엑셀로 한꺼번에 올려도 됩니다. (보이는 화면에는 예시 데이터를 넣어 두었습니다)', sys: '적은 금액으로 아래 <strong>강좌 요금표</strong>를 만듭니다.', enter: () => tourTabs(tourSub('#step1')) },
     { title: '수강생 명단 올리기', phase: 2, me: '분기마다 명단을 엑셀 양식에 붙여 넣어 올립니다. (보이는 화면에는 예시 데이터 200명을 넣어 두었습니다)', sys: '잘못된 줄이 있으면 어디가 왜 잘못됐는지 알려 줍니다.', enter: () => tourTabs(tourSub('#step2')) },
+    { title: '강좌 요금 조정하기', modal: 'mdlCourseSummary', phase: 2,
+        me: () => { const e = tourAdjEnroll(); return '요금이 다른 학생은 <strong>강좌 이름을 눌러</strong> 조정합니다. '
+            + (!e ? '' : e.adjusts.length ? '<strong><i class="bi bi-check-circle-fill text-warning"></i> 조정이 들어갔습니다.</strong> [다음]을 눌러 주세요.'
+                : `${e.name} 학생은 교재가 있어 교재비를 뺍니다. 노란 칸에 적어 두었으니 <strong>[저장]</strong>을 눌러 보세요.`); },
+        sys: '그 학생의 요금만 바꾸고, 지원금과 학부모 부담을 다시 계산합니다.',
+        enter: () => { tourTabs(tourSub('#step2')); window.tourOpenAdjust(); }, leave: () => window.tourApplyAdjust() },
     { title: '지원 대상 올리기', phase: 3, me: '자유수강권 대상 학생을 올립니다. (보이는 화면에는 예시 데이터를 넣어 두었습니다)', sys: '초3 지원금은 <strong>학년을 보고 저절로</strong> 적용합니다.', enter: () => tourTabs(tourSub('#step3')) },
     { title: '정산 결과 확인', phase: 4, me: '자료 입력은 끝났습니다. 금액이 맞는지 살펴봅니다. <strong>학생별, 강좌별, 분기별</strong>로 조회할 수 있습니다.', sys: '학생마다 <strong>수강료와 교재비</strong>를 초3 지원금, 자유수강권, 학부모 부담으로 나눕니다.', enter: () => tourTabs(tourSub('#step4'), tourSub('#tStuDtl')) },
     tourRefundStep(0), tourRefundStep(1), tourRefundStep(2),
@@ -138,6 +146,26 @@ window.TOUR_STEPS = [
 const tourEnroll = k => {
     const x = window.WELCOME_REFUNDS[k];
     return window.E.find(e => e.name === x.name && e.course === `${x.dept}(A)`);
+};
+// 조정해 볼 학생: 그 강좌 표에서 맨 위(학적순)의 일반 학생 — 지원금을 받지 않아야 조정한 만큼 학부모 부담이 바뀌어 보인다
+const tourAdjEnroll = () => window.E.filter(e => e.course === TOUR_ADJ.course && e.q === 1 && !window.isCho3Grade(e.g) && !window.WELCOME_REFUNDS.some(x => x.name === e.name)
+    && !window.F.some(f => window.uid(f.g, f.b, f.n, f.name) === window.uid(e.g, e.b, e.n, e.name))).sort((a, b) => a.g - b.g || a.b - b.b || a.n - b.n)[0];
+window.tourOpenAdjust = function() {
+    window.openCourseSummary(TOUR_ADJ.course, 1);
+    const e = tourAdjEnroll();
+    if (!e || e.adjusts.length) return;
+    const id = window.uid(e.g, e.b, e.n, e.name);
+    const set = (k, v) => { const el = window.$(k + id); if (el) el.value = String(v); return el; };
+    set('inl_memo_', TOUR_ADJ.title);
+    const el = set('inl_b_', TOUR_ADJ.amtB);
+    if (el && el.scrollIntoView) setTimeout(() => el.scrollIntoView({ block: 'center' }), 500);   // 창이 다 열린 다음에
+};
+// [저장]을 누르지 않고 [다음]으로 가면 대신 넣는다
+window.tourApplyAdjust = function() {
+    const e = tourAdjEnroll();
+    if (!e || e.adjusts.length || window.isQuarterLocked(1)) return;
+    const { title, amtT, amtB, amtM } = TOUR_ADJ;
+    window.commitState(() => { e.adjusts.push({ title, amtT, amtB, amtM }); }, null, `${e.course} 개별 조정 저장`);
 };
 // 환불할 학생의 콘솔을 열고 환불 칸을 채워 둔다(아직 환불하지 않았을 때만)
 window.tourOpenRefund = function(k) {
@@ -172,8 +200,8 @@ window.tourGo = function(n) {
     n = Math.max(0, Math.min(steps.length - 1, n));
     for (let i = tourNow; i < n; i++) if (steps[i].leave) steps[i].leave();
     tourNow = n;
-    // 열어 본 창은 닫고 1분기 화면으로 맞춘다. 환불 단계에서 쓰는 학생 콘솔은 닫지 않는다 — 닫히는 중에는 다시 열리지 않는다.
-    document.querySelectorAll('.modal.show').forEach(m => { if (!(steps[n].console && m.id === 'mdlStuConsole') && typeof bootstrap !== 'undefined') bootstrap.Modal.getOrCreateInstance(m).hide(); });
+    // 열어 본 창은 닫고 1분기 화면으로 맞춘다. 이 단계에서 쓰는 창은 닫지 않는다 — 닫히는 중에는 다시 열리지 않는다.
+    document.querySelectorAll('.modal.show').forEach(m => { if (m.id !== steps[n].modal && typeof bootstrap !== 'undefined') bootstrap.Modal.getOrCreateInstance(m).hide(); });
     if (window.gQ !== 1) window.setQTab(1);
     const s = steps[n];
     s.enter();
@@ -195,7 +223,7 @@ window.renderTourBar = function() {
     }).join('<i class="bi bi-chevron-right small opacity-50" aria-hidden="true"></i>');
     const line = (icon, t, v) => `<div class="tour-line"><span class="tour-who"><i class="bi ${icon}"></i> ${t}</span><span>${val(v)}</span></div>`;
     bar.innerHTML = `<div class="d-flex align-items-center gap-3"><div class="flex-grow-1" aria-live="polite">
-            <div class="d-flex flex-wrap align-items-center gap-2"><span class="small fw-bold">예시 학교</span> ${phases}<span class="small opacity-75 ms-2">${tourNow + 1} / ${steps.length}</span></div>
+            <div class="d-flex flex-wrap align-items-center gap-2"><span class="small fw-bold">시스템 둘러보기</span> ${phases}<span class="small opacity-75 ms-2">${tourNow + 1} / ${steps.length}</span></div>
             <strong class="fs-5">${s.title}</strong>
             ${s.me ? line('bi-person-fill', '내가 할 일', s.me) + line('bi-cpu', '시스템이 하는 일', s.sys) : `<div>${val(s.text)}</div>`}</div>
         <div class="d-flex gap-2 flex-shrink-0 justify-content-end tour-btns">
@@ -223,7 +251,7 @@ window.installTourStorage = function() {
     const saveAs = window.saveAs; if (saveAs) window.saveAs = (b, name) => saveAs(b, '예시_' + name);
     if (window.XLSX && window.XLSX.writeFile) { const wf = window.XLSX.writeFile; window.XLSX.writeFile = (wb, name, ...a) => wf(wb, '예시_' + name, ...a); }
     const dl = window.XL && window.XL.download;
-    if (dl) window.XL.download = (m, name) => dl({ ...m, sheets: m.sheets.map(sh => (sh.plain ? sh : { ...sh, sub: '예시 학교 · ' + (sh.sub || '') })) }, name);
+    if (dl) window.XL.download = (m, name) => dl({ ...m, sheets: m.sheets.map(sh => (sh.plain ? sh : { ...sh, sub: '예시 데이터 · ' + (sh.sub || '') })) }, name);
 };
 // 앱이 예시 학교를 다 연 뒤(welcomeOnOpen) 안내 막대를 띄운다
 window.beginTour = function() {

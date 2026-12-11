@@ -1,5 +1,5 @@
 /* ==========================================================================
-   처음 온 사람의 첫 화면과 '예시 학교 둘러보기' (2026-12-10)
+   처음 온 사람의 첫 화면과 '시스템 둘러보기' (2026-12-10)
 
    · 장부가 비어 있고 이 브라우저에서 처음일 때만 나온다. 쓰던 사람·튜토리얼·장부를 못 읽은 때에는 나오지 않는다.
    · 둘러보기(?tour)는 진짜 앱을 메모리 저장소로 연다. 실무 장부를 읽지도 쓰지도 않는다.
@@ -38,7 +38,7 @@ test('[첫 화면] 빈 장부로 처음 열면 나오고, 홈으로 가면 다�
     await runBoot(w);
     assert.ok(shown(w));
     assert.equal(w.el('mainContainer').style.display, 'none');
-    assert.match(w.el('welcomeBody').innerHTML, /예시 학교 둘러보기/);
+    assert.match(w.el('welcomeBody').innerHTML, /시스템 둘러보기/);
     assert.match(w.el('welcomeBody').innerHTML, /홈으로 가기/);
     assert.equal((w.el('welcomeBody').innerHTML.match(/<button/g) || []).length, 2, '선택지는 둘뿐이다');
     w.leaveWelcome();
@@ -91,7 +91,7 @@ function bootTour(real = new Map()) {
     w.location = { search: '?tour', pathname: '/v2026_plus/', reload() {} };
     const files = [];
     w.saveAs = (b, n) => files.push(n);
-    w.openStuConsole = () => {}; w.previewConsoleRef = () => {};
+    w.openCourseSummary = () => {}; w.openStuConsole = () => {}; w.previewConsoleRef = () => {};
     w.XL = { download: async (m, n) => { files.push([n, m]); } };
     assert.ok(w.isTour());
     w.installTourStorage();               // 실제로는 이 파일이 실행될 때 저절로 불린다
@@ -127,6 +127,27 @@ test('[둘러보기] 끝까지 눌러도 진짜 저장소를 한 번도 건드�
     await w.leaveSandbox(); await w.dbClear();
     assert.deepEqual(touched, []);
     assert.equal(JSON.stringify([...real]), before);
+});
+
+test('[둘러보기] 강좌 요금 조정을 세팅 단계(명단 다음)에서 보여 주고, 지나가면 한 번만 넣는다', async () => {
+    const { w } = bootTour();
+    w.openCourseSummary = () => {};
+    await runBoot(w);
+    const k = w.TOUR_STEPS.findIndex(s => s.title === '강좌 요금 조정하기');
+    assert.equal(w.TOUR_STEPS[k].phase, 2);
+    for (let i = 0; i < k; i++) w.tourNext();
+    assert.match(w.el('tourBar').innerHTML, /\[저장\]<\/strong>을 눌러 보세요/);
+    const name = w.el('tourBar').innerHTML.match(/([가-힣]{3}) 학생은 교재/)[1];
+    for (let t = 0; t < 2; t++) { w.tourNext(); w.tourPrev(); }
+    assert.match(w.el('tourBar').innerHTML, /조정이 들어갔습니다/);
+    const adj = w.E.filter(e => e.adjusts.length);
+    assert.equal(adj.length, 1);
+    assert.equal(adj[0].name, name);
+    assert.deepEqual(plain(adj[0].adjusts), [{ title: '교재 있음', amtT: 0, amtB: -40000, amtM: 0 }]);
+    const h = w.Hs.find(x => x.e === adj[0]);
+    assert.deepEqual([h.sT, h.sB], [108000, 0], '교재비만 빠진다');
+    adj[0].adjusts = []; w.SysSet.closedSess['1_0'] = true; w.tourApplyAdjust();
+    assert.equal(adj[0].adjusts.length, 0, '잠긴 분기에는 넣지 않는다');
 });
 
 test('[둘러보기] 환불을 누르지 않고 지나가도 세 건이 들어가고, 다시 지나가도 겹치지 않는다', async () => {
@@ -216,7 +237,7 @@ test('[둘러보기] 받은 엑셀 파일은 예시라고 적혀 있다', async 
     const model = { sheets: [{ name: 'a', sub: '1분기' }, { name: '양식', plain: true }] };
     await w.XL.download(model, '수납요구서.xlsx');
     assert.equal(files[0], '예시_출석부.xlsx');
-    assert.equal(files[1][1].sheets[0].sub, '예시 학교 · 1분기');
+    assert.equal(files[1][1].sheets[0].sub, '예시 데이터 · 1분기');
     assert.equal(files[1][1].sheets[1].sub, undefined, '다시 올리는 양식은 건드리지 않는다');
     assert.equal(model.sheets[0].sub, '1분기');
 });
