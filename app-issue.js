@@ -641,7 +641,13 @@ window.invoiceIssueModel = function(q, N, corr, billed, when = {}) {
     const sheets = [];
     const tag = (pair, text) => { pair.forEach(sh => { sh.title = `${sh.title} 【${text}】`; }); return pair; };
     const sub0 = `${q}분기 · ${N ? `${N}차수 청구` : '정정 청구(청구할 차수 없음)'} · 단위: 원`;
-    if (N) { const b = window.invoiceSheets(q, N); if (b) sheets.push(...tag(b, '이번 청구')); }
+    const all = window.invoiceSheets(q, 'ALL');
+    if (N) {
+        // 💡 [2026-12-11 사용자 결정] 모두 휴강(또는 전액 환불)해 0원인 차수도 건너뛰지 않고 '청구 내역 없음'으로 낸다.
+        //    예전엔 이 시트가 빠져, 이미 낸 다른 차수 청구서가 파일 맨 앞에 나왔다.
+        const b = window.invoiceSheets(q, N) || (all || corr.length ? [window.invoiceEmptySheet(q, N)] : null);
+        if (b) sheets.push(...tag(b, '이번 청구'));
+    }
     if (corr.length) {
         sheets.push(window.invoiceCorrSheet(corr, sub0));
         sheets.push(window.invoicePaySheet(N ? window.invoiceDeptRows(q, N) : [], corr, N ? `${N}차수 청구` : '이번 청구 없음', sub0));
@@ -652,7 +658,6 @@ window.invoiceIssueModel = function(q, N, corr, billed, when = {}) {
         const k = sessKey(q, s);
         sheets.push(...tag(b, billed[k] ? `청구함${when[k] ? ` · ${when[k]}` : ''}` : '예정 — 아직 청구하지 않음, 바뀔 수 있음'));
     });
-    const all = window.invoiceSheets(q, 'ALL');
     if (all) {
         const done = nos.filter(s => s === N || billed[sessKey(q, s)]);
         const cost = s => window.invoiceDeptRows(q, s).reduce((a, r) => a + (r['원가_수강료(계)'] || 0), 0);
@@ -737,6 +742,7 @@ window.issueInvoice = async function() {
     const what = N ? `${q}분기 ${N}차수 교육비 청구서` : `${q}분기 정정 청구서(이전 차수 정정분만)`;
     const ans = await window.showChoice(
         `${what}를 발행합니다.\n` +
+        (N && !window.invoiceDeptRows(q, N).length ? `· ${N}차수는 청구할 내역이 없어 "청구 내역 없음"으로 나갑니다. 휴강이나 환불 때문이 아니라면 1스텝의 차수별시수를 확인해 주세요.\n` : '') +
         (corr.length ? `· 이전 차수 정정분 ${corr.length}건(원가 ${signW(corrCost(corr))}원)을 함께 싣습니다.\n` : '') +
         (lockText.length ? `· 발행하면 ${lockText.join(', ')}가 잠깁니다. 잠긴 차수를 고치려 하면 풀지 묻습니다.\n` : '') +
         `\n[청구서 발행]\n파일을 받고 발행을 기록합니다.\n\n[확인만 할게요]\n지금 숫자로 파일만 받아 봅니다. 기록하지 않고 잠그지도 않습니다.`,

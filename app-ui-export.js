@@ -501,7 +501,18 @@ window.invoiceCaseSheet = function(q, sFilt, sessLabel) {
 //    내역이 없으면 null. 파일(exInvoice)은 분기 합산 한 벌과 차수마다 한 벌을 한 파일에 담는다.
 window.invoiceSheets = function(q, sFilt = 'ALL') {
     const rows = window.invoiceDeptRows(q, sFilt);
-    if (!rows.length) return null;
+    return rows.length ? window.invoiceSheetPair(q, sFilt, rows) : null;
+};
+
+// 청구할 내역이 없는 차수의 청구서 한 장(발행 파일에만 쓴다 — app-issue.js의 invoiceIssueModel)
+window.invoiceEmptySheet = function(q, sess) {
+    const sh = window.invoiceSheetPair(q, sess, [])[0];
+    sh.emptyText = '이번 차수 청구 내역 없음 (합계 0원)';
+    sh.notes = [`· ${sess}차수에 청구할 금액이 없습니다(휴강 등).`];
+    return sh;
+};
+
+window.invoiceSheetPair = function(q, sFilt, rows) {
     const trio = (prefix, sumKey, group, tone) => [
         { key: sumKey, group, label: '계', type: 'num', tone, width: 12 },
         { key: `${prefix}_강사료`, group, label: '강사료', type: 'num', tone, width: 11 },

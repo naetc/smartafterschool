@@ -89,3 +89,55 @@ test('[휴강] 자유수강권 개별 등록의 시작 차수 목록 — 휴강�
     w.populateFreeSessDefault();
     assert.match(f.innerHTML, /4차수부터/);
 });
+
+// ── 모든 강좌가 쉰 차수의 청구서 (2026-12-11 사용자 결정: 건너뛰지 않고 '청구 내역 없음'으로 낸다) ──
+//   [결함] 파일에 그 차수 시트가 없어, 이미 낸 1차수(또는 아직 안 낸 2차수) 청구서가 맨 앞에 나왔다.
+function issueWorld(mh) {
+    const w = freshUi({}, ['app-db.js', 'app-ui-export.js', 'app-xlsx.js', 'app-issue.js', 'app-ui-settle.js']);
+    ['save', 'logActivity', 'showToast', 'renderSetTabs', 'renderIssueStatus', 'renderIssueLog'].forEach(k => { w[k] = () => {}; });
+    w.autoBackup = async () => {}; w.alerts = []; w.showAlert = m => w.alerts.push(m); w.showConfirm = async () => true;
+    w.choices = []; w.answer = 'ok'; w.showChoice = async m => { w.choices.push(m); return w.answer; };
+    w.files = []; w.XL.download = async m => { w.files.push(m); };
+    w.M = { '바둑': { 1: { cnt: 1, inst_m: 40000, mgmt_m: 0, b: 0, m: 0, unit: 1, mh } } };
+    w.regenerateC();
+    w.E = [{ q: 1, g: 5, b: 1, n: 1, name: '가', course: '바둑', refunds: [], adjusts: [] }]; w.F = []; w.gQ = 1;
+    w.commitState(() => {});
+    return w;
+}
+['4,0,4', '0,4,4', '4,4,0', '4,0,0'].forEach(mh => {
+    test(`[휴강 청구서] ${mh}: 발행할 때마다 파일 맨 앞은 그 차수의 【이번 청구】다`, async () => {
+        const w = issueWorld(mh), hours = mh.split(',').map(Number);
+        for (let N = 1; N <= w.invoiceSessionNos(1).length; N++) {
+            await w.issueInvoice();
+            const sh = w.files[N - 1].sheets[0];
+            assert.equal(sh.name, `청구서(${N}차수)`);
+            assert.match(sh.title, /【이번 청구】/);
+            const rest = !hours[N - 1];
+            assert.equal(sh.rows.length === 0, rest);
+            assert.equal(/청구 내역 없음/.test(sh.emptyText || ''), rest);
+            assert.equal(/청구 내역 없음/.test(w.choices[N - 1]), rest, '발행 창 안내');
+            assert.deepEqual(Object.keys(w.SysSet.closedSess).length, N, '발행한 차수까지 잠긴다');
+            const names = w.files[N - 1].sheets.map(s => s.name);
+            assert.equal(new Set(names).size, names.length, '시트 이름이 겹친다');
+        }
+        assert.equal(w.pendingInvoiceCorrections(1).length, 0);
+    });
+});
+
+test('[휴강 청구서] 확인만 하면 기록·잠금이 없고, 쉰 차수 청구서에도 이전 차수 정정분이 실린다', async () => {
+    const w = issueWorld('4,0,4');
+    await w.issueInvoice();
+    w.answer = 'alt'; await w.issueInvoice();
+    assert.equal(w.files[1].sheets[0].name, '청구서(2차수)');
+    assert.equal(w.issueLog.length, 1);
+    // 1차수 잠금을 풀고 환불 → 2차수(휴강) 청구서에 정정분
+    w.SysSet.closedSess = {};
+    w.commitState(() => { const e = w.E[0]; w.captureEnrollmentBaseline(e); e.refunds.push({ sessIdx: 0, ty: 'STUDENT', ah: 2, bkRefTy: 'NONE', bkRefAmt: 0, bkRefAmtM: 0, rt: 0, rb: 0, rm: 0 }); w.updateFrozenSplit(e); });
+    const corr = w.pendingInvoiceCorrections(1);
+    assert.ok(corr.length, '정정분이 생기지 않았다 — 시나리오 확인');
+    w.answer = 'ok'; await w.issueInvoice();
+    const f = w.files[2];
+    assert.equal(f.sheets[0].name, '청구서(2차수)');
+    assert.ok(f.sheets.some(s => s.name === '이전 차수 정정분'));
+    assert.equal(w.pendingInvoiceCorrections(1).length, 0);
+});
