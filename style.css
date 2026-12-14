@@ -301,3 +301,8 @@ body.tour #sandboxWidget, body.tour #tabHomeBtn, body.tour #storageUsage, body.t
 #tbEnroll [onclick*="openStuConsole"]:hover, #tbEnroll [onclick*="openCourseSummary"]:hover, #step4 tbody [onclick*="openStuConsole"]:hover, #step4 tbody [onclick*="openCourseSummary"]:hover { background-color: #cfe2ff !important; }
 @keyframes s4Flash { 0%, 100% { background-color: transparent; } 50% { background-color: #ffe69c; } }
 .s4-flash { animation: s4Flash .6s ease-in-out 3; }
+
+/* 💡 [2026-12-14] 스텝에 들어갈 때 뜨는 분기 알림(app-core.js flashQuarter) */
+.q-flash { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); font-size: 72px; font-weight: 800; color: #fff; background: #0d6efd; padding: 18px 44px; border-radius: 20px; box-shadow: 0 12px 40px rgba(13,110,253,.45); z-index: 3000; pointer-events: none; opacity: 0; white-space: nowrap; }
+.q-flash-hit { animation: qFlashHit .9s ease-out; }
+@keyframes qFlashHit { 0%, 100% { box-shadow: none; } 30% { box-shadow: 0 0 0 6px rgba(13,110,253,.45); } }

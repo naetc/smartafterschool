@@ -618,8 +618,23 @@ window.renderAll = function(customData = null) {
 };
 
 // 8. 분기 탭 제어 시스템
+// 💡 [2026-12-14] 접속하면 마지막으로 보던 분기에서 시작한다(예전엔 늘 1분기).
+//    · 기억은 이 브라우저의 localStorage에 장부 칸별로 둔다(튜토리얼과 실무가 따로). 장부(SysSet)에 넣지 않는 이유:
+//      분기 버튼만 눌러도 되돌리기·작업 기록·'백업 안 함' 표시가 생기고 백업 파일에까지 들어가기 때문이다.
+//    · 기억이 없으면(처음 여는 브라우저 등) 수강생이 있는 마지막 분기, 그것도 없으면 1분기.
+//    · 둘러보기(?tour)는 늘 1분기로 보여 주고 기억을 바꾸지 않는다.
+//    · 시작 분기가 바뀐 줄 모르고 입력하지 않도록, 홈에서 스텝으로 들어갈 때 분기를 띄운다(flashQuarter).
+window.lastQKey = () => 'lastQ:' + window.slotKeyFor(window.SysSet);
+window.startQuarter = function() {
+    if (typeof window.isTour === 'function' && window.isTour()) return 1;
+    let q = 0; try { q = Number(localStorage.getItem(window.lastQKey())); } catch (e) { /* 기억을 못 읽으면 아래로 */ }
+    if ([1, 2, 3, 4].includes(q)) return q;
+    const qs = (window.E || []).map(e => Number(e.q)).filter(x => [1, 2, 3, 4].includes(x));
+    return qs.length ? Math.max(...qs) : 1;
+};
 window.setQTab = function(q) {
     window.gQ = q;
+    if (!(typeof window.isTour === 'function' && window.isTour())) { try { localStorage.setItem(window.lastQKey(), String(q)); } catch (e) { /* 기억 못 해도 작업은 계속 */ } }
     [1,2,3,4].forEach(i => window.$('btnQTab'+i)?.classList.remove('active'));
     window.$('btnQTab'+q)?.classList.add('active');
     ['exEnQ', 's4_q', 'e_q'].forEach(id => { if(window.$(id)) window.$(id).value = String(q); });
@@ -629,6 +644,39 @@ window.setQTab = function(q) {
     window.commitState(() => { if (typeof window.regenerateC === 'function') window.regenerateC(); }, null, '분기 탭 전환');
     if (typeof window.initStep5 === 'function') window.initStep5();
 };
+
+// 💡 [2026-12-14] 분기를 쓰는 스텝에 들어갈 때 가운데에 「N분기」를 띄웠다가 위쪽 분기 버튼으로 날려 보낸다.
+//    어느 분기에 입력하는지 놓치지 않게 하려는 것. 사용자 결정: 홈에서 스텝으로 들어갈 때만 띄운다 — 처음엔 스텝에 들어갈
+//    때마다 띄웠는데 탭을 오갈 때마다 떠서 피로했다. 스텝끼리 오갈 때는 이미 그 분기에서 일하는 중이다.
+//    · 3스텝(연간 지원금 통합 관리)은 분기를 쓰지 않아 띄우지 않는다. 홈도 마찬가지.
+//    · 작업을 막지 않는다(pointer-events: none). 움직임 줄이기를 켠 컴퓨터에서는 날지 않고 잠깐 보였다 사라진다.
+window.QUARTER_STEPS = ['#step1', '#step2', '#step4', '#step5', '#step6'];
+window.flashQuarter = function() {
+    const btn = window.$('btnQTab' + window.gQ); if (!btn || !document.body || typeof document.body.animate !== 'function') return;
+    const old = window.$('qFlash'); if (old) old.remove();
+    const el = document.createElement('div');
+    el.id = 'qFlash'; el.className = 'q-flash'; el.textContent = `${window.gQ}분기`; el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(el);
+    const hit = () => { el.remove(); btn.classList.remove('q-flash-hit'); void btn.offsetWidth; btn.classList.add('q-flash-hit'); };
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) {
+        el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: 1000, fill: 'forwards' }).onfinish = hit;
+        return;
+    }
+    const b = btn.getBoundingClientRect(), r = el.getBoundingClientRect();
+    const dx = (b.left + b.width / 2) - (r.left + r.width / 2), dy = (b.top + b.height / 2) - (r.top + r.height / 2);
+    el.animate([
+        { opacity: 0, transform: 'translate(-50%, -50%) scale(.8)' },
+        { opacity: 1, transform: 'translate(-50%, -50%) scale(1)', offset: 0.15 },
+        { opacity: 1, transform: 'translate(-50%, -50%) scale(1)', offset: 0.55 },
+        { opacity: 0, transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.2)` },
+    ], { duration: 1100, easing: 'ease-in-out', fill: 'forwards' }).onfinish = hit;
+};
+document.addEventListener('shown.bs.tab', ev => {
+    const t = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-bs-target');
+    const from = ev.relatedTarget && ev.relatedTarget.getAttribute && ev.relatedTarget.getAttribute('data-bs-target');   // 떠나온 탭
+    if (ev.target && ev.target.closest && ev.target.closest('#myTab') && from === '#homePane' && window.QUARTER_STEPS.includes(t)) window.flashQuarter();
+});
 
 // 9. 환경설정 및 회계 유형 제어
 window.tempAccType = 'INTEGRATED';
@@ -991,7 +1039,7 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 window.startupRoutines = function() {
-    window.setQTab(1);
+    window.setQTab(window.startQuarter());
     if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
     if (typeof window.renderStaticHeaders === 'function') window.renderStaticHeaders();
     if (typeof window.updateSettingsBadge === 'function') window.updateSettingsBadge();
@@ -1023,7 +1071,8 @@ window.resetAllData = async function() {
     window.C = {}; window.M = {}; window.F = []; window.E = []; window.Ld = {}; window.Hs = [];
     window.SysSet = { closedSess: {}, cho3Priority: 'T,B', freePriority: 'T,B', accType: 'INTEGRATED', deductMode: 'ITEM_FIRST', useMaterialFee: false, cho3Annual: window.BUDGET.CHO3_ANNUAL, cho3H1Cap: window.BUDGET.CHO3_H1_CAP, freeAnnual: window.BUDGET.FREE_ANNUAL, cho3Grades: [3] };
     if (typeof window.dbClear === 'function') await window.dbClear();
-    localStorage.removeItem(window.KEY); location.reload();
+    localStorage.removeItem(window.KEY); try { localStorage.removeItem(window.lastQKey()); } catch (e) { /* 없어도 됨 */ }
+    location.reload();
 };
 
 window.addEventListener('DOMContentLoaded', () => {
