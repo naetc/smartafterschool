@@ -155,6 +155,8 @@ function deptCourseNames(dept, cnt) {
 }
 window.deptCourseNames = deptCourseNames;
 
+// 작업 기록에 보이는 칸 이름(코드 이름 instTot 등을 화면에 내보내지 않는다)
+const FIELD_NAME = { cnt: '강좌수', inst_m: '월 강사료', mgmt_m: '월 수용비', b: '기초 교재비', m: '기초 재료비', unit: '주간단위', mh: '차수별시수', instTot: '강사료', mgmtTot: '수용비' };
 window.updateM = async function(dept, k, el) {
     if(!window.M[dept]) return;
     // 💡 이 분기(예: 샌드박스에서 비워둔 3·4분기)에 아직 마스터 레코드가 없으면,
@@ -236,7 +238,7 @@ window.updateM = async function(dept, k, el) {
         if (k !== 'mh') el.value = window.fmt(newVal);
         window.regenerateC();
         if (typeof window.notifyAmountChange === 'function') window.notifyAmountChange(dept);
-    }, null, `부서 [${dept}] 마스터 정보 수정(${k})`);
+    }, null, `부서 [${dept}] ${FIELD_NAME[k] || k} 수정`);
 };
 
 // 💡 부서 삭제 전 "마감된 청구 이력이 있는지" 판정.
@@ -410,7 +412,7 @@ window.updateC = function(nm, key, el) {
         }
         rec._isAuto = false;
         if (typeof window.notifyCourseAmountChange === 'function') window.notifyCourseAmountChange(nm);
-    }, null, `강좌 [${nm}] 요금표 수정(${key})`);
+    }, null, `강좌 [${nm}] ${FIELD_NAME[key] || key} 수정`);
 };
 
 // 💡 강좌 요금표에서 직접 값을 고쳤을 때도, 부서 마스터 변경과 동일하게

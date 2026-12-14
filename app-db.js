@@ -73,8 +73,10 @@ window.activityLog = [];          // 실무 장부 기록(저장됨)
 window.sandboxActivity = [];      // 튜토리얼 기록(저장 안 함)
 window.sessionStartAt = Date.now();
 window.activityKey = () => window.KEY + '_activity';
-window.logActivity = function(text) {
+// detail: 바뀐 요금 값 줄들(app-core.js describeFeeChanges). 없으면 남기지 않는다.
+window.logActivity = function(text, detail) {
     const entry = { at: Date.now(), text: String(text || '').slice(0, 200) };
+    if (Array.isArray(detail) && detail.length) entry.detail = detail.map(x => String(x).slice(0, 200));
     const sandbox = !!(window.SysSet && window.SysSet.isSandbox);
     const list = sandbox ? window.sandboxActivity : window.activityLog;
     list.push(entry);

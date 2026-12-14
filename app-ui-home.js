@@ -334,6 +334,10 @@ window.openHistory = function() {
     if (window.histModal) window.histModal.show();
 };
 
+// 바뀐 요금 값(고치기 전 → 고친 뒤)을 작업 이름 아래 작게 보여 준다
+const histDetail = d => (Array.isArray(d) && d.length)
+    ? `<div class="text-muted mt-1" style="font-size:0.75rem;">${d.map(x => `· ${window.escHtml(x)}`).join('<br>')}</div>` : '';
+
 window.renderHistory = function() {
     const body = window.$('histBody'); if (!body) return;
     const esc = window.escHtml, H = window.undoHistory || [], pos = window.undoPos || 0, barrier = window.undoBarrier();
@@ -341,7 +345,7 @@ window.renderHistory = function() {
     let h = '';
     // 되돌린 작업(위쪽, 최신순): 다시 적용 가능
     for (let j = H.length - 1; j >= pos; j--) {
-        h += row(homeWhen(H[j].at), `<span class="text-decoration-line-through">${esc(H[j].label)}</span> <span class="badge bg-light text-secondary border">되돌림</span>`,
+        h += row(homeWhen(H[j].at), `<span class="text-decoration-line-through">${esc(H[j].label)}</span> <span class="badge bg-light text-secondary border">되돌림</span>${histDetail(H[j].detail)}`,
             `<button class="btn btn-sm btn-outline-success py-0 text-nowrap" onclick="histRedo(${j})"><i class="bi bi-arrow-clockwise"></i> 여기까지 다시 적용</button>`, 'text-muted');
     }
     h += `<div class="py-1 small fw-bold text-primary"><i class="bi bi-record-circle-fill"></i> 지금</div>`;
@@ -349,11 +353,11 @@ window.renderHistory = function() {
     for (let i = pos - 1; i >= 0; i--) {
         const e = H[i];
         if (window.canUndoTo(i)) {
-            h += row(homeWhen(e.at), esc(e.label), `<button class="btn btn-sm btn-outline-danger py-0 text-nowrap" onclick="histUndo(${i})"><i class="bi bi-arrow-counterclockwise"></i> 이 작업부터 취소</button>`);
+            h += row(homeWhen(e.at), esc(e.label) + histDetail(e.detail), `<button class="btn btn-sm btn-outline-danger py-0 text-nowrap" onclick="histUndo(${i})"><i class="bi bi-arrow-counterclockwise"></i> 이 작업부터 취소</button>`);
         } else if (i === barrier) {
-            h += row(homeWhen(e.at), `🔒 ${esc(e.label)}`, '<span class="small text-danger text-nowrap">마감·해제 — 되돌릴 수 없음</span>', 'bg-light');
+            h += row(homeWhen(e.at), `🔒 ${esc(e.label)}` + histDetail(e.detail), '<span class="small text-danger text-nowrap">마감·해제 — 되돌릴 수 없음</span>', 'bg-light');
         } else {
-            h += row(homeWhen(e.at), esc(e.label), '<span class="small text-muted text-nowrap">마감 이전 — 되돌릴 수 없음</span>', 'text-muted');
+            h += row(homeWhen(e.at), esc(e.label) + histDetail(e.detail), '<span class="small text-muted text-nowrap">마감 이전 — 되돌릴 수 없음</span>', 'text-muted');
         }
     }
     if (!H.length) h += '<div class="small text-muted py-2">이번 접속에서 한 작업이 아직 없습니다.</div>';
@@ -362,7 +366,7 @@ window.renderHistory = function() {
     const older = sandbox ? [] : (window.activityLog || []).filter(e => e.at < (window.sessionStartAt || 0));
     if (older.length) {
         h += `<div class="mt-3 mb-1 small fw-bold text-secondary">이전 접속 기록 <span class="fw-normal">(되돌릴 수 없음)</span></div>`
-            + older.slice(-30).reverse().map(e => row(homeWhen(e.at), esc(e.text), '', 'text-muted')).join('');
+            + older.slice(-30).reverse().map(e => row(homeWhen(e.at), esc(e.text) + histDetail(e.detail), '', 'text-muted')).join('');
     }
     body.innerHTML = h;
 };

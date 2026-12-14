@@ -264,10 +264,10 @@ Object.defineProperty(window, 'undoSnapshot', {
 window.undoBarrier = () => { for (let i = window.undoHistory.length - 1; i >= 0; i--) if (window.undoHistory[i].barrier) return i; return -1; };
 window.canUndoTo = i => i >= 0 && i < window.undoPos && i > window.undoBarrier();
 window.canRedoTo = j => j >= window.undoPos && j < window.undoHistory.length;
-function pushUndo(before, label, barrier) {
+function pushUndo(before, label, barrier, detail = []) {
     if (window.undoPos < window.undoHistory.length) window.undoHistory.length = window.undoPos;   // 되돌린 뒤 새 작업 → 다시 적용 목록은 버린다
     window.undoTip = null;
-    window.undoHistory.push({ before, label, at: Date.now(), barrier });
+    window.undoHistory.push({ before, label, at: Date.now(), barrier, detail });
     while (window.undoHistory.length > window.UNDO_MAX) window.undoHistory.shift();
     window.undoPos = window.undoHistory.length;
 }
@@ -335,8 +335,60 @@ function refreshComputedFingerprint() {
     window.lastComputed = window.captureComputedFingerprint();
 }
 
+// 💡 [2026-12-14] 1스텝 요금 값이 바뀌면 '고치기 전 → 고친 뒤'를 작업 기록에 남긴다.
+//    되돌리기는 최근 10개·이번 접속에서만 되므로, 며칠 뒤나 새로고침 뒤에 알아챈 실수는 원래 값을 알아야 그 칸만 고칠 수 있다.
+//    작업마다 문구를 만들지 않고 장부(M·C)를 앞뒤로 비교한다 — 앞으로 생길 입력 경로도 빠지지 않는다.
+//    부서 마스터(M)가 바뀐 부서는 M만 적는다. 강좌 요금표(C)는 거기서 다시 계산된 결과이기 때문이다.
+const FEE_FIELDS = {
+    M: [['cnt', '강좌수'], ['inst_m', '월 강사료', 1], ['mgmt_m', '월 수용비', 1], ['b', '기초 교재비', 1], ['m', '기초 재료비', 1], ['unit', '주간단위'], ['mh', '차수별시수'], ['isActive', '운영']],
+    C: [['instTot', '강사료', 1], ['mgmtTot', '수용비', 1], ['b', '기초 교재비', 1], ['m', '기초 재료비', 1], ['unit', '주간단위'], ['mh', '차수별시수'], ['isActive', '운영']],
+};
+window.FEE_DETAIL_MAX = 30;
+window.describeFeeChanges = function(before, after) {
+    const fmtV = (v, money, key) => key === 'isActive' ? (v === false ? '미운영' : '운영')
+        : v == null || v === '' ? '(없음)' : money ? `${window.fmt(v)}원` : String(v);
+    const qText = qs => qs.length === 4 ? '1~4분기' : `${qs.join('·')}분기`;
+    const lines = [], deptOf = nm => nm.replace(/\([A-Z]\)$/, '');
+    const touchedDept = new Set();
+    const side = (kind, b, a) => {
+        const out = [];
+        [...new Set([...Object.keys(b || {}), ...Object.keys(a || {})])].sort().forEach(nm => {
+            if (kind === 'C' && touchedDept.has(deptOf(nm))) return;
+            const bx = (b || {})[nm], ax = (a || {})[nm];
+            const what = kind === 'M' ? '부서' : '강좌';
+            if (!bx || !ax) {
+                if (kind === 'C') return;            // 강좌가 생기고 없어지는 것은 부서(강좌수·삭제)를 바꾼 결과다
+                touchedDept.add(nm);
+                const x = bx || ax, groups = new Map();
+                [1, 2, 3, 4].filter(q => x[q]).forEach(q => {
+                    const t = FEE_FIELDS.M.filter(([k]) => k !== 'isActive').map(([k, label, money]) => `${label} ${fmtV(x[q][k], money, k)}`).join(', ');
+                    groups.set(t, (groups.get(t) || []).concat(q));
+                });
+                out.push(`${bx ? '부서 삭제' : '부서 추가'}: ${nm}` + [...groups].map(([t, qs]) => ` (${qText(qs)} ${t})`).join(''));
+                return;
+            }
+            const groups = new Map();
+            FEE_FIELDS[kind].forEach(([k, label, money]) => [1, 2, 3, 4].forEach(q => {
+                const ov = (bx[q] || {})[k], nv = (ax[q] || {})[k];
+                if (!bx[q] && !ax[q]) return;
+                if (k === 'isActive' ? (ov !== false) === (nv !== false) : String(ov ?? '') === String(nv ?? '')) return;
+                const key = `${nm} ${label} ${fmtV(ov, money, k)} → ${fmtV(nv, money, k)}`;
+                groups.set(key, (groups.get(key) || []).concat(q));
+            }));
+            if (groups.size && kind === 'M') touchedDept.add(nm);
+            groups.forEach((qs, key) => out.push(`${what} ${key} (${qText(qs)})`));
+        });
+        return out;
+    };
+    lines.push(...side('M', before.M, after.M), ...side('C', before.C, after.C));
+    return lines.length > window.FEE_DETAIL_MAX ? lines.slice(0, window.FEE_DETAIL_MAX).concat(`… 외 ${lines.length - window.FEE_DETAIL_MAX}건`) : lines;
+};
+const feeState = () => JSON.stringify({ M: window.M, C: window.C });
+const feeChanges = pre => { const now = feeState(); return now === pre ? [] : window.describeFeeChanges(JSON.parse(pre), JSON.parse(now)); };
+
 window.commitState = function(actionCallback, customData = null, label = '') {
     const preSnapshot = snapshotState();
+    const preFee = feeState();
     const preClosed = JSON.stringify((window.SysSet || {}).closedSess || {});
     if (actionCallback) actionCallback();
     window.recomputeAll();
@@ -346,10 +398,11 @@ window.commitState = function(actionCallback, customData = null, label = '') {
     //  이력을 어지럽히거나 '다시 적용' 목록을 날려 버리는 것을 방지)
     if (snapshotState() !== preSnapshot) {
         const barrier = preClosed !== JSON.stringify((window.SysSet || {}).closedSess || {});   // 마감 기록이 바뀌었으면 경계
-        pushUndo(preSnapshot, label || '직전 작업', barrier);
+        const detail = feeChanges(preFee);
+        pushUndo(preSnapshot, label || '직전 작업', barrier, detail);
         window.undoLabel = label || '직전 작업';
         window.dirtySinceBackup = true;
-        if (typeof window.logActivity === 'function') window.logActivity(label || '이름 없는 작업');
+        if (typeof window.logActivity === 'function') window.logActivity(label || '이름 없는 작업', detail);
         if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
     }
 
@@ -378,10 +431,11 @@ window.undoTo = function(i) {
     if (!window.canUndoTo(i)) return false;
     if (window.undoPos === window.undoHistory.length) window.undoTip = snapshotState();   // '지금'을 기억해 둬야 끝까지 다시 적용할 수 있다
     const undone = window.undoHistory.slice(i, window.undoPos).map(e => e.label);
+    const preFee = feeState();
     restoreHistoryState(window.undoHistory[i].before);
     window.undoPos = i;
     window.undoLabel = i > 0 ? window.undoHistory[i - 1].label : '';
-    if (typeof window.logActivity === 'function') window.logActivity(`되돌리기: ${undone.reverse().join(', ')}`);
+    if (typeof window.logActivity === 'function') window.logActivity(`되돌리기: ${undone.reverse().join(', ')}`, feeChanges(preFee));
     if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
     return true;
 };
@@ -389,11 +443,12 @@ window.undoTo = function(i) {
 window.redoTo = function(j) {
     if (!window.canRedoTo(j)) return false;
     const redone = window.undoHistory.slice(window.undoPos, j + 1).map(e => e.label);
+    const preFee = feeState();
     restoreHistoryState(j + 1 < window.undoHistory.length ? window.undoHistory[j + 1].before : window.undoTip);
     window.undoPos = j + 1;
     window.undoLabel = window.undoHistory[j].label;
     if (window.undoPos === window.undoHistory.length) window.undoTip = null;
-    if (typeof window.logActivity === 'function') window.logActivity(`다시 적용: ${redone.join(', ')}`);
+    if (typeof window.logActivity === 'function') window.logActivity(`다시 적용: ${redone.join(', ')}`, feeChanges(preFee));
     if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
     return true;
 };
