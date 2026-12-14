@@ -213,7 +213,9 @@
                 <div class="col-md-3 border-end">
                     <h6 class="fw-bold"><i class="bi bi-file-earmark-excel"></i> 엑셀 일괄 업로드</h6>
                     <div class="input-group input-group-sm mb-2"><input type="file" id="fileCourse" class="form-control" accept=".xlsx"><button class="btn btn-primary" onclick="upCourse()">업로드</button></div>
-                    <button class="btn btn-sm btn-outline-secondary w-100 mb-3" onclick="dlSampleCourse()">양식 다운로드</button>
+                    <button class="btn btn-sm btn-outline-secondary w-100 mb-1" onclick="dlSampleCourse()">양식 다운로드</button>
+                    <!-- 💡 [2026-12-14] 1스텝 업로드·개별 추가는 위쪽 분기와 상관없이 1~4분기에 같은 값을 넣는다(분기 선택이 없는 이유). -->
+                    <div class="small text-muted mb-3" style="line-height:1.5; word-break:keep-all;"><i class="bi bi-info-circle"></i> 업로드·개별 추가는 1~4분기에 같은 값으로 들어갑니다. 분기마다 다르면 오른쪽 표에서 고치세요.</div>
                     
                    <h6 class="fw-bold mt-4 border-top pt-3"><i class="bi bi-pencil-square"></i> 개별 등록</h6>
                     <div class="row g-2 mb-3">
@@ -269,24 +271,26 @@
         <div class="tab-pane fade" id="step2">
             <div class="row g-3">
                 <div class="col-md-3 border-end">
-                    <h6 class="fw-bold">명단 엑셀 업로드</h6>
-                    <div class="input-group input-group-sm mb-1"><span class="input-group-text">적용분기</span><select id="exEnQ" class="form-select"><option value="1">1분기</option><option value="2">2분기</option><option value="3">3분기</option><option value="4">4분기</option></select></div>
+                    <!-- 💡 [2026-12-14] 따로 있던 [적용분기] 선택을 없애고 위쪽 분기에 올린다(화면은 1분기인데 3분기에 올라가는 일을 막음). -->
+                    <h6 class="fw-bold">명단 엑셀 업로드 <span class="badge bg-primary align-middle q-now-label">1분기</span></h6>
                     <div class="input-group input-group-sm mb-2"><input type="file" id="fileEnroll" class="form-control" accept=".xlsx" multiple><button class="btn btn-primary" onclick="upEnroll()">업로드</button></div>
                     
                     <div class="d-grid gap-1 mb-4">
                         <button class="btn btn-sm btn-outline-primary fw-bold" onclick="dlSampleUnified()">통합 명단 양식 다운로드</button>
                         <button class="btn btn-sm btn-outline-secondary" onclick="dlSampleSeparate()">강좌별 명단 양식 다운로드</button>
                     </div>
-                    <div class="small text-muted mb-4" style="margin-top:-1rem; line-height:1.6; word-break:keep-all;"><i class="bi bi-info-circle"></i> <strong>필수</strong>: (강좌명), 학년, 반, 번호, 이름 · <strong>선택</strong>: 연락처, 귀가방법. 양식 맨 앞 [작성안내] 시트에 열마다 설명이 있습니다. 양식은 위 <strong>적용분기</strong>에 운영하는 강좌 기준으로 만들어지며, 통합 양식 맨 끝 [강좌목록] 시트에서 정확한 강좌명을 복사해 쓸 수 있습니다. 연락처·귀가방법은 스마트 출석부와 수강현황 종합 명단에 쓰이고, 이미 등록된 학생도 다시 올리면 이 두 칸만 채워집니다(금액은 바뀌지 않음).</div>
+                    <div class="small text-muted mb-4" style="margin-top:-1rem; line-height:1.6; word-break:keep-all;"><i class="bi bi-info-circle"></i> 쓰는 법은 양식 첫 시트 [작성안내]에 있습니다. 이미 등록된 학생을 다시 올리면 연락처·귀가방법만 채워집니다(금액은 그대로).</div>
 
-                    <h6 class="fw-bold">개별 학생 등록</h6>
+                    <h6 class="fw-bold">개별 학생 등록 <span class="badge bg-primary align-middle q-now-label">1분기</span></h6>
                     <div class="row g-1 mb-2">
-                        <div class="col-6"><select id="e_q" class="form-select form-select-sm"><option value="1">1분기</option><option value="2">2분기</option><option value="3">3분기</option><option value="4">4분기</option></select></div>
-                        <div class="col-6"><select id="e_c" class="form-select form-select-sm"><option value="">강좌선택</option></select></div>
+                        <div class="col-12"><select id="e_c" class="form-select form-select-sm"><option value="">강좌선택</option></select></div>
                         <div class="col-4"><label class="form-label small fw-bold text-dark mb-1">학년</label><input type="number" id="e_g" class="form-control form-control-sm" placeholder="학년"></div>
                         <div class="col-4"><label class="form-label small fw-bold text-dark mb-1">반</label><input type="number" id="e_b" class="form-control form-control-sm" placeholder="반"></div>
                         <div class="col-4"><label class="form-label small fw-bold text-dark mb-1">번호</label><input type="number" id="e_n" class="form-control form-control-sm" placeholder="번호"></div>
                         <div class="col-12"><label class="form-label small fw-bold text-dark mb-1">이름</label><input type="text" id="e_nm" class="form-control form-control-sm" placeholder="이름"></div>
+                        <div class="col-12 small text-muted mt-2">선택 — 비워도 됩니다</div>
+                        <div class="col-7"><label class="form-label small text-muted mb-1" for="e_phone">연락처</label><input type="tel" id="e_phone" class="form-control form-control-sm" placeholder="010-0000-0000"></div>
+                        <div class="col-5"><label class="form-label small text-muted mb-1" for="e_home">귀가방법</label><input type="text" id="e_home" class="form-control form-control-sm" placeholder="예: 돌봄"></div>
                     </div>
                     <button class="btn btn-sm btn-primary w-100" onclick="addEnroll()">수강생 추가</button>
                 </div>

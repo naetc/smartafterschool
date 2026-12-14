@@ -637,7 +637,9 @@ window.setQTab = function(q) {
     if (!(typeof window.isTour === 'function' && window.isTour())) { try { localStorage.setItem(window.lastQKey(), String(q)); } catch (e) { /* 기억 못 해도 작업은 계속 */ } }
     [1,2,3,4].forEach(i => window.$('btnQTab'+i)?.classList.remove('active'));
     window.$('btnQTab'+q)?.classList.add('active');
-    ['exEnQ', 's4_q', 'e_q'].forEach(id => { if(window.$(id)) window.$(id).value = String(q); });
+    ['s4_q'].forEach(id => { if(window.$(id)) window.$(id).value = String(q); });
+    // 2스텝 업로드·개별 등록은 위쪽 분기에 들어간다 — 어느 분기인지 제목 옆에 보여 준다(2026-12-14)
+    if (document.querySelectorAll) document.querySelectorAll('.q-now-label').forEach(el => { el.textContent = `${q}분기`; });
     window.f_eq = String(q);
     if(window.$('lblMasterTab')) window.$('lblMasterTab').innerHTML = `<i class="bi bi-building"></i> [${q}분기] 부서 마스터`;
     if(window.$('lblCourseTab')) window.$('lblCourseTab').innerHTML = `<i class="bi bi-list-check"></i> [${q}분기] 강좌 요금표`;

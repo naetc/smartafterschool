@@ -1248,7 +1248,7 @@ window.saveRosterCheck = function() {
 };
 
 window.upEnroll = async function() {
-    const fs = Array.from(window.$('fileEnroll').files); if (!fs.length) return; const q = window.num(window.val('exEnQ'));
+    const fs = Array.from(window.$('fileEnroll').files); if (!fs.length) return; const q = window.gQ;   // 💡 [2026-12-14] 위쪽 분기(예전엔 따로 고르는 [적용분기])
     const locked = window.isQuarterLocked(q);
     window.pendingEnrollData = [];
     // 💡 [2026-11-27] 예전에는 강좌명이 안 맞거나 이름이 빈 줄을 말없이 버렸다. 이제 이유와 함께 모아 결과 모달에 보여 준다.
@@ -1377,15 +1377,27 @@ window.execEnrollUpload = function(mode) {
 window.addEnroll = function() {
     if (!window.val('e_c')) { window.showAlert('⚠ 강좌를 선택해 주세요.'); if (window.$('e_c')) window.$('e_c').focus(); return; }
     if (!window.val('e_nm')) { window.showAlert('⚠ 이름을 입력해 주세요.'); if (window.$('e_nm')) window.$('e_nm').focus(); return; }
-    const q = window.num(window.val('e_q')); if (window.isQuarterLocked(q)) return window.showAlert('🔒 마감 분기입니다.');
-    // 💡 [2026-11-27] 강좌 목록은 위쪽 분기 기준인데 등록 분기는 따로 고를 수 있다 — 그 분기에 운영하지 않는 강좌면 막는다
-    //    (요금 정보가 없어 0원 줄이 조용히 생긴다).
-    if (!window.isCourseOpen(window.val('e_c'), q)) return window.showAlert(`⚠ '${window.val('e_c')}' 강좌는 ${q}분기에 운영되지 않습니다.\n1스텝에서 ${q}분기 운영 여부를 확인하거나 등록 분기를 바꿔 주세요.`);
+    const q = window.gQ; if (window.isQuarterLocked(q)) return window.showAlert('🔒 마감 분기입니다.');   // 위쪽 분기(2026-12-14, 예전엔 따로 고름)
+    // 💡 [2026-11-27] 그 분기에 운영하지 않는 강좌면 막는다(요금 정보가 없어 0원 줄이 조용히 생긴다).
+    //    2026-12-14부터 등록 분기는 위쪽 분기라 강좌 목록과 어긋날 일은 없지만, 폐강 등으로 남은 칸을 막는 안전장치로 둔다.
+    if (!window.isCourseOpen(window.val('e_c'), q)) return window.showAlert(`⚠ '${window.val('e_c')}' 강좌는 ${q}분기에 운영되지 않습니다.\n1스텝에서 ${q}분기 운영 여부를 확인하거나 위쪽에서 분기를 바꿔 주세요.`);
     const nm = window.val('e_nm');
+    // 💡 [2026-12-14] 연락처·귀가방법(선택). 금액과 무관한 학생 정보 — 엑셀 업로드·명단 확인 창과 같은 규칙:
+    //    연락처는 학생 단위(그 분기 그 학생의 다른 강좌 등록에도), 귀가방법은 이 강좌 등록에만.
+    //    연락처를 비워 두면 그 분기에 이미 적어 둔 그 학생의 연락처를 이어받는다.
+    const phone = window.normPhone(window.val('e_phone') || ''), goHome = String(window.val('e_home') || '').trim();
+    const ne = { q, g: window.num(window.val('e_g')), b: window.num(window.val('e_b')), n: window.num(window.val('e_n')), name: nm, course: window.val('e_c'), cT: null, cB: null, rT: 0, rB: 0, mm: '', tMemo:'', bMemo:'', refunds: [], adjusts: [], auditLog: '엔진자동' };
+    const id = window.uid(ne.g, ne.b, ne.n, ne.name);
+    const same = window.E.filter(e => e.q === q && window.uid(e.g, e.b, e.n, e.name) === id);
     window.commitState(() => {
-        window.E.push({ q, g: window.num(window.val('e_g')), b: window.num(window.val('e_b')), n: window.num(window.val('e_n')), name: nm, course: window.val('e_c'), cT: null, cB: null, rT: 0, rB: 0, mm: '', tMemo:'', bMemo:'', refunds: [], adjusts: [], auditLog: '엔진자동' });
+        const ph = phone || (same.find(e => e.phone) || {}).phone;
+        if (ph) ne.phone = ph;
+        if (goHome) ne.goHome = goHome;
+        if (phone) same.forEach(e => { e.phone = phone; });
+        window.E.push(ne);
     }, null, `수강생 [${nm}] 개별 등록`);
-    window.$('e_nm').value = ''; window.$('e_n').focus();
+    window.$('e_nm').value = ''; if (window.$('e_phone')) window.$('e_phone').value = ''; if (window.$('e_home')) window.$('e_home').value = '';
+    window.$('e_n').focus();
 };
 
 window.delE = async function(i) {

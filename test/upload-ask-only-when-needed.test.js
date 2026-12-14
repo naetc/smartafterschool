@@ -43,7 +43,7 @@ const withCourses = w => {
 const stu = (name, n, course = '가강좌') => ({ '강좌명': course, '학년': 3, '반': 1, '번호': n, '이름': name });
 async function upEnroll(w, rows) {
     const buf = xlsx(rows);
-    w.$('fileEnroll').files = [{ name: 'x.xlsx' }]; w.$('exEnQ').value = '1';
+    w.$('fileEnroll').files = [{ name: 'x.xlsx' }]; w.gQ = 1;
     w.readFileAsArrayBuffer = async () => buf;
     await w.upEnroll();
 }

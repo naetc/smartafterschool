@@ -353,7 +353,7 @@ function commitAndFocusAdjacentRow(el, rowOffset) {
 // 💡 1~3스텝의 "개별 등록" 폼들: 엔터로 다음 칸 이동, 마지막 칸에서 엔터 시 등록 버튼 실행
 const REG_FORMS = [
     { fields: ['c_dept', 'c_cnt', 'c_inst_m', 'c_mgmt_m', 'c_b', 'c_m', 'c_unit', 'c_mh'], submit: 'addDeptMaster' }, // 1스텝: 부서/강좌
-    { fields: ['e_q', 'e_c', 'e_g', 'e_b', 'e_n', 'e_nm'], submit: 'addEnroll' }, // 2스텝: 수강생
+    { fields: ['e_c', 'e_g', 'e_b', 'e_n', 'e_nm', 'e_phone', 'e_home'], submit: 'addEnroll' }, // 2스텝: 수강생
     { fields: ['f_g', 'f_b', 'f_n', 'f_nm', 'f_sq', 'f_ss'], submit: 'addFree' }, // 3스텝: 자유수강권 대상자
 ];
 
@@ -441,11 +441,11 @@ const ENROLL_REQUIRED = ['강좌명', '학년', '반', '번호', '이름'];
 const guideSheet = (first) => ({ name: '작성안내', rows: [first, ...ENROLL_GUIDE].filter(Boolean).concat([
     { '열': '(공통)', '구분': '안내', '설명': '1행 머리글 이름은 바꾸지 마세요. 열 순서는 바뀌어도 됩니다. 선택 열은 비우거나 지워도 됩니다. 이 [작성안내] 시트는 지우지 않아도 업로드 때 건너뜁니다' },
 ]), widths: { '열': 10, '구분': 8, '설명': 90 } });
-// 💡 [2026-11-27] 양식은 2스텝 [적용분기]에 운영하는 강좌 기준으로 만든다(isCourseOpen).
+// 💡 [2026-11-27] 양식은 위쪽 분기(예전 2스텝 [적용분기])에 운영하는 강좌 기준으로 만든다(isCourseOpen).
 //    통합 양식에는 맨 끝에 [강좌목록] 시트(그 분기 강좌명·부서)를 붙여 강좌명을 복사해 쓰게 한다.
 //    입력 제한(드롭다운)은 넣지 않았다 — 실무는 주로 붙여넣기라 쓰이지 않는다(사용자 결정 2026-11-27).
 //    [강좌목록]에도 '이름' 열이 없어 업로드 때 건너뛴다.
-const enrollTemplateQ = () => window.num(window.val ? window.val('exEnQ') : '') || window.gQ || 1;
+const enrollTemplateQ = () => window.gQ || 1;   // 위쪽 분기(2026-12-14)
 const openCourses = q => Object.keys(window.C || {}).filter(c => window.isCourseOpen(c, q)).sort((a, b) => a.localeCompare(b));
 window.dlSampleUnified = function() {
     const q = enrollTemplateQ(), courses = openCourses(q);

@@ -123,7 +123,7 @@ test('[명단 양식] 작성안내 시트는 건너뛰고, 예시 행만 학생�
 
         w.XLSX = XLSXNode;
         w.$('fileEnroll').files = [{ name: 'x.xlsx' }];
-        w.$('exEnQ').value = '1';
+        w.gQ = 1;
         w.readFileAsArrayBuffer = async () => file.buffer;
         w.mdlUpload = null;                                   // 확인 창 없이 바로 추가(병합)
         let alertMsg = ''; w.showAlert = m => { alertMsg = m; };
@@ -145,7 +145,7 @@ async function uploadRows(w, sheets) {
     const buf = XLSXNode.write(wb, { type: 'buffer', bookType: 'xlsx' });
     w.XLSX = XLSXNode;
     w.$('fileEnroll').files = [{ name: 'x.xlsx' }];
-    w.$('exEnQ').value = '4';
+    w.gQ = 4;
     w.readFileAsArrayBuffer = async () => buf;
     w.mdlUpload = null;
     w.showAlert = () => {};

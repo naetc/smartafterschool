@@ -34,7 +34,7 @@ async function upload(w, rows, q = 4) {
     const buf = XLSXNode.write(wb, { type: 'buffer', bookType: 'xlsx' });
     w.XLSX = XLSXNode;
     w.$('fileEnroll').files = [{ name: 'x.xlsx' }];
-    w.$('exEnQ').value = String(q);
+    w.gQ = q;
     w.readFileAsArrayBuffer = async () => buf;
     w.mdlUpload = null;
     await w.upEnroll();
@@ -83,7 +83,7 @@ test('[강좌명] 업로드: 운영하지 않는 분기 강좌는 건너뛰고(0
 test('[강좌명] 개별 학생 등록: 등록 분기에 운영하지 않는 강좌면 막는다', () => {
     const w = world();
     let msg = ''; w.showAlert = m => { msg = m; };
-    const fill = (c, q) => { w.$('e_c').value = c; w.$('e_q').value = String(q); w.$('e_g').value = '3'; w.$('e_b').value = '1'; w.$('e_n').value = '1'; w.$('e_nm').value = '학생'; };
+    const fill = (c, q) => { w.$('e_c').value = c; w.gQ = q; w.$('e_g').value = '3'; w.$('e_b').value = '1'; w.$('e_n').value = '1'; w.$('e_nm').value = '학생'; };
     w.$('e_n').focus = () => {};                                   // 등록 뒤 번호 칸으로 커서 이동(가짜 요소엔 없음)
     fill('축구', 4); w.addEnroll();
     assert.equal(w.E.length, 0); assert.match(msg, /4분기에 운영되지 않습니다/);
@@ -93,7 +93,7 @@ test('[강좌명] 개별 학생 등록: 등록 분기에 운영하지 않는 강
 
 test('[명단 양식] 적용분기 운영 강좌 기준: 통합 양식 [강좌목록], 강좌별 양식은 그 분기 시트만', async () => {
     const w = world();
-    const uni = await exportFile(w, 'dlSampleUnified', { q: 4, exEnQ: '4' });
+    const uni = await exportFile(w, 'dlSampleUnified', { q: 4 });
     assert.equal(uni.filename, '수강생명단_통합양식_4분기.xlsx');
     const names = uni.wb.worksheets.map(s => s.name);
     assert.deepEqual(names, ['작성안내', '통합업로드양식', '강좌목록']);
@@ -101,14 +101,14 @@ test('[명단 양식] 적용분기 운영 강좌 기준: 통합 양식 [강좌�
     const listed = []; ws.eachRow((r, i) => { if (i > 1) listed.push(r.getCell(1).value); });
     assert.deepEqual(listed, ['로봇과학(A)', '로봇과학(B)', '바둑', '컴퓨터활용'], '4분기 운영 강좌만(축구·폐강 미술 제외)');
 
-    const sep = await exportFile(w, 'dlSampleSeparate', { q: 4, exEnQ: '4' });
+    const sep = await exportFile(w, 'dlSampleSeparate', { q: 4 });
     assert.deepEqual(sep.wb.worksheets.map(s => s.name), ['작성안내', '로봇과학(A)', '로봇과학(B)', '바둑', '컴퓨터활용']);
-    const sep3 = await exportFile(w, 'dlSampleSeparate', { q: 3, exEnQ: '3' });
+    const sep3 = await exportFile(w, 'dlSampleSeparate', { q: 3 });
     assert.deepEqual(sep3.wb.worksheets.map(s => s.name), ['작성안내', '미술', '축구']);
 
     // [강좌목록] 시트는 업로드 때 학생으로 읽히지 않는다(예시 행 홍길동은 '로봇과학'이 없어 건너뜀)
     w.readFileAsArrayBuffer = async () => uni.buffer;
-    w.XLSX = XLSXNode; w.$('fileEnroll').files = [{ name: 'x.xlsx' }]; w.$('exEnQ').value = '4'; w.mdlUpload = null;
+    w.XLSX = XLSXNode; w.$('fileEnroll').files = [{ name: 'x.xlsx' }]; w.gQ = 4; w.mdlUpload = null;
     await w.upEnroll();
     assert.equal(w.E.length, 0);
     assert.deepEqual([...w.rcState.report.skipped.map(s => s.sheet)], ['통합업로드양식'], '[작성안내]·[강좌목록]은 건너뛴 줄로 세지 않는다');
