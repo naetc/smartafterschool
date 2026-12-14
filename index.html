@@ -288,11 +288,12 @@
                         <div class="col-4"><label class="form-label small fw-bold text-dark mb-1">반</label><input type="number" id="e_b" class="form-control form-control-sm" placeholder="반"></div>
                         <div class="col-4"><label class="form-label small fw-bold text-dark mb-1">번호</label><input type="number" id="e_n" class="form-control form-control-sm" placeholder="번호"></div>
                         <div class="col-12"><label class="form-label small fw-bold text-dark mb-1">이름</label><input type="text" id="e_nm" class="form-control form-control-sm" placeholder="이름"></div>
-                        <div class="col-12 small text-muted mt-2">선택 — 비워도 됩니다</div>
-                        <div class="col-7"><label class="form-label small text-muted mb-1" for="e_phone">연락처</label><input type="tel" id="e_phone" class="form-control form-control-sm" placeholder="010-0000-0000"></div>
-                        <div class="col-5"><label class="form-label small text-muted mb-1" for="e_home">귀가방법</label><input type="text" id="e_home" class="form-control form-control-sm" placeholder="예: 돌봄"></div>
+                        <div class="col-12"><label class="form-label small text-muted mb-1" for="e_phone">연락처 (선택)</label><input type="tel" id="e_phone" class="form-control form-control-sm" placeholder="010-0000-0000"></div>
+                        <div class="col-12"><label class="form-label small text-muted mb-1" for="e_home">귀가방법 (선택)</label><input type="text" id="e_home" class="form-control form-control-sm" placeholder="예: 돌봄, 도보, 학원차량"></div>
                     </div>
                     <button class="btn btn-sm btn-primary w-100" onclick="addEnroll()">수강생 추가</button>
+                    <!-- 💡 [2026-12-14] 연락처는 학생 단위, 귀가방법은 강좌 단위로 저장된다(addEnroll·applyRosterEdits와 같은 규칙). -->
+                    <div class="small text-muted mt-2" style="line-height:1.5; word-break:keep-all;"><i class="bi bi-info-circle"></i> 연락처는 한 강좌에만 적어도 이 분기 그 학생의 다른 강좌에 똑같이 저장됩니다. 귀가방법은 강좌마다 다르게 넣을 수 있습니다.</div>
                 </div>
                 <div class="col-md-9">
                     <div class="d-flex justify-content-between align-items-center mb-2">
