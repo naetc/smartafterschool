@@ -381,14 +381,132 @@ window.describeFeeChanges = function(before, after) {
         return out;
     };
     lines.push(...side('M', before.M, after.M), ...side('C', before.C, after.C));
+    return lines;
+};
+
+// 💡 [2026-12-14] 2스텝 이후(수강·조정·환불, 지원 대상, 설정)도 같은 방식으로 앞뒤를 비교한다.
+//    ⚠ 사람이 넣는 칸만 본다. 환불액(rt)·지원금 나눔(baseline·frozenSplit) 같은 칸은 엔진이 다시 계산해 넣으므로
+//      그대로 비교하면 조정 하나에 다른 학생 수십 명의 줄이 쏟아진다. 연락처·귀가 방법은 금액과 무관하고 개인정보라 적지 않는다.
+//    한꺼번에 많이 생기는 것(명단 업로드 등)은 묶어서 센다. 지운 조정·환불은 내용을 그대로 남긴다 — 다시 넣을 수 있게.
+const LOG_BULK = 5;
+const won = v => `${window.fmt(v || 0)}원`;
+const stuName = x => `${window.dsp(x.g, x.b, x.n)} ${x.name}`;
+const sessName = (q, s) => `${q}분기 ${(+s || 0) + 1}차`;
+const PRI_NAME = { T: '수강료', B: '교재비', M: '재료비' };
+const priText = v => v ? String(v).split(',').map(x => PRI_NAME[x] || x).join('→') : '(기본)';
+const adjText = a => `'${a.title || '제목 없음'}' 수강료 ${won(a.amtT)} · 교재비 ${won(a.amtB)}${a.amtM ? ` · 재료비 ${won(a.amtM)}` : ''}`;
+const refText = r => (window.refTyName ? window.refTyName({ ty: r.ty, sessIdx: r.sessIdx, ah: r.ah }) : r.ty)
+    + (r.bkRefTy === 'FULL' ? ' · 교재/재료비 전액 반환' : r.bkRefTy === 'MANUAL' ? ` · 교재/재료비 반환 ${won((r.bkRefAmt || 0) + (r.bkRefAmtM || 0))}` : '');
+const listDiff = (b, a, f) => {                       // 같은 내용이 여러 개일 수 있어 개수까지 센다
+    const cnt = (xs, sign, m) => (xs || []).forEach(x => { const k = f(x); m.set(k, (m.get(k) || 0) + sign); });
+    const m = new Map(); cnt(a, 1, m); cnt(b, -1, m);
+    const add = [], del = [];
+    m.forEach((n, k) => { for (let i = 0; i < Math.abs(n); i++) (n > 0 ? add : del).push(k); });
+    return { add, del };
+};
+function describeStudentChanges(before, after) {
+    const out = [];
+    const key = e => `${window.uid(e.g, e.b, e.n, e.name)}|${e.q}|${e.course}`;
+    const mapOf = es => new Map((es || []).map(e => [key(e), e]));
+    const bE = mapOf(before.E), aE = mapOf(after.E);
+    const gone = [...bE.keys()].filter(k => !aE.has(k)), born = [...aE.keys()].filter(k => !bE.has(k));
+    // 같은 학생·분기에서 하나가 사라지고 하나가 생겼으면 강좌를 옮긴 것이다
+    const moved = [];
+    gone.slice().forEach(k => {
+        const stu = k.split('|').slice(0, 2).join('|');
+        const j = born.findIndex(x => x.split('|').slice(0, 2).join('|') === stu);
+        if (j < 0) return;
+        moved.push([bE.get(k), aE.get(born[j])]);
+        gone.splice(gone.indexOf(k), 1); born.splice(j, 1);
+    });
+    moved.forEach(([b, a]) => out.push(`강좌 이동: ${stuName(a)} ${a.q}분기 ${b.course} → ${a.course}`));
+    const history = e => [...(e.adjusts || []).map(x => '조정 ' + adjText(x)), ...(e.refunds || []).map(x => '환불 ' + refText(x))];
+    const groupLine = (label, list) => {
+        const byQC = new Map();
+        list.forEach(e => { const k = `${e.q}분기 ${e.course}`; byQC.set(k, (byQC.get(k) || 0) + 1); });
+        out.push(`${label} ${list.length}건 (${[...byQC].slice(0, 4).map(([k, n]) => `${k} ${n}명`).join(', ')}${byQC.size > 4 ? ' 등' : ''})`);
+    };
+    const bornE = born.map(k => aE.get(k));
+    if (bornE.length > LOG_BULK) groupLine('수강 추가', bornE);
+    else bornE.forEach(e => out.push(`수강 추가: ${stuName(e)} ${e.q}분기 ${e.course}`));
+    const goneE = gone.map(k => bE.get(k));
+    const goneWithHist = goneE.filter(e => history(e).length), goneBare = goneE.filter(e => !history(e).length);
+    goneWithHist.forEach(e => out.push(`수강 삭제: ${stuName(e)} ${e.q}분기 ${e.course} — 함께 지워진 ${history(e).join(' / ')}`));
+    if (goneBare.length > LOG_BULK) groupLine('수강 삭제', goneBare);
+    else goneBare.forEach(e => out.push(`수강 삭제: ${stuName(e)} ${e.q}분기 ${e.course}`));
+    // 한 학생이 한 분기에 여러 강좌를 들으면 지원금을 쓰는 강좌 순서(seq)를 사람이 정한다 — 순서가 바뀌었는지만 본다
+    const orderOf = es => { const m = new Map(); (es || []).forEach(e => { const k = `${window.uid(e.g, e.b, e.n, e.name)}|${e.q}`; (m.get(k) || m.set(k, []).get(k)).push(e); });
+        m.forEach((list, k) => m.set(k, list.slice().sort((x, y) => (x.seq || 0) - (y.seq || 0) || x.course.localeCompare(y.course)).map(x => x.course))); return m; };
+    const bO = orderOf(before.E), aO = orderOf(after.E);
+    aO.forEach((list, k) => {
+        const old = bO.get(k);
+        if (!old || list.length < 2 || old.length !== list.length || old.slice().sort().join() !== list.slice().sort().join() || old.join() === list.join()) return;
+        const e = (after.E || []).find(x => `${window.uid(x.g, x.b, x.n, x.name)}|${x.q}` === k);
+        out.push(`지원금 차감 강좌 순서: ${stuName(e)} ${e.q}분기 ${old.join(' → ')} ⇒ ${list.join(' → ')}`);
+    });
+    // 남아 있는 수강: 조정·환불·개별 공제 순서·전입 잔액
+    [...aE.keys()].filter(k => bE.has(k)).concat(moved.map(([, a]) => key(a))).forEach(k => {
+        const a = aE.get(k), b = bE.get(k) || moved.find(([, x]) => x === a)[0];
+        const who = `${stuName(a)} ${a.q}분기 ${a.course}`;
+        const ad = listDiff(b.adjusts, a.adjusts, adjText);
+        ad.add.forEach(t => out.push(`조정 추가: ${who} ${t}`)); ad.del.forEach(t => out.push(`조정 삭제: ${who} ${t}`));
+        const rf = listDiff(b.refunds, a.refunds, refText);
+        rf.add.forEach(t => out.push(`환불 추가: ${who} ${t}`)); rf.del.forEach(t => out.push(`환불 삭제: ${who} ${t}`));
+        [['overrideCho3', '초3 공제 순서', priText], ['overrideFree', '자유수강권 공제 순서', priText],
+         ['transCho3Amt', '전입 초3 지원 잔액', v => v == null ? '(없음)' : won(v)]].forEach(([f, label, show]) => {
+            if (String(b[f] ?? '') !== String(a[f] ?? '')) out.push(`${label}: ${who} ${show(b[f])} → ${show(a[f])}`);
+        });
+    });
+    return out;
+}
+function describeSupportChanges(before, after) {
+    const out = [];
+    const key = f => window.uid(f.g, f.b, f.n, f.name);
+    const bF = new Map((before.F || []).map(f => [key(f), f])), aF = new Map((after.F || []).map(f => [key(f), f]));
+    const reasonOf = f => (f.reason && window.FREE_REASON_LABELS && window.FREE_REASON_LABELS[f.reason]) || '자유수강권';
+    const start = f => sessName(f.startQ || 1, f.startSess);
+    const end = f => f.endQ ? `${sessName(f.endQ, f.endSess)}${f.endHour != null ? ` ${f.endHour}시수` : ''}` : '(끝 없음)';
+    const added = [...aF.keys()].filter(k => !bF.has(k)).map(k => aF.get(k)), removed = [...bF.keys()].filter(k => !aF.has(k)).map(k => bF.get(k));
+    if (added.length > LOG_BULK) out.push(`지원 대상 추가 ${added.length}명`);
+    else added.forEach(f => out.push(`지원 대상 추가: ${stuName(f)} ${reasonOf(f)} ${start(f)}부터`));
+    if (removed.length > LOG_BULK) out.push(`지원 대상 삭제 ${removed.length}명`);
+    else removed.forEach(f => out.push(`지원 대상 삭제: ${stuName(f)} ${reasonOf(f)} ${start(f)}부터`));
+    [...aF.keys()].filter(k => bF.has(k)).forEach(k => {
+        const b = bF.get(k), a = aF.get(k), who = stuName(a);
+        if (reasonOf(b) !== reasonOf(a)) out.push(`지원 사유: ${who} ${reasonOf(b)} → ${reasonOf(a)}`);
+        if (start(b) !== start(a)) out.push(`지원 시작: ${who} ${start(b)} → ${start(a)}`);
+        if (end(b) !== end(a)) out.push(`지원 끝: ${who} ${end(b)} → ${end(a)}`);
+        if (String(b.transFreeAmt ?? '') !== String(a.transFreeAmt ?? '')) out.push(`전입 자유수강권 잔액: ${who} ${b.transFreeAmt == null ? '(없음)' : won(b.transFreeAmt)} → ${a.transFreeAmt == null ? '(없음)' : won(a.transFreeAmt)}`);
+        if (JSON.stringify(b.courses || {}) !== JSON.stringify(a.courses || {})) out.push(`지원 강좌 지정 변경: ${who}`);
+    });
+    return out;
+}
+function describeSettingChanges(before, after) {
+    const out = [], b = before.SysSet || {}, a = after.SysSet || {};
+    const ACC = { INTEGRATED: '교재통합형', SEPARATED: '교재분리형' }, DED = { ITEM_FIRST: '항목 우선', COURSE_FIRST: '강좌 우선' };
+    [['accType', '회계 유형', v => ACC[v] || v || '(없음)'], ['deductMode', '공제 방식', v => DED[v] || v || '(기본)'],
+     ['cho3Priority', '초3 공제 순서', priText], ['freePriority', '자유수강권 공제 순서', priText],
+     ['cho3Annual', '초3 지원금 연간 총액', won], ['cho3H1Cap', '초3 지원금 상반기 한도', won], ['freeAnnual', '자유수강권 연간 총액', won],
+     ['cho3Grades', '초3 지원 대상 학년', v => (v || []).join('·') + '학년'], ['useMaterialFee', '재료비 사용', v => v ? '사용' : '안 씀'],
+    ].forEach(([f, label, show]) => { if (JSON.stringify(b[f] ?? null) !== JSON.stringify(a[f] ?? null)) out.push(`설정 ${label}: ${show(b[f])} → ${show(a[f])}`); });
+    const names = new Map((after.E || []).concat(before.E || []).map(e => [window.uid(e.g, e.b, e.n, e.name), stuName(e)]));
+    const off = s => Object.keys(s.refundOffset || {});
+    const offText = k => { const [q, id] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)]; return `${names.get(id) || id} ${q}분기`; };
+    const od = listDiff(off(b), off(a), x => x);
+    od.add.forEach(k => out.push(`환불 지원금 상계 지정: ${offText(k)}`)); od.del.forEach(k => out.push(`환불 지원금 상계 해제(이월): ${offText(k)}`));
+    return out;
+}
+// 장부 전체(M·C·E·F·SysSet)를 앞뒤로 비교한 줄들. 너무 많으면 앞의 FEE_DETAIL_MAX줄만 남긴다.
+window.describeLedgerChanges = function(before, after) {
+    const lines = [...window.describeFeeChanges(before, after), ...describeStudentChanges(before, after),
+        ...describeSupportChanges(before, after), ...describeSettingChanges(before, after)];
     return lines.length > window.FEE_DETAIL_MAX ? lines.slice(0, window.FEE_DETAIL_MAX).concat(`… 외 ${lines.length - window.FEE_DETAIL_MAX}건`) : lines;
 };
-const feeState = () => JSON.stringify({ M: window.M, C: window.C });
-const feeChanges = pre => { const now = feeState(); return now === pre ? [] : window.describeFeeChanges(JSON.parse(pre), JSON.parse(now)); };
+// 기록이 실패해도 작업(저장)은 막지 않는다 — 기록은 덤이다
+const ledgerChanges = (pre, now) => { if (pre === now) return []; try { return window.describeLedgerChanges(JSON.parse(pre), JSON.parse(now)); } catch (e) { console.error('작업 기록 비교 실패', e); return []; } };
 
 window.commitState = function(actionCallback, customData = null, label = '') {
     const preSnapshot = snapshotState();
-    const preFee = feeState();
     const preClosed = JSON.stringify((window.SysSet || {}).closedSess || {});
     if (actionCallback) actionCallback();
     window.recomputeAll();
@@ -396,9 +514,10 @@ window.commitState = function(actionCallback, customData = null, label = '') {
     // 실제로 데이터가 바뀐 경우에만 작업 이력에 쌓는다.
     // (예: 분기 탭 전환처럼 재연산만 하고 실제 변경은 없는 commitState 호출이
     //  이력을 어지럽히거나 '다시 적용' 목록을 날려 버리는 것을 방지)
-    if (snapshotState() !== preSnapshot) {
+    const postSnapshot = snapshotState();
+    if (postSnapshot !== preSnapshot) {
         const barrier = preClosed !== JSON.stringify((window.SysSet || {}).closedSess || {});   // 마감 기록이 바뀌었으면 경계
-        const detail = feeChanges(preFee);
+        const detail = ledgerChanges(preSnapshot, postSnapshot);
         pushUndo(preSnapshot, label || '직전 작업', barrier, detail);
         window.undoLabel = label || '직전 작업';
         window.dirtySinceBackup = true;
@@ -431,11 +550,11 @@ window.undoTo = function(i) {
     if (!window.canUndoTo(i)) return false;
     if (window.undoPos === window.undoHistory.length) window.undoTip = snapshotState();   // '지금'을 기억해 둬야 끝까지 다시 적용할 수 있다
     const undone = window.undoHistory.slice(i, window.undoPos).map(e => e.label);
-    const preFee = feeState();
+    const pre = snapshotState();
     restoreHistoryState(window.undoHistory[i].before);
     window.undoPos = i;
     window.undoLabel = i > 0 ? window.undoHistory[i - 1].label : '';
-    if (typeof window.logActivity === 'function') window.logActivity(`되돌리기: ${undone.reverse().join(', ')}`, feeChanges(preFee));
+    if (typeof window.logActivity === 'function') window.logActivity(`되돌리기: ${undone.reverse().join(', ')}`, ledgerChanges(pre, snapshotState()));
     if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
     return true;
 };
@@ -443,12 +562,12 @@ window.undoTo = function(i) {
 window.redoTo = function(j) {
     if (!window.canRedoTo(j)) return false;
     const redone = window.undoHistory.slice(window.undoPos, j + 1).map(e => e.label);
-    const preFee = feeState();
+    const pre = snapshotState();
     restoreHistoryState(j + 1 < window.undoHistory.length ? window.undoHistory[j + 1].before : window.undoTip);
     window.undoPos = j + 1;
     window.undoLabel = window.undoHistory[j].label;
     if (window.undoPos === window.undoHistory.length) window.undoTip = null;
-    if (typeof window.logActivity === 'function') window.logActivity(`다시 적용: ${redone.join(', ')}`, feeChanges(preFee));
+    if (typeof window.logActivity === 'function') window.logActivity(`다시 적용: ${redone.join(', ')}`, ledgerChanges(pre, snapshotState()));
     if (typeof window.updateUndoButton === 'function') window.updateUndoButton();
     return true;
 };
