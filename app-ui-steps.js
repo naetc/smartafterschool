@@ -233,12 +233,18 @@ window.updateM = async function(dept, k, el) {
     //    비율·한도 실시간 표시(window.mgmtRatioPreviewText)로 안내만 하고 저장은 막지 않는다.
     //    (확인창까지 추가하면 알림이 중복돼 시선이 분산된다는 판단으로 블록은 제거함)
 
-    window.commitState(() => {
-        window.M[dept][window.gQ][k] = newVal;
+    const apply = () => { window.M[dept][window.gQ][k] = newVal; window.regenerateC(); };
+    const commit = () => window.commitState(() => {
+        apply();
         if (k !== 'mh') el.value = window.fmt(newVal);
-        window.regenerateC();
         if (typeof window.notifyAmountChange === 'function') window.notifyAmountChange(dept);
     }, null, `부서 [${dept}] ${FIELD_NAME[k] || k} 수정`);
+    // 이미 낸 서류와 금액이 달라지면 한 번 묻는다(app-issue.js issuedImpactOf). 달라지지 않으면 묻지 않고 바로 고친다.
+    const ask = typeof window.issuedImpactOf === 'function' ? window.issuedImpactMessage(window.issuedImpactOf(apply), `${dept} ${FIELD_NAME[k] || k}`) : null;
+    if (!ask) return commit();
+    if (await window.showConfirm(ask)) return commit();
+    el.value = (k === 'mh') ? oldVal : window.fmt(oldVal);
+    if (k === 'mh' && typeof window.updateMhPreview === 'function') window.updateMhPreview(el);
 };
 
 // 💡 부서 삭제 전 "마감된 청구 이력이 있는지" 판정.
@@ -391,9 +397,10 @@ window.updateC = function(nm, key, el) {
         }
     }
 
-    window.commitState(() => {
-        if (key === 'mh') rec[key] = newVal;
-        else { rec[key] = newVal; el.value = window.fmt(newVal); }
+    // 💡 [2026-12-14] apply는 강좌 기록을 그때그때 다시 읽는다 — 이미 낸 서류와 달라지는지 장부 복사본에 미리 고쳐 보기 때문(issuedImpactOf).
+    const apply = () => {
+        const rec = window.C[nm][window.gQ];
+        rec[key] = newVal;
 
         const currentMhArrForAnchor = (rec.mh||'4,4,4').split(',').map(x=>window.num(x)).filter(x=>x>0);
         const tHForAnchor = currentMhArrForAnchor.reduce((a,b)=>a+b, 0);
@@ -411,8 +418,20 @@ window.updateC = function(nm, key, el) {
             rec.t = rec.instTot + rec.mgmtTot;
         }
         rec._isAuto = false;
+    };
+    const commit = () => window.commitState(() => {
+        apply();
+        if (key !== 'mh') el.value = window.fmt(newVal);
         if (typeof window.notifyCourseAmountChange === 'function') window.notifyCourseAmountChange(nm);
     }, null, `강좌 [${nm}] ${FIELD_NAME[key] || key} 수정`);
+    // 이미 낸 서류와 금액이 달라지면 한 번 묻는다. 달라지지 않으면(대부분) 지금처럼 바로 고친다.
+    const ask = typeof window.issuedImpactOf === 'function' ? window.issuedImpactMessage(window.issuedImpactOf(apply), `${nm} ${FIELD_NAME[key] || key}`) : null;
+    if (!ask) return commit();
+    return window.showConfirm(ask).then(yes => {
+        if (yes) return commit();
+        el.value = (key === 'mh') ? oldVal : window.fmt(oldVal);
+        if (key === 'mh' && typeof window.updateMhPreview === 'function') window.updateMhPreview(el);
+    });
 };
 
 // 💡 강좌 요금표에서 직접 값을 고쳤을 때도, 부서 마스터 변경과 동일하게

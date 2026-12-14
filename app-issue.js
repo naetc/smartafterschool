@@ -824,6 +824,37 @@ const sameAsIssued = (set, b) => {
     return JSON.stringify(mine) === JSON.stringify(theirs);
 };
 
+// 💡 [2026-12-14] 1스텝 요금을 고치기 전에: 이미 낸 서류와 금액이 '새로' 달라지는 학생이 있는지 미리 본다.
+//    [왜] 청구서를 낸 분기는 차수가 잠겨 1스텝을 못 고치지만, 수납요구서 등만 낸 분기는 잠기지 않아
+//    요금을 고치면 학생 금액이 조용히 바뀌었다. 1분기 요금이 2·3분기 초3 지원금을 바꾸기도 해서 모든 분기를 본다.
+//    [어떻게] 장부를 복사해 그 복사본에 고쳐 보고 계산한 뒤 원래 장부로 되돌린다. 저장·기록은 하지 않는다.
+//    이미 달라져 있던 학생은 세지 않는다(이번 수정 때문에 달라지는 학생만).
+//    apply는 window.C·M 등을 그때그때 다시 읽어야 한다(복사본에 고치도록).
+window.issuedImpactOf = function(apply) {
+    const qs = [1, 2, 3, 4].filter(q => window.latestSubmittedIssue(q));
+    if (!qs.length) return [];
+    const diffIds = q => new Set(window.issueSnapshotDiff(window.latestSubmittedIssue(q).snap, window.issueSnapshot(q)).changed.map(c => c.id));
+    const before = qs.map(diffIds);
+    const orig = { C: window.C, M: window.M, F: window.F, E: window.E, SysSet: window.SysSet };
+    const copy = JSON.parse(JSON.stringify(orig));
+    try {
+        Object.assign(window, copy);
+        apply();
+        window.recomputeAll();
+        return qs.map((q, i) => ({ q, n: [...diffIds(q)].filter(id => !before[i].has(id)).length })).filter(x => x.n > 0);
+    } finally {
+        Object.assign(window, orig);
+        window.recomputeAll();
+    }
+};
+// 위 결과로 묻는 말. 달라지는 학생이 없으면 null(묻지 않는다).
+window.issuedImpactMessage = function(impact, what) {
+    if (!impact || !impact.length) return null;
+    return `⚠ 이미 낸 서류와 금액이 달라집니다\n\n${what}을(를) 고치면\n` +
+        impact.map(x => `· ${x.q}분기: 학생 ${x.n}명`).join('\n') +
+        `\n의 금액이 행정실에 낸 서류와 달라져, 5스텝에서 [서류 발행]으로 정정 서류를 내야 합니다.\n\n고칠까요?`;
+};
+
 // 💡 [2026-12-01] 발행한 뒤 금액이 바뀐 분기들(모든 분기). 4분기를 작업하다 3분기 학생을 환불하면
 //    3분기를 따로 열어 보기 전까지 정정 서류를 내야 한다는 걸 모를 수 있어서 둔다.
 window.pendingIssueQuarters = function() {
