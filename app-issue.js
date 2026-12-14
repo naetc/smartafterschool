@@ -902,7 +902,9 @@ const invoiceStatusHtml = q => {
             : s === p.N ? `<span class="badge bg-primary">${s}차수 다음 청구</span>` : `<span class="badge bg-light text-secondary border">${s}차수 예정</span>`;
     }).join(' ');
     const others = p.corrAll.filter(c => c.q > q);
-    const corrTxt = p.corr.length ? ` · <span class="text-danger fw-bold">이전 차수 정정분 ${p.corr.length}건(원가 ${signW(corrCost(p.corr))}원) — ${p.N ? `${p.N}차수 청구서에 함께 실립니다` : p.canCorrOnly ? '[정정 청구서 발행]으로 냅니다' : '다음 분기 첫 청구서에 실립니다'}</span>` : '';
+    // 💡 [2026-12-14] 어느 차수에서 바뀐 금액인지 먼저 말한다("4분기 1차에서 바뀐 금액"). '이전 차수 정정분'은 청구서 파일의 시트 이름이라 괄호로 함께 둔다.
+    const corrWhere = [...new Set(p.corr.map(c => `${c.q}분기 ${c.s}차`))].join('·');
+    const corrTxt = p.corr.length ? ` · <span class="text-danger fw-bold">${corrWhere}에서 바뀐 금액(이전 차수 정정분) ${p.corr.length}건, 원가 ${signW(corrCost(p.corr))}원 — ${p.N ? `${p.N}차수 청구서에 함께 실립니다` : p.canCorrOnly ? '[정정 청구서 발행]으로 냅니다' : '다음 분기 첫 청구서에 실립니다'}</span>` : '';
     const otherTxt = others.length ? ` · <span class="text-danger">${[...new Set(others.map(c => c.q))].join('·')}분기에도 정정분이 있습니다</span>` : '';
     return `<div class="small mt-1"><i class="bi bi-receipt text-primary"></i> ${q}분기 교육비 청구서: ${chips}${corrTxt}${otherTxt}</div>`;
 };
@@ -971,6 +973,33 @@ window.canCancelIssue = function(r) {
     if (r.form === 'INV') return log.filter(x => x.form === 'INV').pop() === r;
     return log.filter(x => x.q === r.q && x.form !== 'INV').pop() === r;
 };
+// 💡 [2026-12-14] 잠긴 차수(q분기 ss차수, 1부터)를 청구한 청구서 기록들(발행 순서대로). 잠금 해제 창이 "결재받았나요?"를 물을 때 쓴다.
+window.invoiceRecsFor = function(q, ss) {
+    const keys = new Set(ss.map(s => sessKey(q, s)));
+    return (window.issueLog || []).filter(r => r.form === 'INV' && r.status !== '미제출' &&
+        [...Object.keys(r.bill || {}), ...Object.keys(r.corr || {})].some(k => keys.has(k)));
+};
+// 이 청구서들을 모두 취소할 수 없게 막는, 그 뒤에 나간 다른 청구서(취소는 가장 최근 것부터만 된다). 없으면 null.
+window.invoiceCancelBlocker = function(recs) {
+    const inv = (window.issueLog || []).filter(x => x.form === 'INV');
+    const after = inv.slice(Math.min(...recs.map(r => inv.indexOf(r))));
+    return after.find(x => !recs.includes(x)) || null;
+};
+window.issTimeText = at => issTime(at);
+// 발행 취소 본체(확인 없이). 화면의 [발행 취소]와 잠금 해제 창의 [아직 안 냈어요]가 함께 쓴다.
+window.cancelIssueNow = function(r) {
+    const isInv = r.form === 'INV';
+    const lockKeys = isInv ? (r.locked || []).filter(k => window.SysSet && window.SysSet.closedSess && window.SysSet.closedSess[k]) : [];
+    window.issueLog = (window.issueLog || []).filter(x => x !== r);
+    unpackCache.clear();
+    if (lockKeys.length) window.commitState(() => { lockKeys.forEach(k => { delete window.SysSet.closedSess[k]; }); }, null, `청구서 발행 취소로 잠금 풀기(${r.q}분기)`);
+    if (typeof window.logActivity === 'function') window.logActivity(`발행 취소: ${r.q}분기 ${issTime(r.at[0])} 발행`);
+    if (typeof window.save === 'function') window.save();
+    if (typeof window.renderIssueLog === 'function') window.renderIssueLog();
+    if (typeof window.renderIssueStatus === 'function') window.renderIssueStatus();
+    if (typeof window.renderPreviewRef === 'function') window.renderPreviewRef();
+    if (typeof window.showToast === 'function') window.showToast(`${r.q}분기 ${issTime(r.at[0])} 발행을 취소했습니다.`);
+};
 window.cancelIssue = async function(id) {
     const log = window.issueLog || [];
     const r = log.find(x => x.id === id);
@@ -986,14 +1015,7 @@ window.cancelIssue = async function(id) {
             : `· 발행 기록이 지워지고, 그 앞 발행이 다시 비교 기준이 됩니다. 다음 [서류 발행]은 그 앞 발행과 비교해 정정 서류를 만듭니다.\n`) +
         `\n취소할까요?`);
     if (!ok) return;
-    window.issueLog = log.filter(x => x !== r);
-    unpackCache.clear();
-    if (lockKeys.length) window.commitState(() => { lockKeys.forEach(k => { delete window.SysSet.closedSess[k]; }); }, null, `청구서 발행 취소로 잠금 풀기(${r.q}분기)`);
-    if (typeof window.logActivity === 'function') window.logActivity(`발행 취소: ${r.q}분기 ${issTime(r.at[0])} 발행`);
-    if (typeof window.save === 'function') window.save();
-    window.renderIssueLog(); window.renderIssueStatus();
-    if (typeof window.renderPreviewRef === 'function') window.renderPreviewRef();
-    if (typeof window.showToast === 'function') window.showToast(`${r.q}분기 ${issTime(r.at[0])} 발행을 취소했습니다.`);
+    window.cancelIssueNow(r);
 };
 
 // 💡 [2026-12-02] 되돌리기와 발행: 되돌리려는 작업 중 이미 발행한 서류에 들어간 것이 있으면 알린다(막지는 않는다 —

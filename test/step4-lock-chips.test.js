@@ -15,6 +15,7 @@ test('[4스텝 잠금 칸] 1~2차수 청구 뒤 2차수부터 풀면: 1차 잠�
     const w = freshUi({}, ['app-db.js', 'app-ui-export.js', 'app-xlsx.js', 'app-issue.js', 'app-ui-settle.js']);
     w.save = () => {}; w.logActivity = () => {}; w.showToast = () => {}; w.showAlert = () => {};
     w.showConfirm = async () => true;
+    w.showChoice = async () => 'ok';   // 잠금 해제 창 [결재받았어요](2026-12-14) = 예전 [풀기]
     w.C = { '바둑': { 4: { t: 120000, b: 0, m: 0, mh: '4,4,4', instTot: 120000, mgmtTot: 0 } } };
     w.E = [{ q: 4, g: 5, b: 1, n: 1, name: '가', course: '바둑', refunds: [], adjusts: [] }];
     w.F = []; w.gQ = 4;

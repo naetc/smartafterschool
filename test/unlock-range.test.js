@@ -23,6 +23,7 @@ function world({ billed = 3, g = 5 } = {}) {
     const w = freshUi({}, ['app-db.js', 'app-ui-export.js', 'app-xlsx.js', 'app-issue.js', 'app-ui-settle.js']);
     w.save = () => {}; w.logActivity = () => {}; w.showToast = () => {}; w.showAlert = () => {};
     w.showConfirm = async () => true; w.renderSetTabs = () => {};
+    w.showChoice = async () => 'ok';   // 잠금 해제 창 [결재받았어요](2026-12-14) = 예전 [풀기]
     w.C = { '바둑': { 4: { t: 120000, b: 20000, m: 0, mh: '4,4,4', instTot: 120000, mgmtTot: 0 } } };
     w.E = [{ q: 4, g, b: 1, n: 1, name: '가', course: '바둑', refunds: [], adjusts: [] }];
     w.F = g === 5 ? [{ g: 5, b: 1, n: 1, name: '가', startQ: 1, startSess: 0, courses: {} }] : [];
@@ -74,9 +75,9 @@ test('[잠금 풀기 범위] 개시전(전액) 환불 — 1~2차수만 청구해
 test('[잠금 풀기 범위] 조정은 첫 차수부터 묻고 풀며, 바뀐 몫은 정정분으로 잡힌다', async () => {
     const w = world();
     let asked = '';
-    w.showConfirm = async m => { asked = m; return true; };
+    w.showChoice = async m => { asked = m; return 'ok'; };
     await w.unlockForEdit(4, '바둑', '조정');
-    assert.match(asked, /4분기 1~3차수는 이미 청구/);
+    assert.match(asked, /4분기 1~3차수는 청구서를 발행해서 잠겨/);
     assert.equal(Object.keys(w.SysSet.closedSess).length, 0);
     w.commitState(() => adj(-50000, 0)(w));
     assert.ok(w.invoiceIssuePlan(4).corr.length > 0, '수강료 감액이 이전 차수 정정분으로(교육비 청구서는 수강료만 — 교재비는 수납요구서)');
@@ -95,7 +96,7 @@ async function viaScreen(opts, input, before = () => {}) {
     const locked = world({ ...opts, billed: 0 }), open = world({ ...opts, billed: 0 });
     [locked, open].forEach(w => w.commitState(() => before(w)));
     for (let N = 1; N <= 2; N++) locked.recordInvoiceIssue(4, N, [], null, null);
-    let asked = ''; locked.showConfirm = async m => { asked += m; return true; };
+    let asked = ''; locked.showChoice = async m => { asked += m; return 'ok'; };
     for (const w of [locked, open]) { fillRefund(w, input); await w.addConsoleRef(); }
     return { locked, open, asked: () => asked };
 }
@@ -105,7 +106,7 @@ async function viaScreen(opts, input, before = () => {}) {
     assert.equal(view(locked), view(open));
     assert.equal(locked.Hs[0].finB, 0, '예전: 자유수강권 학생은 교재비 자부담이 −20,000원');
     assert.equal(locked.Hs[0].sessDetails[0].tB, 0);
-    assert.match(asked(), /1~2차수는 이미 청구/);
+    assert.match(asked(), /1~2차수는 청구서를 발행해서 잠겨/);
 }));
 test('[잠금 풀기 범위] 감액 조정 강좌의 마지막 차수 포기: 감액이 청구서에서 사라지지 않는다', async () => {
     const { locked, open } = await viaScreen({ g: 6 }, quit3, adj(-10000, 0));

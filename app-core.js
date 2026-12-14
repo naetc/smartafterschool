@@ -977,13 +977,39 @@ window.askUnlock = async function(q, from, what = '') {
         const ans = await window.showPrompt(`🚨 경고: 강제 교정 데이터 초기화 위험\n\n${q}분기 ${range}에는 '엑셀 강제 업로드'로 고정한 데이터가 있습니다.\n풀면 보정된 금액 정보가 모두 [영구 삭제]되며, 시스템 공식으로 전면 재계산됩니다.\n\n정말 푸시려면 '재계산'이라고 입력하세요.`);
         if (ans !== '재계산') return false;
     } else {
-        const ok = await window.showConfirm(
-            `🔒 ${q}분기 ${range}는 이미 청구(마감)해서 잠겨 있습니다${what ? `\n(하려는 작업: ${what})` : ''}.\n\n` +
-            `잠금을 풀고 계속할까요?\n\n` +
-            `· 이미 낸 청구서는 그대로 둡니다. 푼 차수의 금액이 바뀌면 다음 [청구서 발행] 때 "이전 차수 정정분"으로 더하거나 뺍니다.\n` +
-            `· 다음 청구서를 발행하면 다시 잠깁니다.\n` +
-            `· 잠금을 푼 것은 [되돌리기]로 되돌릴 수 없습니다.`);
-        if (!ok) return false;
+        // 💡 [2026-12-14] 사용자가 아는 사실 하나만 묻는다: "그 청구서를 행정실에서 결재받았나?"
+        //    · 결재받았어요 → 청구 기록은 그대로 두고 잠금만 푼다. 바뀐 금액은 다음 청구서의 '이전 차수 정정분'(지금 금액 − 그때 청구한 금액).
+        //    · 아직 안 냈어요 → 그 청구서 발행을 시스템이 취소한다(기록·잠금이 함께 풀림). 고친 뒤 같은 차수를 다시 발행한다.
+        //    예전에는 "잠금을 풀까요?"만 물어서, 아직 안 낸 청구서라면 [발행 취소]를 먼저 해야 한다는 걸 사용자가 알아야 했다.
+        //    취소는 가장 최근 청구서부터만 된다 — 그 뒤에 다른 청구서가 나갔으면 이유와 할 일을 알린다.
+        const recs = typeof window.invoiceRecsFor === 'function' ? window.invoiceRecsFor(q, ss) : [];
+        if (!recs.length) {
+            // 청구 기록 없이 걸린 잠금(예전 방식으로 낸 청구서 등)
+            const ok = await window.showConfirm(
+                `🔒 ${q}분기 ${range}는 이미 청구해서 잠겨 있습니다${what ? `\n(하려는 작업: ${what})` : ''}.\n\n` +
+                `풀고 고치면, 바뀐 금액은 다음 [청구서 발행] 때 "이전 차수 정정분"(고친 만큼의 차액)으로 함께 나갑니다. 그때 다시 잠깁니다.\n\n잠금을 풀까요?`);
+            if (!ok) return false;
+        } else {
+            const names = recs.map(r => `${r.q}분기 ${r.sess ? `${r.sess}차수` : '정정'} 청구서(${window.issTimeText(r.at[0])} 발행)`).join(', ');
+            const ans = await window.showChoice(
+                `🔒 ${q}분기 ${range}는 청구서를 발행해서 잠겨 있습니다${what ? `\n(하려는 작업: ${what})` : ''}.\n\n` +
+                `${names}를 행정실에서 결재받았나요?\n\n` +
+                `[결재받았어요]\n낸 청구서는 그대로 두고 고칩니다. 고친 만큼의 차액은 다음 청구서에 "이전 차수 정정분"으로 함께 나갑니다.\n\n` +
+                `[아직 안 냈어요]\n이 청구서 발행을 취소합니다. 고친 뒤 [청구서 발행]으로 다시 내세요. 그때 받은 파일은 쓰지 마세요.`,
+                { ok: '결재받았어요', alt: '아직 안 냈어요' });
+            if (!ans) return false;
+            if (ans === 'alt') {
+                const block = window.invoiceCancelBlocker(recs);
+                if (block) {
+                    window.showAlert(`이 청구서만 따로 취소할 수 없습니다.\n\n그 뒤에 ${block.q}분기 ${block.sess ? `${block.sess}차수` : '정정'} 청구서(${window.issTimeText(block.at[0])} 발행)가 나갔기 때문입니다. 그 청구서도 아직 내지 않았다면 5스텝 [발행 이력]에서 가장 최근 것부터 차례로 [발행 취소]한 뒤 고쳐 주세요.\n\n이미 결재받았다면 [결재받았어요]를 고르세요.`);
+                    return false;
+                }
+                recs.slice().reverse().forEach(r => window.cancelIssueNow(r));
+                const left = Object.keys((window.SysSet && window.SysSet.closedSess) || {}).filter(k => k.startsWith(q + '_') && Number(k.split('_')[1]) >= from);
+                if (left.length) window.unlockSessionsFrom(q, Math.min(...left.map(k => Number(k.split('_')[1]))), `${q}분기 잠금 풀기${what ? ` (${what})` : ''}`);
+                return true;
+            }
+        }
     }
     window.unlockSessionsFrom(q, ss[0] - 1, `${q}분기 ${range} 잠금 풀기${what ? ` (${what})` : ''}`);
     return true;

@@ -280,16 +280,16 @@ test('[V8] askUnlock: 고른 차수부터 뒤 차수까지 풀고, 그만두면 
     const w = caseWorld();
     for (let i = 0; i < 3; i++) await issueInv(w);
     assert.equal(closedKeys(w), '4_0,4_1,4_2');
-    w.confirmAnswer = false;
+    w.answer = null;                                   // 잠금 해제 창에서 닫기(2026-12-14부터 "결재받았나요?" 선택 창)
     assert.equal(await w.askUnlock(4, 1), false);
     assert.equal(closedKeys(w), '4_0,4_1,4_2');
-    w.confirmAnswer = true;
+    w.answer = 'ok';                                   // [결재받았어요]
     assert.equal(await w.askUnlock(4, 1, '테스트'), true);
     assert.equal(closedKeys(w), '4_0');
-    assert.match(w.confirms[w.confirms.length - 1], /2~3차수/);
-    const n = w.confirms.length;
+    assert.match(w.choices[w.choices.length - 1], /2~3차수/);
+    const n = w.choices.length;
     assert.equal(await w.askUnlock(4, 2), true, '이미 풀린 차수는 묻지 않고 통과');
-    assert.equal(w.confirms.length, n);
+    assert.equal(w.choices.length, n);
 });
 
 test('[V9] 청구 기록은 백업 → 복구 → 새로고침 뒤에도 그대로, 다시 받기는 그때 파일 그대로', async () => {
