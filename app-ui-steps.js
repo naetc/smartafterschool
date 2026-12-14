@@ -9,7 +9,7 @@ window.renderM = function() {
     if(window.$('c_m_wrap')) window.$('c_m_wrap').style.display = (window.SysSet.accType === 'SEPARATED') ? 'block' : 'none';
 
     if(!window.$('tbMaster')) return;
-    const keys = Object.keys(window.M);
+    const keys = Object.keys(window.M).sort();   // 강좌 요금표(renderC)와 같은 가나다순 — 두 표의 같은 부서가 같은 자리에 온다 (2026-12-14)
     if(!keys.length) return window.$('tbMaster').innerHTML = '<tbody><tr><td class="text-muted py-3">등록 부서 없음</td></tr></tbody>';
 
     const is3D = window.SysSet.accType === 'SEPARATED';
