@@ -797,16 +797,20 @@
                     <div class="col-md-4">
                         <label class="form-label small fw-bold text-primary mb-1" for="optCho3Annual">초3 지원금 연간 총액</label>
                         <div class="input-group input-group-sm">
-                            <input type="number" class="form-control" id="optCho3Annual" min="0" step="10000">
+                            <input type="number" class="form-control" id="optCho3Annual" min="0" step="10000" oninput="syncCho3H1None()">
                             <span class="input-group-text">원</span>
                         </div>
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small fw-bold text-primary mb-1" for="optCho3H1Cap">초3 지원금 상반기 한도</label>
+                        <div class="d-flex align-items-center justify-content-between">
+                            <label class="form-label small fw-bold text-primary mb-1" for="optCho3H1Cap">초3 지원금 상반기 한도</label>
+                            <div class="form-check form-check-inline small mb-1 me-0"><input class="form-check-input" type="checkbox" id="optCho3H1None" onchange="syncCho3H1None()"><label class="form-check-label" for="optCho3H1None">한도 없음</label></div>
+                        </div>
                         <div class="input-group input-group-sm">
                             <input type="number" class="form-control" id="optCho3H1Cap" min="0" step="10000">
                             <span class="input-group-text">원</span>
                         </div>
+                        <div id="optCho3H1NoneNote" class="small text-muted mt-1 d-none">상반기에도 연간 총액까지 쓸 수 있습니다.</div>
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small fw-bold text-success mb-1" for="optFreeAnnual">자유수강권 연간 총액</label>

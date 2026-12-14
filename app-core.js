@@ -700,8 +700,21 @@ window.openSettings = function() {
     window.renderCho3GradeOptions(window.SysSet.cho3Grades || [3]);
     window.$('optCho3Annual').value = window.SysSet.cho3Annual ?? window.BUDGET.CHO3_ANNUAL;
     window.$('optCho3H1Cap').value = window.SysSet.cho3H1Cap ?? window.BUDGET.CHO3_H1_CAP;
+    window.$('optCho3H1None').checked = window.cho3H1IsNone();
+    window.syncCho3H1None();
     window.$('optFreeAnnual').value = window.SysSet.freeAnnual ?? window.BUDGET.FREE_ANNUAL;
     if(window.mdlSettings) window.mdlSettings.show();
+};
+
+// 💡 [2026-12-14] 초3 상반기 한도 '한도 없음'(27학년도부터 자유수강권처럼 쓸 수 있다는 이야기가 있음).
+//    새 칸을 만들지 않고 상반기 한도 = 연간 총액으로 저장한다. 엔진은 그대로이고, 상반기에 쓰고 남은 만큼만 하반기에 쓴다.
+//    0은 '한도 없음'이 아니라 '상반기 지원 0원'이라 받지 않는다(saveSettings). 예전 장부·백업도 그대로 읽힌다.
+window.cho3H1IsNone = () => (window.SysSet.cho3H1Cap ?? window.BUDGET.CHO3_H1_CAP) >= (window.SysSet.cho3Annual ?? window.BUDGET.CHO3_ANNUAL);
+window.syncCho3H1None = function() {
+    const box = window.$('optCho3H1None'), cap = window.$('optCho3H1Cap'); if (!box || !cap) return;
+    if (box.checked) cap.value = window.$('optCho3Annual').value;
+    cap.disabled = !!box.checked;
+    const note = window.$('optCho3H1NoneNote'); if (note && note.classList) note.classList.toggle('d-none', !box.checked);
 };
 
 window.saveSettings = async function() {
@@ -712,7 +725,7 @@ window.saveSettings = async function() {
     // 💡 지원금 금액/대상학년은 매년 정책이 바뀔 수 있어 편집 가능하지만, 잘못된 값이 그대로
     //    저장되면 전체 장부가 즉시 재연산되어 파급 범위가 크므로 저장 전 검증한다.
     const cho3Annual = window.num(window.$('optCho3Annual').value);
-    const cho3H1Cap = window.num(window.$('optCho3H1Cap').value);
+    const cho3H1Cap = window.$('optCho3H1None') && window.$('optCho3H1None').checked ? cho3Annual : window.num(window.$('optCho3H1Cap').value);
     const freeAnnual = window.num(window.$('optFreeAnnual').value);
     const cho3Grades = Array.from(document.querySelectorAll('input[name="optCho3Grade"]:checked')).map(el => +el.value);
 
