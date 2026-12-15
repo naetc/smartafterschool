@@ -1749,6 +1749,7 @@ window.routeToFilter = function(type) {
     // 💡 뱃지("자유수강: N명")를 눌렀으면 그 N명이 그대로 보여야 한다. 다른 스위치를 켜진 채로
     //    두면 교집합만 남아, 뱃지 숫자와 실제 목록 건수가 조용히 어긋난다.
     if (window.$('chkOnlyCustomFree')) window.$('chkOnlyCustomFree').checked = false;
+    ['selFreeBal', 'selCho3Bal'].forEach(id => { if (window.$(id)) window.$(id).value = 'ALL'; });
     if (window.$('chkTransFree')) window.$('chkTransFree').checked = (type === 'FREE');
     if (window.$('chkTransCho3')) window.$('chkTransCho3').checked = (type !== 'FREE');
     window.$(type === 'FREE' ? 'free-tab' : 'cho3-tab').click();
@@ -1772,6 +1773,44 @@ window.populateFreeSessDefault = function () {
     sel.innerHTML = options;
 };
 
+// 💡 [2026-12-15] 3스텝 명단의 학생별 지원금 사용액·잔액.
+//    사용액 = 이 학생의 모든 분기 등록에서 그 지원금으로 차감된 금액(환불 반영 뒤 최종) — 운영 보고서(app-report.js)와
+//    한도 초과 검사(getBudgetOverruns)와 같은 식이다. 잔액 = 연간 지원금(전입생은 조정된 한도) − 사용액.
+//    4분기 환불로 아낀 금액은 쓸 데가 없어 소멸하지만, 교육청 '학생별 지원 내역'의 잔액처럼 쓰지 않은 돈으로 센다.
+window.supportUsage = function() {
+    const out = {};
+    (window.Hs || []).forEach(h => {
+        const u = out[h.id] || (out[h.id] = { c: 0, f: 0 });
+        u.c += (h.tc || 0) + (h.bc || 0) + (h.mc || 0);
+        u.f += (h.tf || 0) + (h.bf || 0) + (h.mf || 0);
+    });
+    return out;
+};
+// 머리글을 눌러 정렬한다. 같은 머리글을 다시 누르면 순서가 뒤집히고, 세 번째에는 처음 순서(학적순)로 돌아간다.
+window.S3_SORT = window.S3_SORT || { free: null, cho3: null };
+window.sortS3 = function(tbl, key) {
+    const cur = window.S3_SORT[tbl];
+    window.S3_SORT[tbl] = !cur || cur.key !== key ? { key, dir: 1 } : cur.dir === 1 ? { key, dir: -1 } : null;
+    window.renderF();
+};
+const s3Cmp = {
+    hak: (a, b) => a.g - b.g || a.b - b.b || a.n - b.n || a.name.localeCompare(b.name),
+    name: (a, b) => a.name.localeCompare(b.name) || a.g - b.g || a.b - b.b || a.n - b.n,
+    cap: (a, b) => a._cap - b._cap, used: (a, b) => a._used - b._used, bal: (a, b) => a._bal - b._bal,
+};
+const s3Sorted = (tbl, ls) => {
+    const st = window.S3_SORT[tbl];
+    if (!st) return ls.sort(s3Cmp.hak);
+    return ls.sort((a, b) => st.dir * (s3Cmp[st.key](a, b)) || s3Cmp.hak(a, b));
+};
+const s3Th = (tbl, key, label, cls = '') => {
+    const st = window.S3_SORT[tbl], on = st && st.key === key;
+    const mark = on ? (st.dir === 1 ? '▲' : '▼') : '<span class="text-muted opacity-50">⇅</span>';
+    return `<th class="${cls}" role="button" style="cursor:pointer; white-space:nowrap;" title="눌러서 정렬 (한 번 더 누르면 반대로, 세 번째는 학적순)" onclick="window.sortS3('${tbl}','${key}')">${label} <small>${mark}</small></th>`;
+};
+// 잔액 거르기: ALL 전체 / LEFT 잔액 남은 학생 / ZERO 다 쓴 학생(0원)
+const s3BalOk = (sel, bal) => { const v = window.$(sel)?.value || 'ALL'; return v === 'ALL' || (v === 'LEFT' ? bal > 0 : bal <= 0); };
+
 window.renderF = function() {
     window.populateFreeSessDefault();
     let freeHtml = ''; let cho3Html = '';
@@ -1786,6 +1825,7 @@ window.renderF = function() {
     const chkOnlyCustomFree = window.$('chkOnlyCustomFree')?.checked;
     const chkTransFree = window.$('chkTransFree')?.checked;
     const chkTransCho3 = window.$('chkTransCho3')?.checked;
+    const usage = window.supportUsage();
 
     // 🎟️ 자유수강권 명단
     const lsF = window.F.map((f, i) => {
@@ -1806,17 +1846,20 @@ window.renderF = function() {
             || Object.keys(f.courses || {}).length > 0
             || f.reason === 'CHILDCARE_REDUCED';
 
-        return {...f, _i: i, _isMixed: isMixed, _isCustomTiming: isCustomTiming, _cQ: commonQ, _cS: commonS, _cH: commonH, _hasSusi: hasSusi, _hasTrans: hasTrans, _stuId: stuId};
+        const cap = hasTrans ? f.transFreeAmt : baseFree, used = (usage[stuId] || {}).f || 0;
+        return {...f, _i: i, _isMixed: isMixed, _isCustomTiming: isCustomTiming, _cQ: commonQ, _cS: commonS, _cH: commonH, _hasSusi: hasSusi, _hasTrans: hasTrans, _stuId: stuId, _cap: cap, _used: used, _bal: cap - used};
     }).filter(f => {
         if (chkOnlyCustomFree && !f._isCustomTiming) return false;
         if (chkTransFree && !f._hasTrans) return false;
+        if (!s3BalOk('selFreeBal', f._bal)) return false;
         return true;
-    }).sort((a, b) => a.g - b.g || a.b - b.b || a.n - b.n || a.name.localeCompare(b.name));
+    });
+    s3Sorted('free', lsF);
 
     if (lsF.length === 0) {
-        freeHtml = `<tr><td colspan="6" class="py-5 text-muted bg-light">조건에 맞는 자유수강권 대상자가 없습니다.</td></tr>`;
+        freeHtml = `<tr><td colspan="7" class="py-5 text-muted bg-light">조건에 맞는 자유수강권 대상자가 없습니다.</td></tr>`;
     } else {
-        freeHtml = `<thead class="table-light"><tr><th>학적</th><th>이름</th><th>연간 총지원금</th><th class="table-success">현재 조정된 잔액</th><th class="table-warning">지원 시점 수동 조작</th><th>관리</th></tr></thead><tbody>` + lsF.map(f => {
+        freeHtml = `<thead class="table-light"><tr>${s3Th('free','hak','학적')}${s3Th('free','name','이름')}${s3Th('free','cap','연간 지원금')}${s3Th('free','used','사용액')}${s3Th('free','bal','잔액','table-success')}<th class="table-warning">지원 시점 수동 조작</th><th>관리</th></tr></thead><tbody>` + lsF.map(f => {
             let btnClass = "btn-outline-secondary"; let btnText = "1분기(기본) ⚙️";
             if (f._isMixed) { btnClass = "btn-warning text-dark shadow-sm"; btnText = "강좌별 개별지정 ✏️"; }
             else if (f._hasSusi) { btnClass = "btn-primary shadow-sm text-white"; const hStr = f._cH > 1 ? ` ${f._cH}시수` : ''; btnText = `${f._cQ}분기 ${f._cS+1}차수${hStr} 시작 ⚙️`; }
@@ -1826,12 +1869,12 @@ window.renderF = function() {
                 btnText = `${btnText.replace(' ⚙️', '')} ~ ${f.endQ}분기 ${f.endSess+1}차수${endHStr} 종료 ⚙️`;
             }
 
-            const curBal = f._hasTrans ? f.transFreeAmt : baseFree;
             let nmBadge = f._hasTrans ? `<span class="badge bg-success ms-1" style="font-size:0.7rem;">전입(자유)</span>` : '';
             if (f.reason === 'CHILDCARE_REDUCED') nmBadge += ` <span class="badge bg-info ms-1" style="font-size:0.7rem;">${window.FREE_REASON_LABELS.CHILDCARE_REDUCED}</span>`;
-            const balStr = f._hasTrans ? `<span class="text-danger fw-bold fs-6">${window.fmt(curBal)}</span>` : `<span class="text-success fw-bold">${window.fmt(curBal)}</span>`;
+            const capStr = f._hasTrans ? `<span class="text-danger fw-bold" title="전입 등으로 조정된 한도입니다">${window.fmt(f._cap)}</span>` : `<span class="text-secondary fw-bold">${window.fmt(f._cap)}</span>`;
+            const balStr = f._bal <= 0 ? `<span class="text-muted fw-bold">${window.fmt(f._bal)}</span>` : `<span class="text-success fw-bold">${window.fmt(f._bal)}</span>`;
 
-            return `<tr><td>${window.dsp(f.g,f.b,f.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(f._stuId)}')">${window.escHtml(f.name)}</span>${window.homonymBadge(f.name)} ${nmBadge}</td><td class="text-secondary fw-bold">600,000</td><td class="bg-success bg-opacity-10">${balStr}</td><td class="bg-warning bg-opacity-10"><button class="btn btn-sm ${btnClass} rounded-pill py-0 px-3 fw-bold" onclick="window.changeFreeStart(${f._i})" title="클릭하여 지원 시점 변경" style="font-size:0.8rem;">${btnText}</button></td><td><button class="btn btn-sm btn-outline-danger py-0 bg-white" onclick="window.delF(${f._i})">삭제</button></td></tr>`;
+            return `<tr><td>${window.dsp(f.g,f.b,f.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(f._stuId)}')">${window.escHtml(f.name)}</span>${window.homonymBadge(f.name)} ${nmBadge}</td><td>${capStr}</td><td>${window.fmt(f._used)}</td><td class="bg-success bg-opacity-10">${balStr}</td><td class="bg-warning bg-opacity-10"><button class="btn btn-sm ${btnClass} rounded-pill py-0 px-3 fw-bold" onclick="window.changeFreeStart(${f._i})" title="클릭하여 지원 시점 변경" style="font-size:0.8rem;">${btnText}</button></td><td><button class="btn btn-sm btn-outline-danger py-0 bg-white" onclick="window.delF(${f._i})">삭제</button></td></tr>`;
         }).join('') + `</tbody>`;
     }
 
@@ -1848,22 +1891,25 @@ window.renderF = function() {
     const lsC = Object.values(uniqueCho3).map(c => {
         const hasTrans = c.transCho3Amt !== undefined;
         if (hasTrans) cTransCnt++;
-        return { ...c, _hasTrans: hasTrans };
+        const cap = hasTrans ? c.transCho3Amt : baseCho3, used = (usage[c._stuId] || {}).c || 0;
+        return { ...c, _hasTrans: hasTrans, _cap: cap, _used: used, _bal: cap - used };
     }).filter(c => {
         if (chkTransCho3 && !c._hasTrans) return false;
+        if (!s3BalOk('selCho3Bal', c._bal)) return false;
         return true;
-    }).sort((a, b) => a.b - b.b || a.n - b.n || a.name.localeCompare(b.name));
+    });
+    s3Sorted('cho3', lsC);
 
     if (lsC.length === 0) {
-        cho3Html = `<tr><td colspan="5" class="py-5 text-muted bg-light">조건에 맞는 초등학교 ${gradeLabel} 대상자가 없습니다.</td></tr>`;
+        cho3Html = `<tr><td colspan="6" class="py-5 text-muted bg-light">조건에 맞는 초등학교 ${gradeLabel} 대상자가 없습니다.</td></tr>`;
     } else {
-        cho3Html = `<thead class="table-light"><tr><th>학적</th><th>이름</th><th>연간 총지원금</th><th class="table-primary">현재 조정된 잔액</th><th class="table-secondary">상태</th></tr></thead><tbody>` + lsC.map(c => {
-            const curBal = c._hasTrans ? c.transCho3Amt : baseCho3;
+        cho3Html = `<thead class="table-light"><tr>${s3Th('cho3','hak','학적')}${s3Th('cho3','name','이름')}${s3Th('cho3','cap','연간 지원금')}${s3Th('cho3','used','사용액')}${s3Th('cho3','bal','잔액','table-primary')}<th class="table-secondary">상태</th></tr></thead><tbody>` + lsC.map(c => {
             const nmBadge = c._hasTrans ? `<span class="badge bg-primary ms-1" style="font-size:0.7rem;">전입(초3)</span>` : '';
-            const balStr = c._hasTrans ? `<span class="text-danger fw-bold fs-6">${window.fmt(curBal)}</span>` : `<span class="text-primary fw-bold">${window.fmt(curBal)}</span>`;
+            const capStr = c._hasTrans ? `<span class="text-danger fw-bold" title="전입 등으로 조정된 한도입니다">${window.fmt(c._cap)}</span>` : `<span class="text-secondary fw-bold">${window.fmt(c._cap)}</span>`;
+            const balStr = c._bal <= 0 ? `<span class="text-muted fw-bold">${window.fmt(c._bal)}</span>` : `<span class="text-primary fw-bold">${window.fmt(c._bal)}</span>`;
             const statusTxt = c._hasTrans ? `<span class="text-danger fw-bold small">조정됨</span>` : `<span class="text-muted small">기본추출</span>`;
 
-            return `<tr><td>${window.dsp(c.g,c.b,c.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(c._stuId)}')">${window.escHtml(c.name)}</span>${window.homonymBadge(c.name)} ${nmBadge}</td><td class="text-secondary fw-bold">500,000</td><td class="bg-primary bg-opacity-10">${balStr}</td><td>${statusTxt}</td></tr>`;
+            return `<tr><td>${window.dsp(c.g,c.b,c.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(c._stuId)}')">${window.escHtml(c.name)}</span>${window.homonymBadge(c.name)} ${nmBadge}</td><td>${capStr}</td><td>${window.fmt(c._used)}</td><td class="bg-primary bg-opacity-10">${balStr}</td><td>${statusTxt}</td></tr>`;
         }).join('') + `</tbody>`;
     }
 
