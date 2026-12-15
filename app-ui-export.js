@@ -1976,7 +1976,7 @@ window.renderPreviewEduOffice = function() {
 };
 
 /* --------------------------------------------------------------------------
-   [2026-12-15] 6스텝 '교재·재료비 지급 내역' — 업체에 교재·재료비를 줄 때 행정실 품의에 붙이는 표.
+   [2026-12-15] 6스텝 '교재·재료비 품의' — 업체에 교재·재료비를 줄 때 행정실 품의에 붙이는 표.
    부서마다 1인 교재·재료비, 재원별(초3 이용권 / 자유수강권 / 수익자) 인원과 지급액, 그리고 재원별 학생 명단.
    지급액 = 엔진이 그 학생 교재·재료비를 어느 재원으로 냈는지(bc+mc / bf+mf / finB+finM) 그대로 더한 것 —
    '단가 × 인원'이 아니다(차수 중간 등록·환불·조정이 들어간다). 업체명은 시스템에 없어 빈칸.
@@ -2014,7 +2014,7 @@ window.materialPayModel = function(q) {
     });
     const sheetDept = {
         name: '교재·재료비',
-        title: `방과후학교 ${q}분기 교재·재료비 지급 내역`,
+        title: `방과후학교 ${q}분기 교재·재료비 품의`,
         sub: `${q}분기 · ${depts.length}개 부서 · 단위: 명, 원`,
         columns: [
             { key: '연번', label: '연번', type: 'int', width: 5 },
@@ -2058,7 +2058,7 @@ window.materialPayModel = function(q) {
 window.exMaterialPay = function() {
     const q = window.gQ, model = window.materialPayModel(q);
     if (!model) return window.showAlert(`${q}분기에 교재·재료비가 있는 수강이 없습니다.`);
-    return window.XL.download(model, `방과후_교재재료비지급내역_${q}분기.xlsx`);
+    return window.XL.download(model, `방과후_교재재료비품의_${q}분기.xlsx`);
 };
 window.renderPreviewMaterial = function() {
     const body = window.$('prev_mat'); if (!body) return;
