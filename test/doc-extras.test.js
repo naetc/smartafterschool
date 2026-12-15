@@ -124,17 +124,32 @@ test('[화면] index.html에 같은 id가 두 번 나오지 않는다 (6스텝 �
     assert0.deepEqual(dup, []);
 });
 
-test('[5스텝 발행 현황] 서류마다 한 줄인 표: 서류 · 언제 내나 · 마지막 발행 · 지금 상태 · 할 일', () => {
+test('[5스텝 발행 현황] 서류마다 한 줄인 표: 서류 · 언제 내나 · 마지막 발행 · 지금 상태 · 할 일', async () => {
     const w = world();
     let html = '';
-    w.$ = id => (id === 'issStatus' ? { set innerHTML(v) { html = v; }, get innerHTML() { return html; } } : null);
+    // 발행 함수가 그리는 화면 칸은 빈 가짜 칸(adjust-after-issue와 같음). 상태 표는 issStatus에 그려진다.
+    const els = {};
+    const box = { set innerHTML(v) { html = v; }, get innerHTML() { return html; } };
+    w.$ = id => id === 'issStatus' ? box : (els[id] = els[id] || { id, value: '', innerHTML: '', disabled: false, dataset: {}, style: { setProperty() {} }, classList: { add() {}, remove() {}, toggle() {} } });
+    w.document.querySelector = () => null; w.document.querySelectorAll = () => [];
+    w.showChoice = async () => 'ok'; w.showConfirm = async () => true; w.showAlert = async () => {};
+    ['renderPreviewRef', 'renderPreviewEdu', 'renderPreviewInvoice', 'renderIssueLog', 'renderSetTabs'].forEach(k => { w[k] = () => {}; });   // 발행 뒤 다른 화면 다시 그리기는 이 시험 밖
     w.gQ = 1;
     w.renderIssueStatus();
     assert0.match(html, /<table[^>]*iss-status-tbl/);
-    assert0.match(html, /<th[^>]*>1분기 서류<\/th><th>언제 내나<\/th><th>마지막 발행<\/th>/);
+    assert0.match(html, /1분기 서류<\/th><th[^>]*>언제 내나<\/th><th[^>]*>마지막 발행<\/th>/);
     const rows = [...html.matchAll(/<tr class="[^"]*"><td[^>]*><i[^>]*><\/i> ([^<]+)<\/td>/g)].map(m => m[1]);
     assert.deepEqual(rows, ['수납요구서', '환불 명단', '교육비 청구서']);
-    assert0.match(html, /수납요구서<\/td>.*아직 안 냄.*\[수납요구서 발행\]/s);
-    assert0.match(html, /환불 명단<\/td>.*안 낸 환불 있음.*안 낸 환불 1건.*\[환불 명단 발행\]<\/strong> → 1회/s);
-    assert0.match(html, /1차수 다음 청구/);
+    assert0.match(html, /<th class="text-center">1분기 서류<\/th>/, '머리글이 가운데 정렬이 아니다');
+    assert0.match(html, /수납요구서<\/td>.*미발행.*\[수납요구서 발행\]/s);
+    assert0.match(html, /환불 명단<\/td>.*1회 발행 필요.*아직 발행 안 한 환불 1건.*\[환불 명단 발행\]<\/strong> → 1회/s);
+    assert0.match(html, /교육비 청구서<\/td>.*미발행.*1차수 청구 준비.*2차수 예정/s);
+    assert0.doesNotMatch(html, /다 냄|아직 안 냄|다음 청구|청구함/, '예전 말이 남았다');
+
+    // 발행한 뒤: 수납요구서 '첫 발행', 환불 '1회 발행', 청구 '1차수 청구 완료 · 2차수 청구 준비'
+    await w.issueEnroll(); await w.issueRefund(); await w.issueInvoice();
+    w.renderIssueStatus();
+    assert0.match(html, /수납요구서<\/td>.*첫 발행.*그 뒤 바뀐 학생 없음/s);
+    assert0.match(html, /환불 명단<\/td>.*1회 발행.*환불 1건 모두 발행/s);
+    assert0.match(html, /교육비 청구서<\/td>.*1차수까지 발행.*1차수 청구 완료.*2차수 청구 준비/s);
 });
