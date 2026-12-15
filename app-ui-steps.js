@@ -1756,7 +1756,7 @@ window.supportAmtInput = function() {
     const v = saParse(), w = window.$('saWarn'); if (!w) return;
     if (v === null) { w.innerHTML = '금액을 적어 주세요. 기본 지원금으로 돌리려면 [기본값으로 되돌리기]를 누르세요.'; return; }
     const msg = [];
-    if (v === sa.base) msg.push(`<span class="text-muted">기본 지원금과 같습니다. 저장하면 '전입' 표시가 없어집니다.</span>`);
+    if (v === sa.base) msg.push(`<span class="text-muted">기본 지원금과 같습니다. 저장하면 '조정' 표시가 없어집니다.</span>`);
     if (v > sa.base) msg.push(`⚠ 기본 지원금(${window.fmt(sa.base)}원)보다 많습니다. 금액을 다시 확인해 주세요.`);
     if (v < sa.used) msg.push(`⚠ 이미 사용한 금액보다 ${window.fmt(sa.used - v)}원 적습니다. 줄인 금액을 넘는 부분은 정산에서 학생 부담으로 바뀝니다.`);
     w.innerHTML = msg.join('<br>');
@@ -1875,7 +1875,7 @@ window.renderF = function() {
 
     const capCell = (kind, x, base) => {
         const tip = x._hasTrans ? `지원금액 변경: ${window.fmt(base)} → ${window.fmt(x._cap)}원 · 눌러서 바꾸기` : '눌러서 지원금액 변경';
-        return `<button type="button" class="btn btn-link p-0 fw-bold text-decoration-none ${x._hasTrans ? 'text-danger' : 'text-secondary'}" title="${tip}" onclick="window.openSupportAmt('${kind}','${window.escAttr(x._stuId)}')">${window.fmt(x._cap)} <i class="bi bi-pencil-square small"></i></button>${x._hasTrans ? ' <span class="badge bg-danger bg-opacity-75" style="font-size:0.7rem;">전입</span>' : ''}`;
+        return `<button type="button" class="btn btn-link p-0 fw-bold text-decoration-none ${x._hasTrans ? 'text-danger' : 'text-secondary'}" title="${tip}" onclick="window.openSupportAmt('${kind}','${window.escAttr(x._stuId)}')">${window.fmt(x._cap)} <i class="bi bi-pencil-square small"></i></button>${x._hasTrans ? ' <span class="badge bg-danger bg-opacity-75" style="font-size:0.7rem;">조정</span>' : ''}`;
     };
     const balCell = (x, tone) => x._bal <= 0 ? `<span class="text-muted fw-bold">${window.fmt(x._bal)}</span>` : `<span class="text-${tone} fw-bold">${window.fmt(x._bal)}</span>`;
 
