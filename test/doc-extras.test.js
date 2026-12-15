@@ -123,3 +123,18 @@ test('[화면] index.html에 같은 id가 두 번 나오지 않는다 (6스텝 �
     const dup = ids.filter((x, i) => ids.indexOf(x) !== i);
     assert0.deepEqual(dup, []);
 });
+
+test('[5스텝 발행 현황] 서류마다 한 줄인 표: 서류 · 언제 내나 · 마지막 발행 · 지금 상태 · 할 일', () => {
+    const w = world();
+    let html = '';
+    w.$ = id => (id === 'issStatus' ? { set innerHTML(v) { html = v; }, get innerHTML() { return html; } } : null);
+    w.gQ = 1;
+    w.renderIssueStatus();
+    assert0.match(html, /<table[^>]*iss-status-tbl/);
+    assert0.match(html, /<th[^>]*>1분기 서류<\/th><th>언제 내나<\/th><th>마지막 발행<\/th>/);
+    const rows = [...html.matchAll(/<tr class="[^"]*"><td[^>]*><i[^>]*><\/i> ([^<]+)<\/td>/g)].map(m => m[1]);
+    assert.deepEqual(rows, ['수납요구서', '환불 명단', '교육비 청구서']);
+    assert0.match(html, /수납요구서<\/td>.*아직 안 냄.*\[수납요구서 발행\]/s);
+    assert0.match(html, /환불 명단<\/td>.*안 낸 환불 있음.*안 낸 환불 1건.*\[환불 명단 발행\]<\/strong> → 1회/s);
+    assert0.match(html, /1차수 다음 청구/);
+});

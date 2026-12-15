@@ -1102,53 +1102,77 @@ window.pendingIssueQuarters = function() {
     return out;
 };
 const issEsc = s => (window.escHtml ? window.escHtml(s) : String(s));
-const otherQuartersHtml = q => window.pendingIssueQuarters().filter(p => p.q !== q).map(p =>
-    `<div class="small text-danger mt-1"><i class="bi bi-exclamation-circle"></i> ${p.q}분기에 아직 안 낸 것: ${issEsc(p.text)} — <button class="btn btn-sm btn-outline-danger py-0" onclick="setQTab(${p.q})">${p.q}분기로 바꾸기</button></div>`).join('');
+// 💡 [2026-12-15] 다른 분기의 안 낸 것 — 표 아래 줄로 보인다(지금 고른 분기가 아니어도 알린다).
+const otherQuartersRows = q => window.pendingIssueQuarters().filter(p => p.q !== q).map(p =>
+    `<tr class="table-warning"><td colspan="5" class="text-start small text-danger"><i class="bi bi-exclamation-circle"></i> ${p.q}분기에 아직 안 낸 것: ${issEsc(p.text)} <button class="btn btn-sm btn-outline-danger py-0 ms-1" onclick="setQTab(${p.q})">${p.q}분기로 바꾸기</button></td></tr>`).join('');
 
-// ── 화면: 발행 상태 줄(수납요구서 · 환불 명단 · 청구서) ──────────────────────────
+// ── 화면: 발행 현황 표(수납요구서 · 환불 명단 · 청구서) ─────────────────────────
+//   [2026-12-15 사용자 요청] 문장 세 줄을 서류마다 한 줄인 표로: 서류 | 언제 내나 | 마지막 발행 | 지금 상태 | 할 일.
+//   상태 배지: 낼 것 있음(빨강) / 다 냄(초록) / 아직 안 냄(회색) / 해당 없음(옅은 회색). 할 일 칸에는 누를 버튼 이름을 적는다.
+const ST = {
+    todo: t => `<span class="badge bg-danger">${t}</span>`,
+    done: t => `<span class="badge bg-success">${t}</span>`,
+    wait: t => `<span class="badge bg-secondary">${t}</span>`,
+    none: t => `<span class="badge bg-light text-secondary border">${t}</span>`,
+};
+const issBtnName = n => `<strong>[${n}]</strong>`;
 window.renderIssueStatus = function() {
     const box = window.$ && window.$('issStatus'); if (!box) return;
     const q = window.gQ;
     const cur = window.issueSnapshot(q);
-    const line = (icon, cls, html) => `<div class="small ${cls}"><i class="bi ${icon}"></i> ${html}</div>`;
+    const row = (icon, name, when, last, state, detail, todo, hot) =>
+        `<tr class="${hot ? 'table-danger' : ''}"><td class="text-start fw-bold text-nowrap"><i class="bi ${icon}"></i> ${name}</td><td class="small text-muted text-nowrap">${when}</td>`
+        + `<td class="small text-nowrap">${last}</td><td class="text-start small">${state} ${detail}</td><td class="text-start small">${todo}</td></tr>`;
     let h = '';
     // ① 수납요구서
     const eb = window.latestIssueFor(q, 'ENR');
-    if (!eb) h += line('bi-bank', 'text-muted', `${q}분기 수납요구서: 아직 안 냄 — 분기 초 수강이 확정되면 <strong>[수납요구서 발행]</strong>`);
+    if (!eb) h += row('bi-bank', '수납요구서', '분기 초 · 수강 확정 뒤', '-', ST.wait('아직 안 냄'), '', `수강이 확정되면 ${issBtnName('수납요구서 발행')}`, false);
     else {
         const items = window.enrollChanges(eb.snap, cur).items;
         const when = issTime(eb.at[eb.at.length - 1]);
         h += items.length
-            ? line('bi-bank', 'text-danger fw-bold', `${q}분기 수납요구서: ${when} 발행 · 그 뒤 수강 변동 ${issEsc(window.enrollChangeText(items))} — <strong>[수납요구서 발행]</strong>으로 수강 변동 명단을 냅니다`)
-            : line('bi-bank', 'text-success', `${q}분기 수납요구서: ${when} 발행 · 그 뒤 바뀐 학생 없음`);
+            ? row('bi-bank', '수납요구서', '분기 초 · 수강 확정 뒤', when, ST.todo('수강 변동 있음'), `그 뒤 수강 변동 ${issEsc(window.enrollChangeText(items))}`, `${issBtnName('수납요구서 발행')} → 수강 변동 명단`, true)
+            : row('bi-bank', '수납요구서', '분기 초 · 수강 확정 뒤', when, ST.done('다 냄'), '그 뒤 바뀐 학생 없음', '-', false);
     }
     // ② 환불 명단
     const rf = window.refundPending(q, cur);
+    const rb = window.latestIssueFor(q, 'RFD');
     const doneN = (rf.ls.rounds || []).filter(t => t !== '이번 발행').length;
-    if (!rf.ls.length && !rf.removed.length) h += line('bi-arrow-return-left', 'text-muted', `${q}분기 환불 명단: 환불 없음`);
-    else if (rf.fresh.length || rf.removed.length) h += line('bi-arrow-return-left', 'text-danger fw-bold',
-        `${q}분기 환불 명단: ${doneN ? `${doneN}회까지 냄 · ` : ''}안 낸 환불 ${rf.fresh.length}건${rf.removed.length ? ` · 낸 뒤 지워지거나 고친 환불 ${rf.removed.length}건` : ''} — <strong>[환불 명단 발행]</strong>을 누르면 ${rf.round}회로 나갑니다`);
-    else h += line('bi-arrow-return-left', 'text-success', `${q}분기 환불 명단: 환불 ${rf.ls.length}건 모두 냄(${doneN}회까지)`);
-    box.innerHTML = h + invoiceStatusHtml(q) + otherQuartersHtml(q);
+    const rLast = rb ? `${doneN ? `${doneN}회 · ` : ''}${issTime(rb.at[rb.at.length - 1])}` : '-';
+    if (!rf.ls.length && !rf.removed.length) h += row('bi-arrow-return-left', '환불 명단', '환불이 생길 때마다', rLast, ST.none('환불 없음'), '', '-', false);
+    else if (rf.fresh.length || rf.removed.length) h += row('bi-arrow-return-left', '환불 명단', '환불이 생길 때마다', rLast, ST.todo('안 낸 환불 있음'),
+        `안 낸 환불 ${rf.fresh.length}건${rf.removed.length ? ` · 낸 뒤 지워지거나 고친 환불 ${rf.removed.length}건` : ''}`, `${issBtnName('환불 명단 발행')} → ${rf.round}회`, true);
+    else h += row('bi-arrow-return-left', '환불 명단', '환불이 생길 때마다', rLast, ST.done('다 냄'), `환불 ${rf.ls.length}건`, '-', false);
+    // ③ 교육비 청구서
+    const inv = invoiceStatusParts(q);
+    if (inv) h += row('bi-receipt', '교육비 청구서', '차수마다', inv.last, inv.state, inv.detail, inv.todo, inv.hot);
+    box.innerHTML = `<table class="table table-sm table-bordered align-middle bg-white mb-0 iss-status-tbl"><thead class="table-light"><tr>`
+        + `<th class="text-start">${q}분기 서류</th><th>언제 내나</th><th>마지막 발행</th><th class="text-start">지금 상태</th><th class="text-start">할 일</th></tr></thead>`
+        + `<tbody>${h}${otherQuartersRows(q)}</tbody></table>`;
 };
 
-// 청구 상태 줄과 [청구서 발행] 버튼 글자
-const invoiceStatusHtml = q => {
+// 청구서 줄의 칸들과 [청구서 발행] 버튼 글자. 차수 칩(청구함 · 다음 청구 · 예정)은 '지금 상태' 칸에 둔다.
+const invoiceStatusParts = q => {
     const p = window.invoiceIssuePlan(q);
     const btn = window.$ && window.$('btnIssueInvoice');
     if (btn && btn.dataset.busy !== '1') btn.innerHTML = `<i class="bi bi-receipt"></i> ${p.N ? `${p.N}차수 청구서 발행` : p.canCorrOnly ? '정정 청구서 발행' : '청구서 발행'}`;
-    if (!p.nos.length) return '';
+    if (!p.nos.length) return null;
     const chips = p.nos.map(s => {
         const k = sessKey(q, s);
         return p.billed[k] ? `<span class="badge bg-success bg-opacity-75" title="${issEsc(p.when[k] || '')} 청구">${s}차수 청구함</span>`
             : s === p.N ? `<span class="badge bg-primary">${s}차수 다음 청구</span>` : `<span class="badge bg-light text-secondary border">${s}차수 예정</span>`;
     }).join(' ');
+    const billedNos = p.nos.filter(s => p.billed[sessKey(q, s)]);
+    const lastS = billedNos[billedNos.length - 1];
+    const last = lastS ? `${lastS}차수 · ${issEsc(p.when[sessKey(q, lastS)] || '')}` : '-';
     const others = p.corrAll.filter(c => c.q > q);
     // 💡 [2026-12-14] 어느 차수에서 바뀐 금액인지 먼저 말한다("4분기 1차에서 바뀐 금액"). '이전 차수 정정분'은 청구서 파일의 시트 이름이라 괄호로 함께 둔다.
     const corrWhere = [...new Set(p.corr.map(c => `${c.q}분기 ${c.s}차`))].join('·');
-    const corrTxt = p.corr.length ? ` · <span class="text-danger fw-bold">${corrWhere}에서 바뀐 금액(이전 차수 정정분) ${p.corr.length}건, 원가 ${signW(corrCost(p.corr))}원 — ${p.N ? `${p.N}차수 청구서에 함께 실립니다` : p.canCorrOnly ? '[정정 청구서 발행]으로 냅니다' : '다음 분기 첫 청구서에 실립니다'}</span>` : '';
-    const otherTxt = others.length ? ` · <span class="text-danger">${[...new Set(others.map(c => c.q))].join('·')}분기에도 정정분이 있습니다</span>` : '';
-    return `<div class="small mt-1"><i class="bi bi-receipt text-primary"></i> ${q}분기 교육비 청구서: ${chips}${corrTxt}${otherTxt}</div>`;
+    const corrTxt = p.corr.length ? `<div class="text-danger fw-bold mt-1">${corrWhere}에서 바뀐 금액(이전 차수 정정분) ${p.corr.length}건, 원가 ${signW(corrCost(p.corr))}원 — ${p.N ? `${p.N}차수 청구서에 함께 실립니다` : p.canCorrOnly ? '[정정 청구서 발행]으로 냅니다' : '다음 분기 첫 청구서에 실립니다'}</div>` : '';
+    const otherTxt = others.length ? `<div class="text-danger mt-1">${[...new Set(others.map(c => c.q))].join('·')}분기에도 정정분이 있습니다</div>` : '';
+    const todo = p.N ? `${issBtnName(`${p.N}차수 청구서 발행`)}${p.corr.length ? ' (정정분 포함)' : ''}` : p.canCorrOnly ? issBtnName('정정 청구서 발행') : '-';
+    const allDone = !p.N && !p.corr.length && billedNos.length === p.nos.length;
+    return { last, state: allDone ? ST.done('다 냄') : p.corr.length ? ST.todo('정정분 있음') : ST.wait('청구할 차수 있음'), detail: `<div class="mt-1">${chips}</div>${corrTxt}${otherTxt}`, todo, hot: p.corr.length > 0 };
 };
 
 // ── 화면: [발행 이력] 탭 ────────────────────────────────────────────────────
