@@ -146,6 +146,30 @@ const feeParts = t => { const inst = Math.round(t * 0.96 / 10) * 10; return { in
 const MH_PATTERNS = ['4,4,4', '4,3,3', '4,4,3', '3,3,3', '5,4,4', '4,4', '4', '4,0,4', '0,4,4', '4,4,0', '2,2,2,2', '11,11,11'];
 
 // ── 무작위 시나리오 생성 ────────────────────────────────────────────────
+const SCENARIO_FILES = ['app-db.js', 'app-ui-steps.js', 'app-ui-export.js', 'app-utils.js', 'app-ui-settle.js', 'app-issue.js'];
+
+// 💡 [2026-12-15] 같은 seed의 장부를 다시 만들 때는 처음 만든 장부의 자료(C·M·F·E·SysSet)를 새 샌드박스에 넣고
+//    한 번만 다시 계산한다 — 앱이 저장된 장부를 불러오는 것과 같다(헌법 제7조: 화면 금액은 이 다섯에서 매번 유도된다).
+//    검사마다 buildScenario를 다시 부르면 환불을 한 건씩 넣으며 매번 전체를 다시 계산해, 한 seed에 장부를 최대 13번
+//    만들었다(퍼즈 시간의 약 65%). 결과가 같다는 것은 seed 1~2,000 전부에서 두 방식의 장부 지문을 대조해 확인했다.
+//    ⚠ 받은 장부는 검사가 마음대로 고쳐도 된다 — 캐시는 처음 만든 직후의 글자(JSON)라 다음 사본에 번지지 않는다.
+let scenarioCache = { seed: null, json: null };
+const SCENARIO_KEYS = ['C', 'M', 'F', 'E', 'SysSet'];
+function scenarioOf(seed) {
+    if (scenarioCache.seed !== seed) {
+        const w = buildScenario(seed);
+        const d = {}; SCENARIO_KEYS.forEach(k => { d[k] = w[k]; });
+        scenarioCache = { seed, json: JSON.stringify(d) };
+        return w;
+    }
+    const d = JSON.parse(scenarioCache.json);
+    const w = freshEngine({}, SCENARIO_FILES);
+    const parseIn = require('vm').runInContext('JSON.parse', w);                  // 샌드박스 쪽 객체로(앱의 배열 판정이 샌드박스 기준이다)
+    SCENARIO_KEYS.forEach(k => { w[k] = parseIn(JSON.stringify(d[k])); });
+    commitLike(w);
+    return w;
+}
+
 function buildScenario(seed) {
     const g = makeGen(seed);
     const priC = g.int(0, 4), priF = g.int(0, 4), deductMode = g.pick(['ITEM_FIRST', 'COURSE_FIRST']);
@@ -167,7 +191,7 @@ function buildScenario(seed) {
     //    파일을 더 올려도 난수를 뽑는 순서는 그대로라 기존 seed의 시나리오는 바뀌지 않는다.
     //    A16은 잠긴 강좌를 고칠 때 푸는 범위(unlockForEdit·refundUnlockFrom)를 앱과 똑같이 써야 해서 4스텝 파일도 올린다.
     //    B10은 [환불 명단 발행]의 시트(app-issue.js)를 앱 함수로 만든다(발행 기록은 비어 있어 환불 3분할은 그대로).
-    }, ['app-db.js', 'app-ui-steps.js', 'app-ui-export.js', 'app-utils.js', 'app-ui-settle.js', 'app-issue.js']);
+    }, SCENARIO_FILES);
 
     // 강좌 요금표(C) / 부서 마스터(M)
     const courses = [];
@@ -445,7 +469,7 @@ function checkFixedShareInvariants(seed, w) {
 async function checkUnlockRangeInvariants(seed, bk = 'NONE') {
     const V = [];
     const ug = makeGen(seed * 32452843 + 5);
-    const a = buildScenario(seed), b = buildScenario(seed);
+    const a = scenarioOf(seed), b = scenarioOf(seed);
     [a, b].forEach(w => { w.save = () => {}; w.showConfirm = async () => true; w.showAlert = () => {}; w.logActivity = () => {}; });
     const qs = [1, 2, 3, 4].filter(q => a.E.some(e => e.q === q) && a.quarterSessCount(q) > 0);
     if (!qs.length) return V;
@@ -1034,12 +1058,12 @@ function checkConstitution(w) {
 
 // [A18] 환불 격리. 실무처럼 앞 차수를 청구(잠금)한 뒤 환불 1건을 넣는다. 잠그지 않은 장부와도 같은 성질이어야 한다.
 function checkRefundIsolation(seed) {
-    const V = [], probe = buildScenario(seed), id0 = e => probe.uid(e.g, e.b, e.n, e.name), T = ['tc', 'tf', 'finT'];
+    const V = [], probe = scenarioOf(seed), id0 = e => probe.uid(e.g, e.b, e.n, e.name), T = ['tc', 'tf', 'finT'];
     const isMix = i => { const h = probe.Hs.find(x => x.e === probe.E[i]); return h && h.tc && h.tf ? 0 : 1; };   // 초3·자유를 섞어 쓴 강좌부터
     const pick = probe.E.map((e, i) => i).filter(i => !(probe.E[i].refunds || []).length && !probe.isRefundOffset(probe.E[i].q, id0(probe.E[i])));
     pick.sort((a, b) => isMix(a) - isMix(b) || a - b);
     pick.slice(0, 2).forEach(i => [false, true, 'old'].forEach(lock => {
-        const w = buildScenario(seed), e = w.E[i], q = e.q;
+        const w = scenarioOf(seed), e = w.E[i], q = e.q;
         w.save = () => {}; w.showAlert = () => {}; w.logActivity = () => {};
         Object.keys(w.SysSet.closedSess).filter(k => k.startsWith(q + '_')).forEach(k => delete w.SysSet.closedSess[k]);
         w.recomputeAll();
@@ -1272,7 +1296,7 @@ async function dumpScenario(seed) {
 // 시나리오 하나를 검사한다. 묶음(자식 프로그램)에서 돌린 결과를 그대로 넘길 수 있게 글자만 담아 돌려준다.
 async function runSeed(seed) {
     let w;
-    try { w = buildScenario(seed); }
+    try { w = scenarioOf(seed); }
     catch (err) { return { seed, crash: `엔진예외: ${String(err.message).slice(0, 70)}` }; }
     try { return { seed, V: (await checkAll(seed, w)).map(v => ({ code: v.code, known: !!v.known, text: `${v.ctx} :: ${v.msg}` })) }; }
     catch (err) { return { seed, V: [{ code: `검사예외: ${String(err.message).slice(0, 70)}`, known: false, text: ` :: ${err.stack.split('\n')[1] || ''}` }] }; }
@@ -1378,5 +1402,5 @@ if (require.main === module) {
     }
 }
 
-module.exports = { checkConstitution, checkRefundIsolation, PRIORITY_2D, PRIORITY_3D, screenRefund, refundBlocked, inputProblems, checkUnlockRangeInvariants, checkOtherEditPathEquivalence, buildOtherEditScenario, buildScenario, checkInvariants, checkOffsetInvariants, checkServiceInvariants, checkBackupRoundTrip, checkAll,
+module.exports = { scenarioOf, checkConstitution, checkRefundIsolation, PRIORITY_2D, PRIORITY_3D, screenRefund, refundBlocked, inputProblems, checkUnlockRangeInvariants, checkOtherEditPathEquivalence, buildOtherEditScenario, buildScenario, checkInvariants, checkOffsetInvariants, checkServiceInvariants, checkBackupRoundTrip, checkAll,
     checkPathEquivalence, dumpScenario, runFuzz };
