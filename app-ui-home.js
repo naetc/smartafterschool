@@ -112,7 +112,7 @@ window.homeStepStatus = function(q) {
     // 💡 [2026-12-15] 요금 조정은 2스텝 일이다(수납요구서를 내기 전에 정한다). 예전 개별공제 표시줄([예외설정])은 세지 않는다.
     const nAdj2 = E.reduce((a, e) => a + (e.adjusts || []).filter(x => !String(x.title || '').includes('[예외설정]')).length, 0);
     if (real.length) acts2.push(act('adj', '요금 조정', 'info', `조정 ${nAdj2}건 — 요금이 다른 학생은 수납요구서를 내기 전에 이름·강좌명을 눌러 정합니다`));
-    push(2, '수강생', acts2);
+    push(2, '수강생·요금 조정', acts2);
 
     // 3. 자유수강권·초3
     //    ⚠ [2026-12-07] '이 분기 수강 기록이 없는 대상'은 경고하지 않는다 — 자유수강권 대상이 매 분기 수강하는 건 아니다(실제 장부에서 거짓 경보).

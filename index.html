@@ -164,7 +164,7 @@
     <ul class="nav nav-tabs mb-3" id="myTab" role="tablist">
         <li class="nav-item"><button class="nav-link active fw-bold" id="tabHomeBtn" data-bs-toggle="tab" data-bs-target="#homePane" onclick="renderHome()"><i class="bi bi-house-door-fill"></i> 홈</button></li>
         <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#step1">1. 부서·강좌 설정</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#step2">2. 수강생 관리</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#step2">2. 수강생 관리 및 요금 조정</button></li>
         <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#step3">3. 지원 대상 관리</button></li>
         <li class="nav-item"><button class="nav-link" id="tabStep4Btn" data-bs-toggle="tab" data-bs-target="#step4">4. 정산 확인 및 환불</button></li>
         <li class="nav-item"><button class="nav-link" id="tabStep5Btn" onclick="initStep5()" data-bs-toggle="tab" data-bs-target="#step5">5. 에듀파인 제출 서류 발행</button></li>
@@ -317,8 +317,14 @@
                    <button class="btn btn-sm btn-outline-danger py-0 fw-bold" onclick="batchDeleteAction()"><i class="bi bi-trash3"></i> 선택 일괄 삭제</button>
                </div>
             </div>
-                    <!-- 💡 [2026-12-11] 요금이 다른 학생 조정 안내(4스텝 카드와 같은 방식). 명단이 있을 때만 보인다(renderE). -->
-                    <button type="button" id="s2CardAdj" class="s4-card w-100 mb-2 d-none no-print" onclick="window.flashGuideCells('both', '#tbEnroll')"><i class="bi bi-pencil-square"></i><span><b>요금이 다른 학생이 있나요? <em>이름</em>을 누르세요</b><span class="s4-card-sub">교재가 이미 있는 학생 등 · 여러 명이면 <em>강좌명</em>을 누르세요 · 수납요구서를 내기 전에 정합니다</span></span></button>
+                    <!-- 💡 [2026-12-11, 12-15 개편] 요금 조정 안내(4스텝 카드와 같은 방식). 명단이 있을 때만 보이고, 수납요구서를 낸 분기면 그 사실을 함께 적는다(renderE). -->
+                    <div id="s2CardAdj" class="d-none no-print mb-2">
+                      <div class="s4-cards mb-1">
+                        <button type="button" class="s4-card" onclick="window.flashGuideCells('stu', '#tbEnroll')"><i class="bi bi-person"></i><span><span class="s4-card-sub">한 학생의 요금이 다를 때 (교재가 이미 있는 학생 등)</span><b>표에서 <em>이름</em>을 누르세요</b><span class="s4-card-sub">요금 조정</span></span></button>
+                        <button type="button" class="s4-card" onclick="window.flashGuideCells('crs', '#tbEnroll')"><i class="bi bi-people"></i><span><span class="s4-card-sub">한 강좌 여러 명의 요금이 다를 때</span><b>표에서 <em>강좌명</em>을 누르세요</b><span class="s4-card-sub">일괄 조정 · 학생마다 다른 금액</span></span></button>
+                      </div>
+                      <div id="s2AdjStatus" class="small text-muted px-1" style="word-break:keep-all;"></div>
+                    </div>
                     <div class="table-responsive" style="max-height: 500px; overflow-y: auto;"><table class="table table-sm table-bordered table-hover text-center align-middle bg-white" id="tbEnroll"></table></div>
                 </div>
             </div>

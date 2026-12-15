@@ -63,3 +63,33 @@ test('[콘솔] 개별공제는 새로 걸 수 없다(저장 함수 없음) — 2
     const w = consoleUi();
     assert.equal(typeof w.saveConsoleRule, 'undefined');
 });
+
+/* [2026-12-15] 학생·강좌 창은 연 스텝의 일만 한다: 2스텝 = 요금 조정, 4스텝 = 환불, 그 밖(1·3·5·6스텝) = 보기만.
+   [불변식] 보기 전용에서는 강좌 창이 조회전용으로 열려 조정·환불 입력이 없다. */
+const stepWorld = active => {
+    const w = consoleUi();
+    const orig = w.document.getElementById;
+    w.document.getElementById = id => {
+        const x = orig(id);
+        if (/^step\d$/.test(id)) x.classList = { add() {}, remove() {}, toggle() {}, contains: c => c === 'active' && id === active };
+        return x;
+    };
+    return w;
+};
+test('[창] 연 스텝에 따라 하는 일이 정해진다: 2스텝 조정, 4스텝 환불, 그 밖 보기만', () => {
+    assert.deepEqual(['step1', 'step2', 'step3', 'step4', 'step5', 'step6'].map(s => stepWorld(s).consoleWork()),
+        ['VIEW', 'ADJ', 'VIEW', 'REF', 'VIEW', 'VIEW']);
+});
+test('[창] 보기 전용 스텝에서 강좌 창을 열면 조회전용이고, 2·4스텝에서는 그 일의 탭만', () => {
+    const open = step => {
+        const w = stepWorld(step);
+        w.mdlCrsSummary = { show() {} }; w.renderCourseModalBody = () => {};
+        w.isFullyLocked = () => false; w.isQuarterLocked = () => false;
+        w.C = { '바둑': { 1: { t: 1, b: 0, m: 0, mh: '4' } } };
+        w.openCourseSummary('바둑', 1);
+        return [w.curCrsMode, w.curBulkTab, w.$('bulkActionWrap').style.display];
+    };
+    assert.deepEqual(open('step3'), ['REPORT', 'VIEW', 'none']);
+    assert.deepEqual(open('step2'), ['EDIT', 'ADJ', 'block']);
+    assert.deepEqual(open('step4'), ['EDIT', 'REF', 'block']);
+});

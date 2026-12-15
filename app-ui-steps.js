@@ -1695,6 +1695,16 @@ window.renderE = function() {
     
     // 안내 카드는 누를 이름이 있을 때만
     if (window.$('s2CardAdj')) window.$('s2CardAdj').classList.toggle('d-none', !ls.some(e => e.course !== '미배정(누락)'));
+    // 💡 [2026-12-15] 조정은 수납요구서를 내기 전에 요금을 정하는 일이다. 낸 분기면 언제 냈는지와, 지금 조정할 수 있는 학생을 알린다.
+    if (window.$('s2AdjStatus')) {
+        const q = window.gQ, rec = typeof window.latestIssueFor === 'function' ? window.latestIssueFor(q, 'ENR') : null;
+        const qs = window.E.filter(e => e.q === q && e.course !== '미배정(누락)');
+        const open = rec && typeof window.adjustIssuedRec === 'function' ? qs.filter(e => !window.adjustIssuedRec(e)).length : rec ? 0 : qs.length;
+        const day = rec ? String([].concat(rec.at || [])[0] || '').slice(5, 10).replace('-', '.') : '';
+        window.$('s2AdjStatus').innerHTML = !rec
+            ? `<i class="bi bi-info-circle"></i> 요금 조정은 <strong>${q}분기 수납요구서를 내기 전에</strong> 마칩니다. 낸 뒤에는 실린 학생을 조정할 수 없고, 돌려줄 돈은 4스텝에서 환불합니다.`
+            : `<i class="bi bi-lock-fill"></i> <strong>${q}분기 수납요구서를 냈습니다</strong>${day ? `(${day} 발행)` : ''}. 실린 학생은 조정할 수 없습니다 — 돌려줄 돈이면 4스텝 환불, 잘못 냈으면 5스텝 [발행 취소].${open ? ` 낸 뒤 추가된 <strong>${open}건</strong>은 다음 발행 전까지 조정할 수 있습니다.` : ''}`;
+    }
     if(window.$('cnt_e')) window.$('cnt_e').textContent = ls.length;
     if (ls.length === 0) {
         let msg = window.E.length === 0 ? `<i class="bi bi-emoji-smile fs-2 d-block mb-2 text-primary"></i>수강생 데이터가 비어 있습니다.<br><button class="btn btn-outline-primary btn-sm mt-3 fw-bold" onclick="document.querySelector('#myTab button[data-bs-target=\\'#step1\\']').click()">👉 1스텝 부서 세팅 먼저 확인하기</button>` : `<i class="bi bi-search fs-2 d-block mb-2 text-secondary"></i>조건에 맞는 수강생이 없습니다.`;
