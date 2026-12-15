@@ -140,7 +140,7 @@ test('[5스텝 발행 현황] 서류마다 한 줄인 표: 서류 · 언제 내�
     assert0.match(html, /1분기 서류<\/th><th[^>]*>언제 내나<\/th><th[^>]*>마지막 발행<\/th>/);
     const rows = [...html.matchAll(/<tr class="[^"]*"><td[^>]*><i[^>]*><\/i> ([^<]+)<\/td>/g)].map(m => m[1]);
     assert.deepEqual(rows, ['수납요구서', '환불 명단', '교육비 청구서']);
-    assert0.match(html, /<th class="text-center">1분기 서류<\/th>/, '머리글이 가운데 정렬이 아니다');
+    assert0.match(html, /<th class="text-center[^"]*">1분기 서류<\/th>/, '머리글이 가운데 정렬이 아니다');
     assert0.match(html, /수납요구서<\/td>.*미발행.*\[수납요구서 발행\]/s);
     assert0.match(html, /환불 명단<\/td>.*1회 발행 필요.*아직 발행 안 한 환불 1건.*\[환불 명단 발행\]<\/strong> → 1회/s);
     assert0.match(html, /교육비 청구서<\/td>.*미발행.*1차수 청구 준비.*2차수 예정/s);
