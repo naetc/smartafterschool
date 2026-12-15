@@ -49,7 +49,7 @@ test('[지원금액 변경] 저장하면 예전 콘솔과 같은 칸에 들어�
     assert0.equal(w.saveSupportAmt(), true);
     assert0.equal(w.F.find(f => f.name === '가자유').transFreeAmt, 250000);
     w.renderF();
-    assert0.match(w.el('tbFree').innerHTML, /250,000 <i[^>]*><\/i><\/button> <span class="badge[^>]*>조정</, '명단에 조정 표시가 없다');
+    assert0.match(w.el('tbFree').innerHTML, /250,000 <i[^>]*><\/i><\/button> <span class="badge[^>]*>개별</, '명단에 개별 표시가 없다');
     // 기본값으로 되돌리기 → 저장하면 값이 없어진다
     w.openSupportAmt('f', k); w.resetSupportAmt(); w.saveSupportAmt();
     assert0.equal('transFreeAmt' in w.F.find(f => f.name === '가자유'), false, '기본 지원금과 같은데 값이 남았다');

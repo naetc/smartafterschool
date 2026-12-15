@@ -21,7 +21,7 @@ window.REPORT_SECTIONS_META = [
     { key: 'deptPerf',  label: '부서별 실적 요약' },
     { key: 'budget',    label: '예산 집행 현황' },
     { key: 'refAdj',    label: '환불·조정 이력 요약' },
-    { key: 'transfer',  label: '전입생 조정 현황' },
+    { key: 'transfer',  label: '개별 지원금 현황' },
     { key: 'deadline',  label: '마감 현황 체크리스트' }
 ];
 
@@ -407,7 +407,7 @@ function buildReportRefAdjSection() {
 }
 
 // --------------------------------------------------------------------------
-// 7. 전입생 조정 현황
+// 7. 개별 지원금 현황
 // --------------------------------------------------------------------------
 function buildReportTransferSection() {
     const cho3Map = new Map();
@@ -421,23 +421,23 @@ function buildReportTransferSection() {
 
     const rowsOf = list => list.length
         ? list.map(x => `<tr><td>${window.escHtml(x.dp)}</td><td>${window.escHtml(x.nm)}</td><td class="text-end fw-bold">${window.fmt(x.amt)}원</td></tr>`).join('')
-        : `<tr><td colspan="3" class="py-2 text-muted">전입 조정 대상이 없습니다.</td></tr>`;
+        : `<tr><td colspan="3" class="py-2 text-muted">개별 지원금 학생이 없습니다.</td></tr>`;
 
     return `
     <div class="report-section mb-4">
-        <h5 class="fw-bold mb-3"><i class="bi bi-sliders"></i> 7. 전입생 조정 현황</h5>
+        <h5 class="fw-bold mb-3"><i class="bi bi-sliders"></i> 7. 개별 지원금 현황</h5>
         <div class="row g-3">
             <div class="col-md-6">
-                <div class="fw-bold text-primary mb-1">🧒 초3 지원금 전입 조정 (${cho3List.length}명)</div>
+                <div class="fw-bold text-primary mb-1">🧒 초3 지원금 개별 지원금 (${cho3List.length}명)</div>
                 <table class="table table-sm table-bordered text-center align-middle">
-                    <thead class="table-light"><tr><th>학적</th><th>이름</th><th>이관 잔액</th></tr></thead>
+                    <thead class="table-light"><tr><th>학적</th><th>이름</th><th>개별 지원금</th></tr></thead>
                     <tbody>${rowsOf(cho3List)}</tbody>
                 </table>
             </div>
             <div class="col-md-6">
-                <div class="fw-bold text-success mb-1">🎟️ 자유수강권 전입 조정 (${freeList.length}명)</div>
+                <div class="fw-bold text-success mb-1">🎟️ 자유수강권 개별 지원금 (${freeList.length}명)</div>
                 <table class="table table-sm table-bordered text-center align-middle">
-                    <thead class="table-light"><tr><th>학적</th><th>이름</th><th>이관 잔액</th></tr></thead>
+                    <thead class="table-light"><tr><th>학적</th><th>이름</th><th>개별 지원금</th></tr></thead>
                     <tbody>${rowsOf(freeList)}</tbody>
                 </table>
             </div>

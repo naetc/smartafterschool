@@ -167,7 +167,7 @@ function getTargetBadges(isC, isF, stuUid) {
         const isTransC = eInfo && eInfo.transCho3Amt != null; 
         b += `<span class="badge ${isTransC ? 'text-danger fw-bold' : 'badge-cho3'}" 
               style="${isTransC ? 'border: 2px solid red;' : ''}">
-              ${isTransC ? '초3(전입)' : '초3'}</span>`;
+              ${isTransC ? '초3(개별)' : '초3'}</span>`;
     }
     
     // 자유 뱃지: transFreeAmt가 실제로 입력되었는지 확인. 육아기근로시간단축 구분은 [육아]로 별도 표시.
@@ -177,7 +177,7 @@ function getTargetBadges(isC, isF, stuUid) {
         const label = isChildcare ? '육아' : '자유';
         b += `<span class="badge ${isTransF ? 'text-danger fw-bold' : (isChildcare ? 'badge-childcare' : 'badge-free')} ms-1"
               style="${isTransF ? 'border: 2px solid red;' : ''}">
-              ${isTransF ? `${label}(전입)` : label}</span>`;
+              ${isTransF ? `${label}(개별)` : label}</span>`;
     }
 
     if (!b) b = `<span class="badge bg-light text-secondary border">일반</span>`; 

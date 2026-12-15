@@ -1504,16 +1504,16 @@ window.getFreeStartInfo = function(f, stuId) {
    ========================================================================== */
 window.getTransferBadges = function(stuUid) {
     let badges = '';
-    // 💡 표기 형식은 Step4 대상 뱃지(getTargetBadges)와 통일: "라벨(전입)", 육아기근로시간단축 구분은 [육아(전입)]로 표시.
+    // 💡 표기 형식은 Step4 대상 뱃지(getTargetBadges)와 통일: "라벨(개별)", 육아기근로시간단축 구분은 [육아(개별)]로 표시. (2026-12-15 '전입' → '개별': 기본 지원금과 다른 이 학생만의 지원금)
     const fInfo = window.F.find(f => window.uid(f.g, f.b, f.n, f.name) === stuUid);
     if (fInfo && fInfo.transFreeAmt !== undefined) {
         const isChildcare = fInfo.reason === 'CHILDCARE_REDUCED';
         const label = isChildcare ? '육아' : '자유';
-        badges += `<span class="badge text-danger fw-bold ms-1" style="font-size:0.7rem; border: 2px solid red;" title="${isChildcare ? '육아기 근로시간 단축' : '자유수강권'} 전입조정">${label}(전입)</span>`;
+        badges += `<span class="badge text-danger fw-bold ms-1" style="font-size:0.7rem; border: 2px solid red;" title="${isChildcare ? '육아기 근로시간 단축' : '자유수강권'} 개별 지원금">${label}(개별)</span>`;
     }
     const eInfo = window.E.find(e => window.uid(e.g, e.b, e.n, e.name) === stuUid);
     if (eInfo && eInfo.transCho3Amt !== undefined) {
-        badges += `<span class="badge text-danger fw-bold ms-1" style="font-size:0.7rem; border: 2px solid red;" title="초3지원금 전입조정">초3(전입)</span>`;
+        badges += `<span class="badge text-danger fw-bold ms-1" style="font-size:0.7rem; border: 2px solid red;" title="초3지원금 개별 지원금">초3(개별)</span>`;
     }
     return badges;
 };
@@ -1756,7 +1756,7 @@ window.supportAmtInput = function() {
     const v = saParse(), w = window.$('saWarn'); if (!w) return;
     if (v === null) { w.innerHTML = '금액을 적어 주세요. 기본 지원금으로 돌리려면 [기본값으로 되돌리기]를 누르세요.'; return; }
     const msg = [];
-    if (v === sa.base) msg.push(`<span class="text-muted">기본 지원금과 같습니다. 저장하면 '조정' 표시가 없어집니다.</span>`);
+    if (v === sa.base) msg.push(`<span class="text-muted">기본 지원금과 같습니다. 저장하면 '개별' 표시가 없어집니다.</span>`);
     if (v > sa.base) msg.push(`⚠ 기본 지원금(${window.fmt(sa.base)}원)보다 많습니다. 금액을 다시 확인해 주세요.`);
     if (v < sa.used) msg.push(`⚠ 이미 사용한 금액보다 ${window.fmt(sa.used - v)}원 적습니다. 줄인 금액을 넘는 부분은 정산에서 학생 부담으로 바뀝니다.`);
     w.innerHTML = msg.join('<br>');
@@ -1875,7 +1875,7 @@ window.renderF = function() {
 
     const capCell = (kind, x, base) => {
         const tip = x._hasTrans ? `지원금액 변경: ${window.fmt(base)} → ${window.fmt(x._cap)}원 · 눌러서 바꾸기` : '눌러서 지원금액 변경';
-        return `<button type="button" class="btn btn-link p-0 fw-bold text-decoration-none ${x._hasTrans ? 'text-danger' : 'text-secondary'}" title="${tip}" onclick="window.openSupportAmt('${kind}','${window.escAttr(x._stuId)}')">${window.fmt(x._cap)} <i class="bi bi-pencil-square small"></i></button>${x._hasTrans ? ' <span class="badge bg-danger bg-opacity-75" style="font-size:0.7rem;">조정</span>' : ''}`;
+        return `<button type="button" class="btn btn-link p-0 fw-bold text-decoration-none ${x._hasTrans ? 'text-danger' : 'text-secondary'}" title="${tip}" onclick="window.openSupportAmt('${kind}','${window.escAttr(x._stuId)}')">${window.fmt(x._cap)} <i class="bi bi-pencil-square small"></i></button>${x._hasTrans ? ' <span class="badge bg-danger bg-opacity-75" style="font-size:0.7rem;">개별</span>' : ''}`;
     };
     const balCell = (x, tone) => x._bal <= 0 ? `<span class="text-muted fw-bold">${window.fmt(x._bal)}</span>` : `<span class="text-${tone} fw-bold">${window.fmt(x._bal)}</span>`;
 
