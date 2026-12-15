@@ -1786,7 +1786,8 @@ window.generateAllAttendanceBooks = async function() {
    교육청이 학교마다 보내는 서식(두 학교 첨부가 같은 모양)에 옮겨 적을 숫자를 시스템 결과로 채운다.
    서식 원본은 교육청 파일이므로 이 파일은 '옮겨 붙일 값'이다 — 학생별 시트는 교육청 서식과 열 순서를 같게 두어
    줄을 통째로 복사해 붙일 수 있게 했다(연번·학년·반·번호·이름·계층 7칸·총지원대상·사용금액·잔액·분기별 4칸).
-   · 계층(수급자·한부모 등)은 시스템이 갖지 않는 민감 정보라 빈칸으로 둔다(사용자 결정 2026-12-15).
+   · 계층: 3스텝 명단에서 고른 값(f.layer, 없으면 육아기 사유 학생은 육아기)의 칸에 1. 고르지 않은 학생은 빈칸.
+     (처음엔 민감 정보라 시스템에 두지 않기로 했다가, 실무자 의견으로 3스텝에 선택값으로 두게 됐다 — 2026-12-15)
    · 분기 '지원금 신청(최종 사용액)' = 엔진이 그 분기에 그 지원금으로 차감한 최종 금액(환불 반영 뒤, 3스텝 사용액과 같은 식).
      '환불액' = 그 분기 환불 건의 지원금 몫(환불 명단과 같은 getRefundBudgetSplit), '사용액' = 최종 + 환불액.
    · 계산은 하지 않는다. 퍼즈 B10이 '학생별 시트 합 = 엔진 Hs 합'과 '정산 시트 집행액 = 학생별 시트 앞 분기 합'을 본다.
@@ -1817,7 +1818,7 @@ window.supportLedgerData = function() {
 
 window.supportLedgerModel = function() {
     const data = window.supportLedgerData();
-    const LAYER = ['기초생활수급자', '한부모가족', '법정차상위', '중위소득 90% 이하', '학교장 추천', '난민·특별기여자', '육아기 근로시간 단축'];
+    const LAYER = window.FREE_LAYERS;
     const stuCols = [
         { key: '연번', label: '연번', type: 'int', width: 6 },
         { key: '학년', label: '학년', type: 'int', width: 5 }, { key: '반', label: '반', type: 'int', width: 5 },
@@ -1848,7 +1849,8 @@ window.supportLedgerModel = function() {
         const id = window.uid(f.g, f.b, f.n, f.name);
         const cap = f.transFreeAmt !== undefined ? f.transFreeAmt : window.SysSet.freeAnnual;
         const obj = { '연번': i + 1, '학년': f.g, '반': f.b, '번호': f.n, '이름': f.name };
-        LAYER.forEach((_, j) => { obj[`계층${j}`] = null; });
+        const lay = window.freeLayerOf(f);
+        LAYER.forEach((l, j) => { obj[`계층${j}`] = l === lay ? 1 : null; });
         obj['총지원대상'] = 1;
         const used = fillQ(obj, (data[id] || {}).f);
         obj['사용금액'] = used; obj['잔액'] = cap - used;
@@ -1864,7 +1866,7 @@ window.supportLedgerModel = function() {
         sub: `3스텝 자유수강권 명단 ${fRows.length}명 · 연간 지원금 ${window.fmt(window.SysSet.freeAnnual)}원 · 단위: 원`,
         columns: [
             ...stuCols,
-            ...LAYER.map((l, j) => ({ key: `계층${j}`, label: l, group: '계층(해당란에 1 — 학교가 적음)', type: 'int', width: 7 })),
+            ...LAYER.map((l, j) => ({ key: `계층${j}`, label: l, group: '계층(해당란에 1)', type: 'int', width: 7 })),
             { key: '총지원대상', label: '총 지원대상', type: 'num', width: 7 },
             { key: '사용금액', label: '학생별 사용금액', type: 'num', tone: 'free', width: 11 },
             { key: '잔액', label: '학생별 잔액', type: 'num', tone: 'free', width: 11 },
@@ -1873,7 +1875,7 @@ window.supportLedgerModel = function() {
         rows: fRows, total: { label: '합계' }, freezeCols: 5,
         emptyText: '3스텝 자유수강권 명단이 비어 있습니다.',
         notes: [
-            '· 교육청 「학생별 지원 내역 관리」 서식과 열 순서가 같습니다. 학생 줄을 통째로 복사해 교육청 파일에 붙이면 됩니다. 계층 칸은 시스템에 없는 정보라 비워 두었습니다 — 학교에서 채워 주세요.',
+            '· 교육청 「학생별 지원 내역 관리」 서식과 열 순서가 같습니다. 학생 줄을 통째로 복사해 교육청 파일에 붙이면 됩니다. 계층은 3스텝 명단에서 고른 값입니다. 고르지 않은 학생은 비어 있으니 3스텝에서 고르거나 이 파일에 채워 주세요.',
             '· 지원금 신청(최종 사용액) = 그 분기에 자유수강권으로 낸 최종 금액(환불 반영 뒤). 환불액 = 그 분기 환불의 자유수강권 몫(환불 명단과 같은 금액). 사용액 = 최종 + 환불액.',
             '· 상계로 처리한 학생은 환불로 돌아온 지원금을 같은 분기 다른 강좌에 썼으므로, 사용액이 처음 낸 금액보다 클 수 있습니다. 최종 사용액은 언제나 정확합니다.',
             '· 잔액 = 연간 지원금(전입생은 이 학교 한도) − 학생별 사용금액. 3스텝 명단의 잔액과 같습니다. 아직 등록하지 않은 분기는 비어 있습니다.',
@@ -1925,7 +1927,10 @@ window.freeSettleData = function(q) {
         spent += mine;
         need += (s.f[q] || {}).fin || 0;
     });
-    return { q, spent, need, users: users.size, roster: (window.F || []).length, needKnown: (window.Hs || []).some(h => h.q === q) };
+    // 계층별 학생 수(서식의 계층 순서). 0명인 계층은 빼고, 미입력이 있으면 맨 뒤에 둔다. 합 = roster.
+    const cnt = {}; (window.F || []).forEach(f => { const l = window.freeLayerOf(f) || '계층 미입력'; cnt[l] = (cnt[l] || 0) + 1; });
+    const layers = [...window.FREE_LAYERS, '계층 미입력'].filter(l => cnt[l]).map(l => ({ layer: l, n: cnt[l] }));
+    return { q, spent, need, users: users.size, roster: (window.F || []).length, layers, needKnown: (window.Hs || []).some(h => h.q === q) };
 };
 
 window.freeSettleSheet = function(q) {
@@ -1942,7 +1947,8 @@ window.freeSettleSheet = function(q) {
             { key: '설명', label: '어디서 나온 값인가', type: 'text', align: 'left', width: 70 },
         ],
         rows: [
-            { '항목': '자유수강권 지원대상 학생 수(계층별)', '값': null, '설명': '계층(수급자·한부모·차상위·중위소득 90% 이하 등)은 시스템에 없는 정보라 학교가 적습니다. 참고: 3스텝 자유수강권 명단 ' + d.roster + '명.' },
+            { '항목': '자유수강권 지원대상 학생 수', '값': d.roster, '설명': '3스텝 자유수강권 명단 전체.' },
+            ...d.layers.map(x => ({ '항목': `  · ${x.layer}`, '값': x.n, '설명': x.layer === '계층 미입력' ? '3스텝 명단에서 계층을 고르지 않은 학생 — 교육청 서식에 옮기기 전에 채워 주세요.' : '3스텝 명단에서 고른 계층.' })),
             ...(q > 1 ? [
                 { '항목': '실제 지원 학생 수', '값': d.users, '설명': `${span}에 자유수강권을 1원이라도 쓴 학생 수(환불 반영 뒤).` },
                 { '항목': `${span} 신청(교부)액 (1)`, '값': null, '설명': '교육청에서 받은 금액 — 학교가 적습니다.' },
@@ -1972,6 +1978,7 @@ window.renderPreviewEduOffice = function() {
     const row = (k, v, note) => `<tr><td class="text-start fw-bold">${k}</td><td class="text-end">${v}</td><td class="text-start small text-muted">${note}</td></tr>`;
     body.innerHTML = (q > 1 ? row('실제 지원 학생 수', `${d.users}명`, `1~${q - 1}분기에 자유수강권을 쓴 학생`) + row(`1~${q - 1}분기 집행액`, `${window.fmt(d.spent)}원`, '최종 사용액 합계(환불 반영 뒤)') : '')
         + row(`${q}분기 소요액`, d.needKnown ? `${window.fmt(d.need)}원` : '-', d.needKnown ? `지금 등록된 ${q}분기 수강 기준` : `${q}분기 수강생이 아직 없습니다`)
+        + row('자유수강권 지원대상(계층별)', `${d.roster}명`, d.layers.map(x => `${x.layer} ${x.n}`).join(' · ') || '-')
         + row('학생별 지원 내역', `자유 ${(window.F || []).length}명`, '교육청 서식과 열 순서가 같은 학생별 시트(초3 시트 포함)');
 };
 

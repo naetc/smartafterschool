@@ -43,7 +43,8 @@
      B9 수강현황 종합 파일 6시트 합계 = 엔진, 어느 줄이든 원가 + 환불·조정 = 초3 + 자유 + 자부담 (2026-11-27)
      B10 환불 명단(첫 회차): [합계] 시트 예산 칸 = 회차 시트 3분할 합 = 예산별 시트 합, 첫 회차 = 분기 누계 (2026-12-15)
      B11 청구서 학생별 차수 시트: 차수 열 합 = 그 차수 청구서 공제 계, 계 합 = 엔진 (2026-12-15)
-     B12 교육청 제출: 학생별 분기 최종 사용액 = 엔진 지원금, 사용액 = 최종 + 환불, 정산 집행액·소요액 = 학생별 합 (2026-12-15)
+     B12 교육청 제출: 학생별 분기 최종 사용액 = 엔진 지원금, 사용액 = 최종 + 환불, 정산 집행액·소요액 = 학생별 합,
+         계층은 금액에 영향 없음 · 계층 칸 = 고른 계층 · 계층별 수 합 = 명단 (2026-12-15)
      B13 교재·재료비 품의: 부서 표 재원별 = 명단 합, 지급액 합 = 엔진 교재·재료비 (2026-12-15)
 
    [실행]
@@ -997,6 +998,13 @@ function checkServiceInvariants(w) {
     // [B12] 교육청 제출(2026-12-15): 학생별 시트의 분기 최종 사용액 합 = 엔진 지원금 합(자유 tf+bf+mf / 초3 tc+bc+mc),
     //       줄마다 사용액 = 최종 + 환불액, 사용금액 = 분기 최종 합, 잔액 = 한도 − 사용금액,
     //       정산 시트 집행액 = 학생별 시트 1~(q-1)분기 최종 합, 소요액 = q분기 최종 합. 자유 시트 학생 수 = F 명단.
+    //       [2026-12-15 계층] 학생마다 계층을 섞어 넣어도 엔진 결과가 안 바뀌고(기록용), 계층 칸은 줄마다 고른 계층 하나에만 1,
+    //       정산 시트의 계층별 학생 수 합 = 명단 인원. (계층을 비운 학생·육아기 사유 학생도 섞인다)
+    const hsKey = () => JSON.stringify(w.Hs.map(h => [h.id, h.q, h.c, h.tc, h.bc, h.mc, h.tf, h.bf, h.mf, h.finT, h.finB, h.finM]));
+    const hsBefore = hsKey();
+    w.F.forEach((f, i) => { const l = [...w.FREE_LAYERS, ''][(i * 3 + w.F.length) % (w.FREE_LAYERS.length + 1)]; if (l) f.layer = l; else delete f.layer; });
+    w.recomputeAll();
+    if (hsKey() !== hsBefore) fail('B12-계층금액', '계층을 넣었더니 엔진 결과가 바뀌었다', '계층');
     for (const q of [1, 2, 3, 4]) {
         const edu = exportBook(w, 'exEduOffice', { q });
         const tag = `교육청 ${q}분기 신청`;
@@ -1005,6 +1013,16 @@ function checkServiceInvariants(w) {
         const fs_ = sh['자유수강권 학생별'], cs = sh['초3 학생별'], st = sh['정산·지원금 신청'];
         if (!fs_ || !cs || !st) { fail('B12-교육청시트', '시트가 빠졌다', tag); continue; }
         if (fs_.rows.length !== w.F.length) fail('B12-교육청학생수', `자유 시트 ${fs_.rows.length}명 != 명단 ${w.F.length}명`, tag);
+        const layerKeys = fs_.columns.filter(k => /^계층\d$/.test(k));   // 캡처는 열 key만 남긴다. 계층j = FREE_LAYERS[j]
+        const byId = new Map(w.F.map(f => [[f.g, f.b, f.n, f.name].join('|'), f]));
+        fs_.rows.forEach(r => {
+            const picked = layerKeys.filter(k => r[k] === 1).map(k => w.FREE_LAYERS[Number(k.slice(2))]);
+            const f = byId.get([r['학년'], r['반'], r['번호'], r['이름']].join('|'));
+            const want = f ? w.freeLayerOf(f) : '';
+            if (picked.length > 1 || (picked[0] || '') !== want) fail('B12-계층칸', `${r['이름']} 계층 칸 [${picked.join(',')}] != 고른 계층 ${want || '(없음)'}`, tag);
+        });
+        const layerSum = st.rows.filter(r => /^\s*·/.test(String(r['항목']))).reduce((a, r) => a + (r['값'] || 0), 0);
+        if (layerSum !== w.F.length) fail('B12-계층수', `계층별 학생 수 합 ${layerSum} != 명단 ${w.F.length}명`, tag);
         const fin = (rows, qs) => sumBy(rows, r => qs.reduce((a, k) => a + (r[`${k}_최종`] || 0), 0));
         if (q === 1) {
             [[fs_, ['tf', 'bf', 'mf']], [cs, ['tc', 'bc', 'mc']]].forEach(([x, ks]) => {

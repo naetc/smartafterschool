@@ -26,12 +26,17 @@ function world() {
     w.commitState(() => {});
     return w;
 }
-// 표의 줄마다 [이름, 연간 지원금, 사용액, 잔액] (학적·이름 다음 세 칸)
-const rows = (w, id) => [...w.el(id).innerHTML.split('<tbody>')[1].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(m => {
-    const cells = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(c => c[1].replace(/<[^>]*>/g, '').trim());
-    const num = s => Number(s.replace(/[^0-9-]/g, ''));
-    return { name: (/openStuConsole\([^)]*\)">([^<]*)</.exec(m[1]) || [])[1], cap: num(cells[2]), used: num(cells[3]), bal: num(cells[4]) };
-});
+// 표의 줄마다 [이름, 연간 지원금, 사용액, 잔액] — 칸 위치가 아니라 머리글 이름으로 찾는다(열이 늘어도 맞게).
+const rows = (w, id) => {
+    const [head, body] = w.el(id).innerHTML.split('<tbody>');
+    const ths = [...head.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(m => m[1].replace(/<[^>]*>/g, '').replace(/[▲▼⇅]/g, '').trim());
+    const col = label => { const i = ths.indexOf(label); if (i < 0) throw new Error('머리글 없음: ' + label + ' / ' + ths.join(',')); return i; };
+    return [...body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(m => {
+        const cells = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(c => c[1].replace(/<[^>]*>/g, '').trim());
+        const num = s => Number(s.replace(/[^0-9-]/g, ''));
+        return { name: (/openStuConsole\([^)]*\)">([^<]*)</.exec(m[1]) || [])[1], cap: num(cells[col('연간 지원금')]), used: num(cells[col('사용액')]), bal: num(cells[col('잔액')]) };
+    });
+};
 const usedBy = (w, name, kind) => w.Hs.filter(h => h.e.name === name).reduce((a, h) => a + (kind === 'f' ? h.tf + h.bf + (h.mf || 0) : h.tc + h.bc + (h.mc || 0)), 0);
 
 test('[3스텝 잔액] 자유수강권: 연간 지원금 = 학생 한도, 사용액 = 엔진 차감 합, 잔액 = 한도 − 사용액', () => {

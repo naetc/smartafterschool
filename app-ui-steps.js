@@ -701,23 +701,47 @@ window.execCourseUpload = function(mode) {
     window.showAlert(msg);
 };
 
+// 💡 [2026-12-15] 선택 열 '계층' — 교육청 서식의 계층 이름 그대로(app-core.js FREE_LAYERS). 연락처처럼
+//    이미 등록된 학생도 다시 올리면 계층만 채운다(지원 시점 등 다른 값은 건드리지 않는다). 계층 이름이 다르면
+//    그 줄의 계층은 비워 두고 줄 번호·이유·비슷한 이름을 알린다. 계층은 금액에 쓰지 않는다 — 육아기 단축의
+//    지원 기간은 명단에서 따로 정해야 하므로 그런 학생 수를 함께 알린다.
+window.freeLayerGuess = function(v) {
+    const t = String(v || '').replace(/\s+/g, '');
+    if (!t) return '';
+    const hit = window.FREE_LAYERS.find(l => l.replace(/\s+/g, '') === t);
+    if (hit) return hit;
+    return window.FREE_LAYERS.find(l => { const k = l.replace(/\s+/g, ''); return k.includes(t) || t.includes(k.slice(0, 2)); }) || null;
+};
 window.upFree = async function() {
     const file = window.$('fileFree').files[0]; if (!file) return;
     try {
         const buf = await window.readFileAsArrayBuffer(file); const rows = window.parseXlsx(buf);
-        let added = 0;
+        let added = 0, layered = 0;
+        const skippedLayer = [];
         window.commitState(() => {
-            rows.forEach(r => {
+            rows.forEach((r, idx) => {
                 const nm = String(r['이름']||r['성명']||'').trim(); if (!nm) return;
                 const g=window.num(r['학년']), b=window.num(r['반']), n=window.num(r['번호']), k=window.uid(g,b,n,nm);
                 const sQ=window.num(r['시작분기'])||1, sS=Math.max(0, (window.num(r['시작차수'])||1)-1);
-                if (!window.F.some(x => window.uid(x.g,x.b,x.n,x.name)===k)) {
-                    window.F.push({g,b,n,name:nm, startQ:sQ, startSess:sS, courses:{}});
+                const rawLayer = String(r['계층'] ?? '').trim();
+                const exact = rawLayer ? window.FREE_LAYERS.find(l => l.replace(/\s+/g, '') === rawLayer.replace(/\s+/g, '')) : '';
+                if (rawLayer && !exact) skippedLayer.push({ row: idx + 2, name: nm, val: rawLayer, guess: window.freeLayerGuess(rawLayer) });
+                let f = window.F.find(x => window.uid(x.g,x.b,x.n,x.name)===k);
+                if (!f) {
+                    f = {g,b,n,name:nm, startQ:sQ, startSess:sS, courses:{}};
+                    window.F.push(f);
                     added++;
                 }
+                if (exact && f.layer !== exact) { f.layer = exact; layered++; }
             });
         }, null, '자유수강권 대상자 엑셀 업로드');
-        window.showAlert(`✅ 업로드 완료 (신규: ${added}건)`);
+        const childNoEnd = window.F.filter(f => window.freeLayerIssue(f)).length;
+        let msg = `✅ 업로드 완료 (신규: ${added}건${layered ? ` · 계층 채움 ${layered}명` : ''})`;
+        if (skippedLayer.length) msg += `\n\n⚠ 계층 이름이 달라 비워 둔 줄 ${skippedLayer.length}개 — 교육청 서식의 이름 그대로 적어 주세요(양식의 [작성안내] 시트):\n`
+            + skippedLayer.slice(0, 10).map(x => `· ${x.row}줄 ${x.name}: '${x.val}'${x.guess ? ` → '${x.guess}'인가요?` : ''}`).join('\n')
+            + (skippedLayer.length > 10 ? `\n· 그 밖에 ${skippedLayer.length - 10}줄` : '');
+        if (childNoEnd) msg += `\n\n⚠ 계층이 육아기 근로시간 단축인데 지원 기간(종료 시점)이 안 정해진 학생 ${childNoEnd}명 — 명단 위 [계층] 거르기에서 '확인 필요'를 골라 [지원 기간]을 정해 주세요. 계층만으로는 금액이 바뀌지 않습니다.`;
+        window.showAlert(msg);
     } catch(err) {
         window.showAlert(`❌ 엑셀 업로드 중 오류가 발생했습니다.\n\n${err?.message || err}\n\n"이름"(또는 "성명") 열이 있는지, 파일이 손상되지 않았는지 확인해 주세요.`);
     } finally { window.$('fileFree').value = ''; }
@@ -773,6 +797,7 @@ window.checkDuplicateFree = async function() {
                 const dup = window.F[i];
                 if (dup.courses) Object.assign(keep.courses, dup.courses);
                 if (dup.transFreeAmt !== undefined) keep.transFreeAmt = dup.transFreeAmt;
+                if (dup.layer && !keep.layer) keep.layer = dup.layer;
                 toRemove.push(i);
             });
         });
@@ -1454,138 +1479,6 @@ window.renderEFilters = function() {
     window.$('tbMatrix').innerHTML = h + `</tbody>`;
 };
 
-window.selectTransferStu = function(stuUid) {
-    window.$('transMultiSelectArea').classList.add('d-none'); 
-    const target = window.E.find(e => window.uid(e.g, e.b, e.n, e.name) === stuUid);
-    if (!target) return;
-    
-    const isCho3 = window.isCho3Grade(target.g);
-    const fInfo = window.F.find(f => window.uid(f.g, f.b, f.n, f.name) === stuUid);
-    const isFree = !!fInfo;
-    
-    if(!isCho3 && !isFree) {
-        window.$('transResultArea').innerHTML = `<div class="alert alert-danger py-2 small mb-0 fw-bold">❌ 이 학생은 초3 지원금 대상자도, 자유수강권 대상자도 아닙니다.</div>`;
-        return;
-    }
-
-    // 💡 꼬리표 존재 여부 명확히 판별
-    const hasTransFree = fInfo && fInfo.transFreeAmt !== undefined;
-    const hasTransCho3 = isCho3 && target.transCho3Amt !== undefined;
-
-    const curF_Amt = hasTransFree ? fInfo.transFreeAmt : window.SysSet.freeAnnual;
-    const curC_Amt = hasTransCho3 ? target.transCho3Amt : window.SysSet.cho3Annual;
-
-    let html = `<div class="card border-dark shadow-sm mb-2"><div class="card-header bg-dark text-white py-2 fw-bold"><i class="bi bi-person-check-fill"></i> ${window.escHtml(target.name)}${window.homonymBadge(target.name)} (${window.dsp(target.g, target.b, target.n)})</div><div class="card-body p-3">`;
-    
-    // 🎟️ 자유수강 폼 (명시적 스위치 토글 적용)
-    if(isFree) {
-        html += `
-        <div class="mb-3 p-2 bg-success bg-opacity-10 border border-success rounded">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-                <span class="badge bg-success fs-6">🎟️ 자유수강권 (대상)</span>
-                <div class="form-check form-switch mb-0">
-                    <input class="form-check-input bg-success border-success" type="checkbox" id="chkUseTransFree" ${hasTransFree ? 'checked' : ''} onchange="window.$('transFreeInput').disabled = !this.checked">
-                    <label class="form-check-label small fw-bold text-success" for="chkUseTransFree">전입(조정) 적용</label>
-                </div>
-            </div>
-            <div class="d-flex align-items-center gap-2">
-                <span class="text-dark small fw-bold">▶ 연간 한도 조정 입력 (기본 60만 원):</span>
-                <div class="input-group input-group-sm" style="width:140px;">
-                    <input type="number" id="transFreeInput" class="form-control text-end fw-bold text-success" value="${curF_Amt}" ${hasTransFree ? '' : 'disabled'}>
-                    <span class="input-group-text">원</span>
-                </div>
-            </div>
-        </div>`;
-    } else {
-        html += `<div class="mb-3 p-2 bg-light border rounded opacity-50"><span class="badge bg-secondary mb-1">🎟️ 자유수강권 (대상아님)</span><input type="number" id="transFreeInput" class="form-control form-control-sm w-25" disabled value="0"></div>`;
-    }
-
-    // 🧒 초3지원 폼 (명시적 스위치 토글 적용)
-    if(isCho3) {
-        html += `
-        <div class="mb-3 p-2 bg-primary bg-opacity-10 border border-primary rounded">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-                <span class="badge bg-primary fs-6">🧒 초3 지원금 (대상)</span>
-                <div class="form-check form-switch mb-0">
-                    <input class="form-check-input bg-primary border-primary" type="checkbox" id="chkUseTransCho3" ${hasTransCho3 ? 'checked' : ''} onchange="window.$('transCho3Input').disabled = !this.checked">
-                    <label class="form-check-label small fw-bold text-primary" for="chkUseTransCho3">전입(조정) 적용</label>
-                </div>
-            </div>
-            <div class="d-flex align-items-center gap-2">
-                <span class="text-dark small fw-bold">▶ 연간 한도 조정 입력 (기본 50만 원):</span>
-                <div class="input-group input-group-sm" style="width:140px;">
-                    <input type="number" id="transCho3Input" class="form-control text-end fw-bold text-primary" value="${curC_Amt}" ${hasTransCho3 ? '' : 'disabled'}>
-                    <span class="input-group-text">원</span>
-                </div>
-            </div>
-        </div>`;
-    } else {
-        html += `<div class="mb-3 p-2 bg-light border rounded opacity-50"><span class="badge bg-secondary mb-1">🧒 초3 지원금 (대상아님)</span><input type="number" id="transCho3Input" class="form-control form-control-sm w-25" disabled value="0"></div>`;
-    }
-
-    html += `<div class="text-end border-top pt-3"><button class="btn btn-danger fw-bold px-4 shadow" onclick="window.saveTransferAmt('${window.escAttr(stuUid)}')"><i class="bi bi-save"></i> 지원금 설정 저장 및 적용</button></div></div></div>`;
-    
-    window.$('transResultArea').innerHTML = html;
-};
-
-// 💡 꼬리표 명시적 통제 및 저장 로직
-window.saveTransferAmt = async function(stuUid) {
-    const chkFree = window.$('chkUseTransFree');
-    const chkCho3 = window.$('chkUseTransCho3');
-    const fInput = window.$('transFreeInput');
-    const cInput = window.$('transCho3Input');
-    const stuName = window.E.find(e => window.uid(e.g, e.b, e.n, e.name) === stuUid)?.name || stuUid;
-
-    // 저장 전에 판정할 새 값을 먼저 정리해둔다(아래 실제 commitState 안의 판정과 동일해야 함).
-    let amtFree = undefined;
-    if (chkFree && chkFree.checked && fInput && fInput.value !== "") amtFree = window.num(fInput.value);
-    let amtCho3 = undefined;
-    if (chkCho3 && chkCho3.checked && cInput && cInput.value !== "") amtCho3 = window.num(cInput.value);
-
-    // 💡 저장 전 미리보기(2026-09-22 추가): 이 학생이 이미 마감·동결로 확정한 사용액이
-    //    새 한도보다 크면, 저장하는 순간 한도 초과로 잡힌다(core-rules.md 제5조 — 확정된
-    //    회계는 소급해서 안 고침). 마감·동결분이 없으면 자부담으로 자연스럽게 흡수되므로
-    //    이 검사에 아무것도 안 걸린다.
-    const overPreview = (typeof window.previewTransferOverrun === 'function')
-        ? window.previewTransferOverrun(stuUid, amtCho3, amtFree) : [];
-    if (overPreview.length > 0) {
-        const lines = overPreview.map(o => `· ${o.kind}: 이미 확정 ${window.fmt(o.used)}원 > 새 한도 ${window.fmt(o.cap)}원 → ${window.fmt(o.over)}원 초과`).join('\n');
-        const proceed = await window.showConfirm(`🚨 [${stuName}] 학생은 이미 마감·동결로 확정된 금액이 있습니다.\n${lines}\n\n확정된 금액은 소급해서 줄어들지 않으므로, 이대로 저장하면 한도 초과 상태가 됩니다(4스텝 상단 배너에 경고로 표시됩니다).\n\n그래도 저장하시겠습니까?`);
-        if (!proceed) return;
-    }
-
-    window.commitState(() => {
-        // 1. 자유수강권 명시적 제어
-        const fInfo = window.F.find(f => window.uid(f.g, f.b, f.n, f.name) === stuUid);
-        if (fInfo) {
-            if (amtFree !== undefined) {
-                fInfo.transFreeAmt = amtFree;
-            } else {
-                delete fInfo.transFreeAmt; // 스위치가 꺼져있으면 꼬리표 영구 삭제
-            }
-        }
-
-        // 2. 초3 지원금 명시적 제어
-        window.E.forEach(e => {
-            if (window.uid(e.g, e.b, e.n, e.name) === stuUid) {
-                if (amtCho3 !== undefined) {
-                    e.transCho3Amt = amtCho3;
-                } else {
-                    delete e.transCho3Amt; // 스위치가 꺼져있으면 모든 분기의 꼬리표 일괄 삭제
-                }
-            }
-        });
-    }, null, `전입생 [${stuName}] 지원금 한도 설정`);
-
-    // (※ window.commitState 내부에서 window.save()가 자동으로 호출되어 DB에 즉시 영구 기록됩니다.)
-
-    window.showAlert('✅ 전입생 한도 금액이 명시적으로 저장되었습니다.\n변경된 설정에 따라 장부가 즉시 재계산됩니다.');
-    window.$('transResultArea').innerHTML = ''; window.$('transSearchInput').value = '';
-    window.renderTransferList();
-};
-
-
-
 // 💡 공용: 자유수강권 학생의 "지원 시점"이 전체 강좌 공통인지, 강좌별로 다른지 계산.
 //    renderF()의 명단 표시와 학생 통합 콘솔의 상세 정보 뱃지가 함께 사용한다.
 window.getFreeStartInfo = function(f, stuId) {
@@ -1749,7 +1642,8 @@ window.routeToFilter = function(type) {
     // 💡 뱃지("자유수강: N명")를 눌렀으면 그 N명이 그대로 보여야 한다. 다른 스위치를 켜진 채로
     //    두면 교집합만 남아, 뱃지 숫자와 실제 목록 건수가 조용히 어긋난다.
     if (window.$('chkOnlyCustomFree')) window.$('chkOnlyCustomFree').checked = false;
-    ['selFreeBal', 'selCho3Bal'].forEach(id => { if (window.$(id)) window.$(id).value = 'ALL'; });
+    ['selFreeBal', 'selCho3Bal', 'selFreeLayer'].forEach(id => { if (window.$(id)) window.$(id).value = 'ALL'; });
+    ['txtFreeSearch', 'txtCho3Search'].forEach(id => { if (window.$(id)) window.$(id).value = ''; });
     if (window.$('chkTransFree')) window.$('chkTransFree').checked = (type === 'FREE');
     if (window.$('chkTransCho3')) window.$('chkTransCho3').checked = (type !== 'FREE');
     window.$(type === 'FREE' ? 'free-tab' : 'cho3-tab').click();
@@ -1797,6 +1691,8 @@ const s3Cmp = {
     hak: (a, b) => a.g - b.g || a.b - b.b || a.n - b.n || a.name.localeCompare(b.name),
     name: (a, b) => a.name.localeCompare(b.name) || a.g - b.g || a.b - b.b || a.n - b.n,
     cap: (a, b) => a._cap - b._cap, used: (a, b) => a._used - b._used, bal: (a, b) => a._bal - b._bal,
+    // 계층: 서식의 계층 순서, 미입력은 맨 뒤
+    layer: (a, b) => { const r = x => { const i = window.FREE_LAYERS.indexOf(x._layer); return i < 0 ? 99 : i; }; return r(a) - r(b); },
 };
 const s3Sorted = (tbl, ls) => {
     const st = window.S3_SORT[tbl];
@@ -1810,6 +1706,123 @@ const s3Th = (tbl, key, label, cls = '') => {
 };
 // 잔액 거르기: ALL 전체 / LEFT 잔액 남은 학생 / ZERO 다 쓴 학생(0원)
 const s3BalOk = (sel, bal) => { const v = window.$(sel)?.value || 'ALL'; return v === 'ALL' || (v === 'LEFT' ? bal > 0 : bal <= 0); };
+
+// 💡 [2026-12-15 사용자 요청] 3스텝 표가 곧 편집 화면이다 — 예전 '전입생 통합 콘솔'(이름 검색 → 한도 입력)을 없애고
+//    명단에서 바로 고친다. 금액이 바뀌는 칸(연간 지원금·지원 기간)은 눌러서 여는 창에서 저장할 때만 바뀌고(실수로 바뀌지 않게),
+//    금액과 상관없는 계층은 표 안의 선택칸으로 바로 고른다.
+//    · 연간 지원금 → [지원금액 변경] 창(openSupportAmt). 저장 값은 예전 콘솔과 같다: 자유 = F.transFreeAmt, 초3 = 그 학생 모든 등록의 E.transCho3Amt.
+//      기본 지원금과 같은 금액을 저장하면 값을 지운다(= 전입 표시 없음).
+//    · 지원 기간 → 기존 '지원 시점' 창(changeFreeStart) 그대로.
+//    · 계층 → f.layer (금액 계산에 쓰지 않는 기록용, app-core.js FREE_LAYERS)
+const s3Esc = v => window.escHtml(String(v));
+window.supportAmtOf = function(kind, stuUid) {
+    if (kind === 'f') { const f = window.F.find(x => window.uid(x.g, x.b, x.n, x.name) === stuUid); return f ? f.transFreeAmt : undefined; }
+    let v; window.E.forEach(e => { if (window.uid(e.g, e.b, e.n, e.name) === stuUid && e.transCho3Amt !== undefined) v = e.transCho3Amt; });
+    return v;
+};
+window.setSupportAmt = function(kind, stuUid, amt) {
+    if (kind === 'f') {
+        const f = window.F.find(x => window.uid(x.g, x.b, x.n, x.name) === stuUid); if (!f) return;
+        if (amt === undefined) delete f.transFreeAmt; else f.transFreeAmt = amt;
+        return;
+    }
+    window.E.forEach(e => {
+        if (window.uid(e.g, e.b, e.n, e.name) !== stuUid) return;
+        if (amt === undefined) delete e.transCho3Amt; else e.transCho3Amt = amt;
+    });
+};
+window.SA = null;
+const saBase = kind => kind === 'f' ? window.SysSet.freeAnnual : window.SysSet.cho3Annual;
+const saKindName = kind => kind === 'f' ? '자유수강권' : '초3 지원금';
+const saParse = () => { const raw = String(window.$('saInput')?.value ?? '').replace(/[^0-9]/g, ''); return raw === '' ? null : Number(raw); };
+window.openSupportAmt = function(kind, stuUid) {
+    const who = kind === 'f' ? window.F.find(x => window.uid(x.g, x.b, x.n, x.name) === stuUid) : window.E.find(e => window.uid(e.g, e.b, e.n, e.name) === stuUid);
+    if (!who) return;
+    const base = saBase(kind), cur = window.supportAmtOf(kind, stuUid);
+    const used = ((window.supportUsage()[stuUid]) || {})[kind] || 0;
+    window.SA = { kind, stuUid, base, used, name: who.name, confirmFor: null };
+    if (window.$('saTitle')) window.$('saTitle').innerText = `${window.dsp(who.g, who.b, who.n)} ${who.name} · ${saKindName(kind)} 연간 지원금`;
+    if (window.$('saBase')) window.$('saBase').innerText = `${window.fmt(base)}원`;
+    if (window.$('saUsed')) window.$('saUsed').innerText = `${window.fmt(used)}원`;
+    if (window.$('saInput')) window.$('saInput').value = window.fmt(cur !== undefined ? cur : base);
+    window.supportAmtInput();
+    if (typeof bootstrap !== 'undefined' && window.$('mdlSupportAmt')) (bootstrap.Modal.getInstance(window.$('mdlSupportAmt')) || new bootstrap.Modal(window.$('mdlSupportAmt'))).show();
+};
+// 입력할 때마다: 무엇이 바뀌는지 그 자리에서 알린다.
+window.supportAmtInput = function() {
+    const sa = window.SA; if (!sa) return;
+    sa.confirmFor = null;
+    if (window.$('saSave')) window.$('saSave').innerText = '저장';
+    const v = saParse(), w = window.$('saWarn'); if (!w) return;
+    if (v === null) { w.innerHTML = '금액을 적어 주세요. 기본 지원금으로 돌리려면 [기본값으로 되돌리기]를 누르세요.'; return; }
+    const msg = [];
+    if (v === sa.base) msg.push(`<span class="text-muted">기본 지원금과 같습니다. 저장하면 '전입' 표시가 없어집니다.</span>`);
+    if (v > sa.base) msg.push(`⚠ 기본 지원금(${window.fmt(sa.base)}원)보다 많습니다. 금액을 다시 확인해 주세요.`);
+    if (v < sa.used) msg.push(`⚠ 이미 사용한 금액보다 ${window.fmt(sa.used - v)}원 적습니다. 줄인 금액을 넘는 부분은 정산에서 학생 부담으로 바뀝니다.`);
+    w.innerHTML = msg.join('<br>');
+};
+window.resetSupportAmt = function() {
+    if (!window.SA) return;
+    if (window.$('saInput')) window.$('saInput').value = window.fmt(window.SA.base);
+    window.supportAmtInput();
+};
+window.saveSupportAmt = function() {
+    const sa = window.SA; if (!sa) return false;
+    const v = saParse();
+    if (v === null) { window.supportAmtInput(); return false; }
+    const amt = v === sa.base ? undefined : v;
+    const before = window.supportAmtOf(sa.kind, sa.stuUid);
+    if (before === amt) { window.closeSupportAmt(); return true; }
+    // 이미 마감·동결로 확정한 사용액이 새 금액보다 크면(core-rules.md 제5조 — 확정분은 소급해 고치지 않는다) 한 번 더 누르게 한다.
+    if (sa.confirmFor !== v && typeof window.previewTransferOverrun === 'function') {
+        const other = sa.kind === 'f' ? window.supportAmtOf('c', sa.stuUid) : window.supportAmtOf('f', sa.stuUid);
+        const over = window.previewTransferOverrun(sa.stuUid, sa.kind === 'c' ? amt : other, sa.kind === 'f' ? amt : other);
+        if (over.length) {
+            sa.confirmFor = v;
+            const lines = over.map(o => `· ${o.kind}: 이미 확정 ${window.fmt(o.used)}원 > 새 금액 ${window.fmt(o.cap)}원 → ${window.fmt(o.over)}원 초과`).join('<br>');
+            if (window.$('saWarn')) window.$('saWarn').innerHTML = `<div class="alert alert-danger py-2 mb-0">🚨 이 학생은 이미 마감·동결로 확정된 금액이 있습니다.<br>${lines}<br>확정된 금액은 소급해서 줄어들지 않아, 저장하면 한도 초과로 남습니다(4스텝 위쪽에 경고). 그래도 저장하려면 한 번 더 누르세요.</div>`;
+            if (window.$('saSave')) window.$('saSave').innerText = '그래도 저장';
+            return false;
+        }
+    }
+    const show = x => x === undefined ? `기본 ${window.fmt(sa.base)}원` : `${window.fmt(x)}원`;
+    window.commitState(() => window.setSupportAmt(sa.kind, sa.stuUid, amt), null,
+        `[${sa.name}] ${saKindName(sa.kind)} 지원금액 변경: ${show(before)} → ${show(amt)}`);
+    window.closeSupportAmt();
+    if (window.showToast) window.showToast(`${sa.name} ${saKindName(sa.kind)} 연간 지원금을 ${show(amt)}으로 바꿨습니다.`);
+    return true;
+};
+window.closeSupportAmt = function() {
+    if (typeof bootstrap !== 'undefined' && window.$('mdlSupportAmt')) { const m = bootstrap.Modal.getInstance(window.$('mdlSupportAmt')); if (m) m.hide(); }
+};
+
+// 계층: 표 안의 선택칸. 육아기를 고르면 금액이 바뀌는 지원 기간은 따로 정해야 하므로 안내한다.
+window.setFreeLayer = function(i, val) {
+    const f = window.F[i]; if (!f) return;
+    const v = window.FREE_LAYERS.includes(val) ? val : '';
+    if ((f.layer || '') === v) return;
+    window.commitState(() => { if (v) f.layer = v; else delete f.layer; }, null, `[${f.name}] 계층: ${f.layer || '(미입력)'} → ${v || '(미입력)'}`);
+    if (v === window.FREE_LAYER_CHILDCARE && f.reason !== 'CHILDCARE_REDUCED')
+        window.showAlert(`[${f.name}] 계층을 육아기 근로시간 단축으로 적었습니다.\n\n계층은 기록용이라 금액이 바뀌지 않습니다. 육아기 단축은 지원이 끝나는 시점과 지원금 쓰는 순서가 달라지므로, 같은 줄의 [지원 기간]을 눌러 구분을 '육아기 근로시간 단축'으로 고르고 종료 시점을 정해 주세요.`);
+};
+
+// 지원 기간 칸에 보일 글: 시작 ~ 종료
+window.freeTimingText = function(f, info) {
+    const start = info.isMixed ? '강좌별 지정' : info.hasSusi ? `${info.commonQ}분기 ${info.commonS + 1}차${info.commonH > 1 ? ` ${info.commonH}시수` : ''}부터` : '1분기 1차부터(기본)';
+    const end = f.reason === 'CHILDCARE_REDUCED' && f.endQ != null ? ` ~ ${f.endQ}분기 ${f.endSess + 1}차${f.endHour != null ? ` ${f.endHour}시수` : ''}까지` : '';
+    return start + end;
+};
+
+// 거르기
+const s3Search = id => String(window.$(id)?.value || '').trim().replace(/\s+/g, '');
+const s3SearchOk = (kw, x) => !kw || x.name.includes(kw) || window.dsp(x.g, x.b, x.n).replace(/-/g, '').includes(kw.replace(/-/g, ''));
+const s3LayerOk = f => {
+    const v = window.$('selFreeLayer')?.value || 'ALL';
+    if (v === 'ALL') return true;
+    if (v === 'NONE') return !window.freeLayerOf(f);
+    if (v === 'ISSUE') return !!window.freeLayerIssue(f);
+    return window.freeLayerOf(f) === v;
+};
 
 window.renderF = function() {
     window.populateFreeSessDefault();
@@ -1825,12 +1838,14 @@ window.renderF = function() {
     const chkOnlyCustomFree = window.$('chkOnlyCustomFree')?.checked;
     const chkTransFree = window.$('chkTransFree')?.checked;
     const chkTransCho3 = window.$('chkTransCho3')?.checked;
+    const kwF = s3Search('txtFreeSearch'), kwC = s3Search('txtCho3Search');
     const usage = window.supportUsage();
+    const issueCnt = window.F.filter(f => window.freeLayerIssue(f)).length;
 
     // 🎟️ 자유수강권 명단
     const lsF = window.F.map((f, i) => {
         const stuId = window.uid(f.g, f.b, f.n, f.name);
-        const { isMixed, commonQ, commonS, commonH, hasSusi } = window.getFreeStartInfo(f, stuId);
+        const info = window.getFreeStartInfo(f, stuId);
         const hasTrans = (f.transFreeAmt !== undefined);
         if (hasTrans) fTransCnt++;
         // 💡 "지원 시점 수동 조작" 필터가 잡아야 하는 건 기본값(1분기 1차수)에서 벗어난 학생 전부다.
@@ -1842,43 +1857,49 @@ window.renderF = function() {
         //      ③ 육아기근로시간단축의 지원 종료 시점 → f.reason / f.endQ
         //    ⚠ 2026-09-21까지 ②의 isMixed만 보고 있었다. 실 운영 데이터는 f.courses가 0명이라
         //      필터를 켜면 언제나 "대상자가 없습니다"가 떴고, ①로 지정된 16명이 통째로 빠져 있었다.
-        const isCustomTiming = hasSusi
+        const isCustomTiming = info.hasSusi
             || Object.keys(f.courses || {}).length > 0
             || f.reason === 'CHILDCARE_REDUCED';
 
         const cap = hasTrans ? f.transFreeAmt : baseFree, used = (usage[stuId] || {}).f || 0;
-        return {...f, _i: i, _isMixed: isMixed, _isCustomTiming: isCustomTiming, _cQ: commonQ, _cS: commonS, _cH: commonH, _hasSusi: hasSusi, _hasTrans: hasTrans, _stuId: stuId, _cap: cap, _used: used, _bal: cap - used};
+        return {...f, _i: i, _info: info, _isCustomTiming: isCustomTiming, _hasTrans: hasTrans, _stuId: stuId, _cap: cap, _used: used, _bal: cap - used, _layer: window.freeLayerOf(f), _issue: window.freeLayerIssue(f)};
     }).filter(f => {
         if (chkOnlyCustomFree && !f._isCustomTiming) return false;
         if (chkTransFree && !f._hasTrans) return false;
         if (!s3BalOk('selFreeBal', f._bal)) return false;
+        if (!s3LayerOk(f)) return false;
+        if (!s3SearchOk(kwF, f)) return false;
         return true;
     });
     s3Sorted('free', lsF);
 
+    const capCell = (kind, x, base) => {
+        const tip = x._hasTrans ? `지원금액 변경: ${window.fmt(base)} → ${window.fmt(x._cap)}원 · 눌러서 바꾸기` : '눌러서 지원금액 변경';
+        return `<button type="button" class="btn btn-link p-0 fw-bold text-decoration-none ${x._hasTrans ? 'text-danger' : 'text-secondary'}" title="${tip}" onclick="window.openSupportAmt('${kind}','${window.escAttr(x._stuId)}')">${window.fmt(x._cap)} <i class="bi bi-pencil-square small"></i></button>${x._hasTrans ? ' <span class="badge bg-danger bg-opacity-75" style="font-size:0.7rem;">전입</span>' : ''}`;
+    };
+    const balCell = (x, tone) => x._bal <= 0 ? `<span class="text-muted fw-bold">${window.fmt(x._bal)}</span>` : `<span class="text-${tone} fw-bold">${window.fmt(x._bal)}</span>`;
+
     if (lsF.length === 0) {
-        freeHtml = `<tr><td colspan="7" class="py-5 text-muted bg-light">조건에 맞는 자유수강권 대상자가 없습니다.</td></tr>`;
+        freeHtml = `<tr><td colspan="8" class="py-5 text-muted bg-light">조건에 맞는 자유수강권 대상자가 없습니다.</td></tr>`;
     } else {
-        freeHtml = `<thead class="table-light"><tr>${s3Th('free','hak','학적')}${s3Th('free','name','이름')}${s3Th('free','cap','연간 지원금')}${s3Th('free','used','사용액')}${s3Th('free','bal','잔액','table-success')}<th class="table-warning">지원 시점 수동 조작</th><th>관리</th></tr></thead><tbody>` + lsF.map(f => {
-            let btnClass = "btn-outline-secondary"; let btnText = "1분기(기본) ⚙️";
-            if (f._isMixed) { btnClass = "btn-warning text-dark shadow-sm"; btnText = "강좌별 개별지정 ✏️"; }
-            else if (f._hasSusi) { btnClass = "btn-primary shadow-sm text-white"; const hStr = f._cH > 1 ? ` ${f._cH}시수` : ''; btnText = `${f._cQ}분기 ${f._cS+1}차수${hStr} 시작 ⚙️`; }
-            if (f.reason === 'CHILDCARE_REDUCED' && f.endQ != null) {
-                btnClass = "btn-info text-white shadow-sm";
-                const endHStr = f.endHour != null ? ` ${f.endHour}시수까지` : '';
-                btnText = `${btnText.replace(' ⚙️', '')} ~ ${f.endQ}분기 ${f.endSess+1}차수${endHStr} 종료 ⚙️`;
-            }
-
-            let nmBadge = f._hasTrans ? `<span class="badge bg-success ms-1" style="font-size:0.7rem;">전입(자유)</span>` : '';
-            if (f.reason === 'CHILDCARE_REDUCED') nmBadge += ` <span class="badge bg-info ms-1" style="font-size:0.7rem;">${window.FREE_REASON_LABELS.CHILDCARE_REDUCED}</span>`;
-            const capStr = f._hasTrans ? `<span class="text-danger fw-bold" title="전입 등으로 조정된 한도입니다">${window.fmt(f._cap)}</span>` : `<span class="text-secondary fw-bold">${window.fmt(f._cap)}</span>`;
-            const balStr = f._bal <= 0 ? `<span class="text-muted fw-bold">${window.fmt(f._bal)}</span>` : `<span class="text-success fw-bold">${window.fmt(f._bal)}</span>`;
-
-            return `<tr><td>${window.dsp(f.g,f.b,f.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(f._stuId)}')">${window.escHtml(f.name)}</span>${window.homonymBadge(f.name)} ${nmBadge}</td><td>${capStr}</td><td>${window.fmt(f._used)}</td><td class="bg-success bg-opacity-10">${balStr}</td><td class="bg-warning bg-opacity-10"><button class="btn btn-sm ${btnClass} rounded-pill py-0 px-3 fw-bold" onclick="window.changeFreeStart(${f._i})" title="클릭하여 지원 시점 변경" style="font-size:0.8rem;">${btnText}</button></td><td><button class="btn btn-sm btn-outline-danger py-0 bg-white" onclick="window.delF(${f._i})">삭제</button></td></tr>`;
+        const layerOpts = cur => `<option value="">미입력</option>` + window.FREE_LAYERS.map(l => `<option value="${s3Esc(l)}"${l === cur ? ' selected' : ''}>${s3Esc(l)}</option>`).join('');
+        freeHtml = `<thead class="table-light"><tr>${s3Th('free','hak','학적')}${s3Th('free','name','이름')}${s3Th('free','layer','계층')}${s3Th('free','cap','연간 지원금')}${s3Th('free','used','사용액')}${s3Th('free','bal','잔액','table-success')}<th class="table-warning">지원 기간</th><th>관리</th></tr></thead><tbody>` + lsF.map(f => {
+            let btnClass = 'btn-outline-secondary';
+            if (f._info.isMixed) btnClass = 'btn-warning text-dark shadow-sm';
+            else if (f._info.hasSusi) btnClass = 'btn-primary shadow-sm text-white';
+            if (f.reason === 'CHILDCARE_REDUCED' && f.endQ != null) btnClass = 'btn-info text-white shadow-sm';
+            const reasonBadge = f.reason === 'CHILDCARE_REDUCED' ? `<span class="badge badge-childcare me-1" style="font-size:0.7rem;">육아</span>` : '';
+            const issue = f._issue ? `<div class="small text-danger fw-bold mt-1" title="${s3Esc(f._issue)}">⚠ 종료 시점 미설정</div>` : '';
+            return `<tr${f._issue ? ' class="table-danger"' : ''}><td>${window.dsp(f.g,f.b,f.n)}</td>`
+                + `<td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(f._stuId)}')">${window.escHtml(f.name)}</span>${window.homonymBadge(f.name)}</td>`
+                + `<td><select class="form-select form-select-sm py-0" style="min-width:9rem; font-size:0.8rem;" aria-label="계층" onchange="window.setFreeLayer(${f._i}, this.value)">${layerOpts(f._layer)}</select></td>`
+                + `<td>${capCell('f', f, baseFree)}</td><td>${window.fmt(f._used)}</td><td class="bg-success bg-opacity-10">${balCell(f, 'success')}</td>`
+                + `<td class="bg-warning bg-opacity-10">${reasonBadge}<button class="btn btn-sm ${btnClass} rounded-pill py-0 px-3 fw-bold" onclick="window.changeFreeStart(${f._i})" title="눌러서 지원 기간 바꾸기" style="font-size:0.8rem;">${window.freeTimingText(f, f._info)} <i class="bi bi-pencil-square"></i></button>${issue}</td>`
+                + `<td><button class="btn btn-sm btn-outline-danger py-0 bg-white" onclick="window.delF(${f._i})">삭제</button></td></tr>`;
         }).join('') + `</tbody>`;
     }
 
-    // 🧒 초3 지원금 명단
+    // 🧒 초3 지원금 명단 (명단은 2스텝 학년으로 자동, 연간 지원금만 바꿀 수 있다)
     const uniqueCho3 = {};
     window.E.forEach(e => {
         if (window.isCho3Grade(e.g)) {
@@ -1896,21 +1917,18 @@ window.renderF = function() {
     }).filter(c => {
         if (chkTransCho3 && !c._hasTrans) return false;
         if (!s3BalOk('selCho3Bal', c._bal)) return false;
+        if (!s3SearchOk(kwC, c)) return false;
         return true;
     });
     s3Sorted('cho3', lsC);
 
     if (lsC.length === 0) {
-        cho3Html = `<tr><td colspan="6" class="py-5 text-muted bg-light">조건에 맞는 초등학교 ${gradeLabel} 대상자가 없습니다.</td></tr>`;
+        cho3Html = `<tr><td colspan="5" class="py-5 text-muted bg-light">조건에 맞는 초등학교 ${gradeLabel} 대상자가 없습니다.</td></tr>`;
     } else {
-        cho3Html = `<thead class="table-light"><tr>${s3Th('cho3','hak','학적')}${s3Th('cho3','name','이름')}${s3Th('cho3','cap','연간 지원금')}${s3Th('cho3','used','사용액')}${s3Th('cho3','bal','잔액','table-primary')}<th class="table-secondary">상태</th></tr></thead><tbody>` + lsC.map(c => {
-            const nmBadge = c._hasTrans ? `<span class="badge bg-primary ms-1" style="font-size:0.7rem;">전입(초3)</span>` : '';
-            const capStr = c._hasTrans ? `<span class="text-danger fw-bold" title="전입 등으로 조정된 한도입니다">${window.fmt(c._cap)}</span>` : `<span class="text-secondary fw-bold">${window.fmt(c._cap)}</span>`;
-            const balStr = c._bal <= 0 ? `<span class="text-muted fw-bold">${window.fmt(c._bal)}</span>` : `<span class="text-primary fw-bold">${window.fmt(c._bal)}</span>`;
-            const statusTxt = c._hasTrans ? `<span class="text-danger fw-bold small">조정됨</span>` : `<span class="text-muted small">기본추출</span>`;
-
-            return `<tr><td>${window.dsp(c.g,c.b,c.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(c._stuId)}')">${window.escHtml(c.name)}</span>${window.homonymBadge(c.name)} ${nmBadge}</td><td>${capStr}</td><td>${window.fmt(c._used)}</td><td class="bg-primary bg-opacity-10">${balStr}</td><td>${statusTxt}</td></tr>`;
-        }).join('') + `</tbody>`;
+        cho3Html = `<thead class="table-light"><tr>${s3Th('cho3','hak','학적')}${s3Th('cho3','name','이름')}${s3Th('cho3','cap','연간 지원금')}${s3Th('cho3','used','사용액')}${s3Th('cho3','bal','잔액','table-primary')}</tr></thead><tbody>` + lsC.map(c =>
+            `<tr><td>${window.dsp(c.g,c.b,c.n)}</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(c._stuId)}')">${window.escHtml(c.name)}</span>${window.homonymBadge(c.name)}</td>`
+            + `<td>${capCell('c', c, baseCho3)}</td><td>${window.fmt(c._used)}</td><td class="bg-primary bg-opacity-10">${balCell(c, 'primary')}</td></tr>`
+        ).join('') + `</tbody>`;
     }
 
     if(window.$('tbFree')) window.$('tbFree').innerHTML = freeHtml;
@@ -1920,6 +1938,9 @@ window.renderF = function() {
     const cho3Total = Object.keys(uniqueCho3).length;
     if(window.$('cnt_f')) window.$('cnt_f').innerText = (lsF.length === window.F.length) ? window.F.length : `${window.F.length}명 중 ${lsF.length}`;
     if(window.$('cnt_c')) window.$('cnt_c').innerText = (lsC.length === cho3Total) ? cho3Total : `${cho3Total}명 중 ${lsC.length}`;
+    // 계층은 육아기인데 지원 기간이 안 정해진 학생 — 거르기 선택지에 건수를 붙여 눈에 띄게 한다.
+    const issueOpt = window.$('selFreeLayer') && window.$('selFreeLayer').querySelector && window.$('selFreeLayer').querySelector('option[value="ISSUE"]');
+    if (issueOpt) issueOpt.textContent = `⚠ 확인 필요(육아기 종료 미설정)${issueCnt ? ` ${issueCnt}명` : ''}`;
 
     if(window.$('glbBadgeFree')) {
         window.$('glbBadgeFree').innerText = `자유수강: ${fTransCnt}명`;
@@ -1929,88 +1950,4 @@ window.renderF = function() {
         window.$('glbBadgeCho3').innerText = `초3지원: ${cTransCnt}명`;
         window.$('glbBadgeCho3').className = cTransCnt > 0 ? 'badge bg-primary text-white clickable p-2' : 'badge bg-primary bg-opacity-10 border border-primary text-primary clickable p-2';
     }
-};
-
-window.openTransferModal = function() {
-    window.$('transSearchInput').value = '';
-    window.$('transResultArea').innerHTML = '';
-    window.$('transMultiSelectArea').classList.add('d-none');
-    window.renderTransferList();
-    let modal = bootstrap.Modal.getInstance(window.$('mdlTransferManage')) || new bootstrap.Modal(window.$('mdlTransferManage'));
-    modal.show();
-};
-
-window.searchTransferStu = function() {
-    window.$('transResultArea').innerHTML = '';
-    const keyword = window.$('transSearchInput').value.trim().replace(/\s+/g, '');
-    if(!keyword) return window.showAlert('검색할 이름이나 학적을 입력하세요.');
-    
-    const uniqueMap = {};
-    window.E.forEach(e => {
-        if (e.name === keyword || window.dsp(e.g,e.b,e.n).replace(/-/g,'') === keyword.replace(/-/g,'')) {
-            const uid = window.uid(e.g, e.b, e.n, e.name);
-            if (!uniqueMap[uid]) uniqueMap[uid] = e;
-        }
-    });
-    
-    const matched = Object.values(uniqueMap);
-    if(matched.length === 0) return window.showAlert('🚨 수강 명단(2스텝)에 등록되지 않은 학생입니다.\n먼저 수강생으로 등록해 주세요.');
-    
-    // 👥 동명이인 방어
-    if (matched.length > 1) {
-        let multiHtml = `<div class="alert alert-warning py-2 mb-0 border-warning"><strong class="text-dark"><i class="bi bi-people-fill"></i> 검색 결과가 ${matched.length}건 존재합니다. 정확한 학생을 선택해주세요.</strong><div class="d-flex flex-wrap gap-2 mt-2">`;
-        matched.forEach(t => {
-            const stuUid = window.uid(t.g, t.b, t.n, t.name);
-            multiHtml += `<button class="btn btn-sm btn-outline-dark fw-bold" onclick="window.selectTransferStu('${window.escAttr(stuUid)}')">${window.dsp(t.g, t.b, t.n)} ${window.escHtml(t.name)}</button>`;
-        });
-        multiHtml += `</div></div>`;
-        window.$('transMultiSelectArea').innerHTML = multiHtml;
-        window.$('transMultiSelectArea').classList.remove('d-none');
-        return;
-    }
-    window.selectTransferStu(window.uid(matched[0].g, matched[0].b, matched[0].n, matched[0].name));
-};
-
-
-
-
-window.delTransferAmt = async function(stuUid) {
-    if(!(await window.showConfirm('이 학생의 전입생 조정 꼬리표를 완전히 지우고, 연간 기본금 전체를 사용하는 일반 상태로 복구하시겠습니까?'))) return;
-    const stuName = window.E.find(e => window.uid(e.g, e.b, e.n, e.name) === stuUid)?.name || stuUid;
-
-    window.commitState(() => {
-        const fInfo = window.F.find(f => window.uid(f.g, f.b, f.n, f.name) === stuUid);
-        if (fInfo) delete fInfo.transFreeAmt;
-        window.E.forEach(e => { if (window.uid(e.g, e.b, e.n, e.name) === stuUid) delete e.transCho3Amt; });
-    }, null, `전입생 [${stuName}] 조정 꼬리표 삭제`);
-    window.renderTransferList();
-};
-
-window.renderTransferList = function() {
-    let listHtml = ''; const transMap = {};
-    
-    window.F.forEach(f => {
-        if (f.transFreeAmt !== undefined) {
-            const id = window.uid(f.g, f.b, f.n, f.name);
-            transMap[id] = { hak: window.dsp(f.g, f.b, f.n), name: f.name, fAmt: f.transFreeAmt, cAmt: null, uid: id };
-        }
-    });
-    window.E.forEach(e => {
-        if (e.transCho3Amt !== undefined) {
-            const id = window.uid(e.g, e.b, e.n, e.name);
-            if (!transMap[id]) transMap[id] = { hak: window.dsp(e.g, e.b, e.n), name: e.name, fAmt: null, cAmt: e.transCho3Amt, uid: id };
-            else transMap[id].cAmt = e.transCho3Amt;
-        }
-    });
-
-    const results = Object.values(transMap);
-    if (results.length === 0) { listHtml = `<tr><td colspan="5" class="text-muted py-4">조정 이력이 없습니다.</td></tr>`; } 
-    else {
-        results.forEach(r => {
-            const fStr = r.fAmt !== null ? `<strong class="text-success">${window.fmt(r.fAmt)}</strong>` : `<span class="text-muted small">대상아님</span>`;
-            const cStr = r.cAmt !== null ? `<strong class="text-primary">${window.fmt(r.cAmt)}</strong>` : `<span class="text-muted small">대상아님</span>`;
-            listHtml += `<tr><td>${r.hak}</td><td class="fw-bold text-dark">${window.escHtml(r.name)}${window.homonymBadge(r.name)}</td><td class="bg-success bg-opacity-10">${fStr}</td><td class="bg-primary bg-opacity-10">${cStr}</td><td><button class="btn btn-sm btn-outline-secondary py-0 me-1 bg-white" onclick="window.$('transSearchInput').value='${window.escAttr(r.name)}'; window.searchTransferStu();" title="수정"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-outline-danger py-0 bg-white" onclick="window.delTransferAmt('${window.escAttr(r.uid)}')" title="삭제"><i class="bi bi-trash"></i></button></td></tr>`;
-        });
-    }
-    if(window.$('tbTransferList')) window.$('tbTransferList').innerHTML = listHtml;
 };

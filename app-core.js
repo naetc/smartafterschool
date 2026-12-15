@@ -204,6 +204,17 @@ window.FREE_REASON_LABELS = {
     CHILDCARE_REDUCED: '육아기 근로시간 단축'
 };
 
+// 2-4. 자유수강권 계층 (2026-12-15) — 교육청 「학생별 지원 내역 관리」 서식의 계층 7칸, 같은 순서.
+//      f.layer에 이 글자를 그대로 둔다. **금액 계산에는 쓰지 않는 기록용 값**이다(엔진은 f.layer를 읽지 않는다).
+//      단, '육아기 근로시간 단축'은 금액에 영향이 있는 지원 사유(f.reason, 종료 시점·차감 순서)와 짝이라,
+//      계층만 육아기이고 사유가 정해지지 않은 학생은 3스텝 명단에 '확인 필요'로 알린다(freeLayerIssue).
+window.FREE_LAYERS = ['기초생활수급자', '한부모가족', '법정차상위', '중위소득 90% 이하', '학교장 추천', '난민·특별기여자', '육아기 근로시간 단축'];
+window.FREE_LAYER_CHILDCARE = '육아기 근로시간 단축';
+// 계층을 적지 않았어도 지원 시점 창에서 육아기로 정한 학생은 육아기로 본다(같은 사실을 두 번 적게 하지 않는다).
+window.freeLayerOf = f => (f && f.layer) || (f && f.reason === 'CHILDCARE_REDUCED' ? window.FREE_LAYER_CHILDCARE : '');
+window.freeLayerIssue = f => (f && f.layer === window.FREE_LAYER_CHILDCARE && f.reason !== 'CHILDCARE_REDUCED')
+    ? '계층은 육아기 근로시간 단축인데 지원 기간(종료 시점)이 정해지지 않았습니다. 지원 기간을 눌러 정해 주세요.' : '';
+
 // 3. UI 필터링 및 네비게이션 제어 변수
 window.f_eq = '1'; window.f_ec = 'ALL'; window.s4_filt = 'A'; window.s4_cFilter = 'ALL';
 window.curS4Tab = 'STU'; window.s4_sessFilter = 'ALL'; window.s4_chkAdj = false;
@@ -453,7 +464,7 @@ function describeStudentChanges(before, after) {
         const rf = listDiff(b.refunds, a.refunds, refText);
         rf.add.forEach(t => out.push(`환불 추가: ${who} ${t}`)); rf.del.forEach(t => out.push(`환불 삭제: ${who} ${t}`));
         [['overrideCho3', '초3 공제 순서', priText], ['overrideFree', '자유수강권 공제 순서', priText],
-         ['transCho3Amt', '전입 초3 지원 잔액', v => v == null ? '(없음)' : won(v)]].forEach(([f, label, show]) => {
+         ['transCho3Amt', '초3 지원금액 변경', v => v == null ? '(없음)' : won(v)]].forEach(([f, label, show]) => {
             if (String(b[f] ?? '') !== String(a[f] ?? '')) out.push(`${label}: ${who} ${show(b[f])} → ${show(a[f])}`);
         });
     });
@@ -476,7 +487,8 @@ function describeSupportChanges(before, after) {
         if (reasonOf(b) !== reasonOf(a)) out.push(`지원 사유: ${who} ${reasonOf(b)} → ${reasonOf(a)}`);
         if (start(b) !== start(a)) out.push(`지원 시작: ${who} ${start(b)} → ${start(a)}`);
         if (end(b) !== end(a)) out.push(`지원 끝: ${who} ${end(b)} → ${end(a)}`);
-        if (String(b.transFreeAmt ?? '') !== String(a.transFreeAmt ?? '')) out.push(`전입 자유수강권 잔액: ${who} ${b.transFreeAmt == null ? '(없음)' : won(b.transFreeAmt)} → ${a.transFreeAmt == null ? '(없음)' : won(a.transFreeAmt)}`);
+        if ((b.layer || '') !== (a.layer || '')) out.push(`계층: ${who} ${b.layer || '(미입력)'} → ${a.layer || '(미입력)'}`);
+        if (String(b.transFreeAmt ?? '') !== String(a.transFreeAmt ?? '')) out.push(`자유수강권 지원금액 변경: ${who} ${b.transFreeAmt == null ? '(없음)' : won(b.transFreeAmt)} → ${a.transFreeAmt == null ? '(없음)' : won(a.transFreeAmt)}`);
         if (JSON.stringify(b.courses || {}) !== JSON.stringify(a.courses || {})) out.push(`지원 강좌 지정 변경: ${who}`);
     });
     return out;

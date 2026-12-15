@@ -336,21 +336,18 @@
             <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
                 <div>
                     <h5 class="fw-bold mb-0 text-dark"><i class="bi bi-wallet2"></i> 연간 지원금 통합 관리</h5>
-                    <span class="small text-muted">자유수강권 및 초3 지원금 대상자의 연간 한도와 예외(전입)를 통제합니다.</span>
+                    <span class="small text-muted">자유수강권·초3 지원금 대상자의 연간 지원금과 지원 기간을 관리합니다. 명단에서 <strong>금액</strong>이나 <strong>지원 기간</strong>을 누르면 바꿀 수 있습니다.</span>
                 </div>
                 <div class="d-flex align-items-center gap-3 bg-light p-2 rounded border">
-                    <span class="fw-bold text-dark small">🚨 전입생 조정 현황:</span>
+                    <span class="fw-bold text-dark small text-nowrap">🚨 지원금액 변경:</span>
                     <span id="glbBadgeFree" class="badge bg-success bg-opacity-10 border border-success text-success clickable p-2" onclick="window.routeToFilter('FREE')">자유수강: 0명</span>
                     <span id="glbBadgeCho3" class="badge bg-primary bg-opacity-10 border border-primary text-primary clickable p-2" onclick="window.routeToFilter('CHO3')">초3지원: 0명</span>
-                    <div class="border-start ps-3 ms-1">
-                        <button class="btn btn-sm btn-dark fw-bold shadow-sm" onclick="window.openTransferModal()"><i class="bi bi-sliders"></i> 전입생 통합 콘솔 열기</button>
-                    </div>
                 </div>
             </div>
 
             <ul class="nav nav-tabs mb-3" id="fundTabs" role="tablist">
                 <li class="nav-item"><button class="nav-link active fw-bold text-success" id="free-tab" data-bs-toggle="tab" data-bs-target="#tabFree">🎟️ 자유수강권 관리</button></li>
-                <li class="nav-item"><button class="nav-link fw-bold text-primary" id="cho3-tab" data-bs-toggle="tab" data-bs-target="#tabCho3">🧒 초3 지원금 관리 (조회전용)</button></li>
+                <li class="nav-item"><button class="nav-link fw-bold text-primary" id="cho3-tab" data-bs-toggle="tab" data-bs-target="#tabCho3">🧒 초3 지원금 관리</button></li>
             </ul>
             
             <div class="tab-content">
@@ -372,17 +369,20 @@
                             </div>
                             <button class="btn btn-sm btn-success w-100 mb-3 fw-bold" onclick="addFree()">대상자 신규 등록</button>
                             <div class="small text-muted" style="font-size:0.75rem; line-height:1.4;">
-                                <div>· 신규 등록 후 <b>지원 시점 수동 조작</b> 버튼을 눌러 분기·차수·시수까지 지정할 수 있습니다.</div>
-                                <div>· '육아기 근로시간 단축'일 경우 지원 시점 수동 조작 창에서 종료 시점을 설정할 수 있습니다.</div>
+                                <div>· 등록 뒤 명단의 <b>지원 기간</b>을 눌러 분기·차수·시수까지 지정할 수 있습니다. '육아기 근로시간 단축'은 그 창에서 종료 시점을 정합니다.</div>
+                                <div>· 명단 양식의 <b>계층</b> 열(선택)을 채워 올리면 계층이 함께 들어갑니다. 이미 등록된 학생도 다시 올리면 계층만 채워집니다.</div>
+                                <div>· <b>연간 지원금</b>을 누르면 전입생 등의 지원금액을 바꿀 수 있습니다.</div>
                             </div>
                         </div>
                         <div class="col-md-9">
-                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                <h6 class="fw-bold mb-0">🎟️ 자유수강권 연간 마스터 명단 (총 <span id="cnt_f" class="text-danger">0</span>명)</h6>
-                                <div class="d-flex gap-3 align-items-center bg-light p-1 border rounded">
+                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                <h6 class="fw-bold mb-0 text-nowrap">🎟️ 자유수강권 연간 마스터 명단 (총 <span id="cnt_f" class="text-danger">0</span>명)</h6>
+                                <div class="d-flex flex-wrap gap-2 align-items-center bg-light p-1 border rounded">
                                     <button class="btn btn-sm btn-outline-warning fw-bold" onclick="checkDuplicateFree()" title="같은 학생이 실수로 두 번 등록되면 지원시점 설정이 무시될 수 있습니다"><i class="bi bi-search"></i> 중복 등록 검사</button>
+                                    <input type="search" id="txtFreeSearch" class="form-control form-control-sm py-0 border-success" style="width:9rem;" placeholder="이름·학적 찾기" oninput="renderF()" aria-label="이름이나 학적으로 찾기">
+                                    <select id="selFreeLayer" class="form-select form-select-sm py-0 border-success" style="width:auto;" onchange="renderF()" title="계층으로 거르기"><option value="ALL">계층: 전체</option><option value="NONE">계층 미입력</option><option value="기초생활수급자">기초생활수급자</option><option value="한부모가족">한부모가족</option><option value="법정차상위">법정차상위</option><option value="중위소득 90% 이하">중위소득 90% 이하</option><option value="학교장 추천">학교장 추천</option><option value="난민·특별기여자">난민·특별기여자</option><option value="육아기 근로시간 단축">육아기 근로시간 단축</option><option value="ISSUE">⚠ 확인 필요(육아기 종료 미설정)</option></select>
                                     <select id="selFreeBal" class="form-select form-select-sm py-0 border-success" style="width:auto;" onchange="renderF()" title="잔액으로 거르기"><option value="ALL">잔액: 전체</option><option value="LEFT">잔액 남은 학생</option><option value="ZERO">다 쓴 학생(0원)</option></select>
-                                    <div class="form-check form-switch mb-0" title="지원 시작(또는 종료) 시점이 기본값 1분기 1차수가 아닌 학생만 추려서 봅니다. 등록 화면에서 시작분기·시작차수를 지정한 학생, 오른쪽 &quot;지원 시점 수동 조작&quot;으로 강좌별 시점을 바꾼 학생, 육아기 근로시간 단축으로 종료 시점을 지정한 학생이 모두 포함됩니다."><input class="form-check-input" type="checkbox" id="chkOnlyCustomFree" onchange="renderF()"><label class="form-check-label small" for="chkOnlyCustomFree">지원 시점 수동 조작</label></div>
+                                    <div class="form-check form-switch mb-0" title="지원 시작(또는 종료) 시점이 기본값 1분기 1차수가 아닌 학생만 추려서 봅니다. 등록 화면에서 시작분기·시작차수를 지정한 학생, 오른쪽 &quot;지원 기간&quot;에서 강좌별 시점을 바꾼 학생, 육아기 근로시간 단축으로 종료 시점을 지정한 학생이 모두 포함됩니다."><input class="form-check-input" type="checkbox" id="chkOnlyCustomFree" onchange="renderF()"><label class="form-check-label small" for="chkOnlyCustomFree">지원 기간 지정된 학생만</label></div>
                                     <div class="form-check form-switch mb-0"><input class="form-check-input bg-success border-success" type="checkbox" id="chkTransFree" onchange="renderF()"><label class="form-check-label small text-success fw-bold" for="chkTransFree">전입 조정된 학생만</label></div>
                                 </div>
                             </div>
@@ -391,7 +391,7 @@
                     </div>
                 </div>
 
-                <!-- 📍 [초3 지원금 탭 - 조회전용] -->
+                <!-- 📍 [초3 지원금 탭 — 명단은 자동, 연간 지원금만 바꿀 수 있음] -->
                 <div class="tab-pane fade" id="tabCho3">
                     <div class="row g-3">
                         <div class="col-md-3 border-end">
@@ -399,15 +399,16 @@
                                 <div class="card-body text-center py-4 px-3">
                                     <i class="bi bi-shield-lock text-primary fs-1 mb-2 d-block"></i>
                                     <h6 class="fw-bold text-primary">안전한 조회 전용 화면</h6>
-                                    <p class="small text-muted mb-4" style="line-height: 1.5;">초3 지원금 대상자는 2스텝(수강명단)에 등록된 학생 중 <strong><span id="lblCho3GradeDesc">3학년</span> 학적을 가진 학생을 시스템이 100% 자동 추출</strong>하므로 수동 조작이 불가능합니다.</p>
+                                    <p class="small text-muted mb-4" style="line-height: 1.5;">초3 지원금 대상자는 2스텝(수강명단)에 등록된 학생 중 <strong><span id="lblCho3GradeDesc">3학년</span> 학적을 가진 학생을 시스템이 100% 자동 추출</strong>하므로 명단은 여기서 고칠 수 없습니다. 전입생처럼 연간 지원금이 다른 학생은 명단의 <strong>금액</strong>을 눌러 바꿉니다.</p>
                                     <button class="btn btn-sm btn-primary fw-bold shadow-sm w-100" onclick="window.goToStep2()">👉 2스텝 명단/학적 확인하기</button>
                                 </div>
                             </div>
                         </div>
                         <div class="col-md-9">
-                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                <h6 class="fw-bold mb-0">🧒 초등학교 <span id="lblCho3GradeTitle">3학년</span> 자동 추출 명단 (총 <span id="cnt_c" class="text-danger">0</span>명)</h6>
-                                <div class="d-flex gap-3 align-items-center bg-light p-1 border rounded">
+                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                <h6 class="fw-bold mb-0 text-nowrap">🧒 초등학교 <span id="lblCho3GradeTitle">3학년</span> 자동 추출 명단 (총 <span id="cnt_c" class="text-danger">0</span>명)</h6>
+                                <div class="d-flex flex-wrap gap-2 align-items-center bg-light p-1 border rounded">
+                                    <input type="search" id="txtCho3Search" class="form-control form-control-sm py-0 border-primary" style="width:9rem;" placeholder="이름·학적 찾기" oninput="renderF()" aria-label="이름이나 학적으로 찾기">
                                     <select id="selCho3Bal" class="form-select form-select-sm py-0 border-primary" style="width:auto;" onchange="renderF()" title="잔액으로 거르기"><option value="ALL">잔액: 전체</option><option value="LEFT">잔액 남은 학생</option><option value="ZERO">다 쓴 학생(0원)</option></select>
                                     <div class="form-check form-switch mb-0"><input class="form-check-input bg-primary border-primary" type="checkbox" id="chkTransCho3" onchange="renderF()"><label class="form-check-label small text-primary fw-bold" for="chkTransCho3">전입 조정된 학생만</label></div>
                                 </div>
@@ -619,7 +620,7 @@
                             <div class="border rounded bg-light px-3 py-2 mb-3 small text-muted" style="line-height:1.7;">
                                 <div><i class="bi bi-info-circle text-success"></i> 위쪽에서 <strong class="text-dark">신청할 분기</strong>를 고르세요. 예: 8월에 내는 '1~2분기 정산 및 3분기 신청'은 <strong class="text-dark">3분기</strong>를 고르고 받습니다.</div>
                                 <div>· 학생별 시트는 교육청 서식과 열 순서가 같아 학생 줄을 통째로 복사해 붙일 수 있습니다(초3 시트도 함께 들어갑니다).</div>
-                                <div>· <strong class="text-dark">계층(수급자·한부모 등)과 교부액은 시스템에 없는 정보</strong>라 비워 둡니다. 교육청 파일에서 학교가 채워 주세요.</div>
+                                <div>· <strong class="text-dark">계층</strong>은 3스텝 자유수강권 명단에서 고른 값입니다. 고르지 않은 학생은 '계층 미입력'으로 셉니다. <strong class="text-dark">교부액</strong>은 시스템에 없는 정보라 교육청 파일에서 학교가 채워 주세요.</div>
                             </div>
                             <table class="table table-sm table-bordered bg-white align-middle" style="max-width:820px;"><thead class="table-light"><tr><th>항목</th><th class="text-end">값</th><th>설명</th></tr></thead><tbody id="prev_eduoff"></tbody></table>
                         </div>
@@ -1246,44 +1247,26 @@
     </div>
 </div>
 
-<!-- 💡 신규 추가: 전입생 지원금 통합 관리 콘솔 (모달) -->
-        <div class="modal fade" id="mdlTransferManage" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
-            <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-                <div class="modal-content border-dark shadow-lg">
-                    <div class="modal-header bg-dark text-white py-2">
-                        <h6 class="modal-title fw-bold"><i class="bi bi-sliders"></i> 전입생 지원금 역산/통합 콘솔</h6>
-                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                    </div>
-                    <div class="modal-body p-4 bg-light">
-                        <!-- 1. 전입생 검색 영역 -->
-                        <div class="card shadow-sm border-0 mb-3">
-                            <div class="card-body p-3">
-                                <label class="form-label small fw-bold text-dark mb-1">🔍 전입생 검색 (2스텝 등록 필수)</label>
-                                <div class="input-group">
-                                    <input type="text" id="transSearchInput" class="form-control border-dark" placeholder="예: 홍길동 또는 3-1-15" onkeydown="if(event.key==='Enter') window.searchTransferStu()">
-                                    <button class="btn btn-dark fw-bold px-4" onclick="window.searchTransferStu()">검색</button>
-                                </div>
-                                <div id="transMultiSelectArea" class="mt-2 d-none"></div> <!-- 동명이인 선택기 -->
-                            </div>
-                        </div>
-
-                        <!-- 2. 대상자 확인 및 지원금 조정 영역 (동적 렌더링) -->
-                        <div id="transResultArea"></div>
-
-                        <!-- 3. 이력 리스트 영역 -->
-                        <h6 class="fw-bold text-dark mb-2 mt-4"><i class="bi bi-card-list"></i> 전입생 지원금 한도 조정 이력</h6>
-                        <div class="table-responsive bg-white border rounded shadow-sm" style="max-height: 250px;">
-                            <table class="table table-sm table-hover text-center align-middle mb-0" style="font-size: 0.85rem;">
-                                <thead class="table-light sticky-top">
-                                    <tr><th>학적</th><th>이름</th><th class="text-success">자유수강(조정금액)</th><th class="text-primary">초3지원(조정금액)</th><th>이력 관리</th></tr>
-                                </thead>
-                                <tbody id="tbTransferList"></tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
+<!-- 💡 [2026-12-15] 3스텝 명단의 연간 지원금을 누르면 여는 [지원금액 변경] 창 (예전 전입생 콘솔 창을 대신함) -->
+<div class="modal fade" id="mdlSupportAmt" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header py-2"><h6 class="modal-title fw-bold" id="saTitle"></h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button></div>
+            <div class="modal-body">
+                <div class="d-flex justify-content-between small text-muted py-1"><span>기본 지원금</span><span id="saBase"></span></div>
+                <div class="d-flex justify-content-between small text-muted py-1 border-bottom pb-2 mb-3"><span>이미 사용한 금액</span><span id="saUsed"></span></div>
+                <label class="form-label fw-bold mb-1" for="saInput">지원금액 변경</label>
+                <div class="input-group"><input id="saInput" type="text" inputmode="numeric" class="form-control text-end fw-bold fs-5" autocomplete="off" oninput="window.supportAmtInput()" onblur="if(this.value.replace(/[^0-9]/g,'')!=='') this.value=window.fmt(Number(this.value.replace(/[^0-9]/g,'')))" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.saveSupportAmt();}"><span class="input-group-text">원</span></div>
+                <div id="saWarn" class="small text-danger mt-2" style="line-height:1.6;"></div>
+                <div class="small text-muted mt-2" style="line-height:1.6;">전입생은 이전 학교에서 쓰고 <strong>남은 금액</strong>을 적습니다. 기본 지원금과 다르면 명단에 '전입' 표시가 붙습니다.</div>
+            </div>
+            <div class="modal-footer justify-content-between py-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.resetSupportAmt()">기본값으로 되돌리기</button>
+                <div class="d-flex gap-2"><button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">취소</button><button type="button" id="saSave" class="btn btn-sm btn-primary fw-bold px-3" onclick="window.saveSupportAmt()">저장</button></div>
             </div>
         </div>
+    </div>
+</div>
 
 <!-- hover 시 버튼 글씨 색상 겹침 해결용 간단한 CSS -->
 <style>
