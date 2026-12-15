@@ -78,7 +78,7 @@ test('[V1] N차수 청구서 발행: 기록 1건·1~N차수 잠금·금액 불�
     assert.equal(w.nextInvoiceSess(4), 2);
     assert.match(file.name, /4분기_교육비청구서_1차수_/);
     const names = file.model.sheets.map(s => s.name);
-    assert.equal(names.join(), ['청구서(1차수)', '케이스별 상세(1차수)', '청구서(2차수)', '케이스별 상세(2차수)', '청구서(3차수)', '케이스별 상세(3차수)', '청구서(4분기)', '케이스별 상세'].join());
+    assert.equal(names.join(), ['청구서(1차수)', '케이스별 상세(1차수)', '청구서(2차수)', '케이스별 상세(2차수)', '청구서(3차수)', '케이스별 상세(3차수)', '청구서(4분기)', '케이스별 상세', '자유수강권 학생별(차수)', '초3 학생별(차수)'].join());   // 2026-12-15 학생별 차수 시트
     assert.match(file.model.sheets[0].title, /【이번 청구】/);
     assert.match(file.model.sheets[2].title, /【예정/);
     assert.match(file.model.sheets[6].title, /【분기 합산 · 참고용】/);

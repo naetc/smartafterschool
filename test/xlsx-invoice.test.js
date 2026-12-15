@@ -41,6 +41,7 @@ async function checkScenario(seed) {
         const file = await exportFile(w, 'exInvoice', { q });
         assert.ok(file, `seed ${seed} ${q}분기: 모델은 있는데 파일이 저장되지 않았다`);
         for (let si = 0; si < book.sheets.length; si += 2) {
+            if (!/^청구서/.test(book.sheets[si].name)) continue;   // 2026-12-15: 맨 뒤 학생별 차수 시트(2장)는 청구서 모양이 아니다
             const { rows, columns } = book.sheets[si];
             const { ws, head, dataStart, total, rowVals } = readInvoice(file.wb, si);
             const tag = `seed ${seed} ${q}분기 ${book.sheets[si].name}`;

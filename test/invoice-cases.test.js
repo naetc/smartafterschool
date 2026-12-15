@@ -66,9 +66,9 @@ test('[청구서 케이스] 청구서 파일에 [케이스별 상세] 시트가 
     const book = exportBook(w, 'exInvoice', { q: 3 });
     // 2026-12-01: 분기 합산 한 쌍 다음에 차수마다 [청구서(N차수) · 케이스별 상세(N차수)] 한 쌍
     const sess = w.invoiceSessionNos(3).filter(s => w.invoiceSheets(3, s));
-    assert.equal(book.sheets.length, 2 + 2 * sess.length);
+    assert.equal(book.sheets.length, 2 + 2 * sess.length + 2);   // 2026-12-15: 맨 뒤 학생별 차수 시트 2장
     assert.deepEqual(JSON.parse(JSON.stringify(book.sheets.map(s => s.name))), ['청구서(3분기)', '케이스별 상세',
-        ...sess.flatMap(s => [`청구서(${s}차수)`, `케이스별 상세(${s}차수)`])]);
+        ...sess.flatMap(s => [`청구서(${s}차수)`, `케이스별 상세(${s}차수)`]), '자유수강권 학생별(차수)', '초3 학생별(차수)']);
     const sh = book.sheets[1];
     assert.deepEqual(sh.rows.map(r => r['케이스']), [1, 2, 3, 4]);
     assert.equal(sh.rows.reduce((s, r) => s + r['인원'], 0), book.sheets[0].rows[0]['청구인원']);

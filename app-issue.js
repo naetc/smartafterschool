@@ -94,8 +94,19 @@ window.issueChangeReasons = function(a, b) {
     const refC = courses(refAdd.concat(refDel)), adjC = courses(adjAdd.concat(adjDel));
     const offS = new Set(offOn.concat(offOff));
     const evStu = new Set(refAdd.concat(refDel, adjAdd, adjDel).map(r => r[0]).concat(offOn, offOff));
+    // 💡 [2026-12-15] 지원 대상 전환: 그 분기에 자유수강권을 한 푼도 안 쓰던 학생이 쓰게 됐거나(수익자 → 자유) 그 반대.
+    //    학교가 반환·과목경정을 따로 처리하는 경우라(두 학교 첨부 §15-5b) 사유에 이름을 붙여 알아보게 한다.
+    //    스냅샷의 자유 몫(수강료·교재비·재료비)을 학생별로 더해 0 ↔ 0보다 큼을 본다. 금액은 바꾸지 않고 사유 이름만이다.
+    const freeBy = snap => { const m = {}; (snap.rows || []).forEach(r => { m[r[0]] = (m[r[0]] || 0) + (r[8] || 0) + (r[9] || 0) + (r[10] || 0); }); return m; };
+    const fa = freeBy(a), fb = freeBy(b);
+    const ids = new Set(Object.keys(fa).concat(Object.keys(fb)));
+    const freeOn = [...ids].filter(id => fa[id] !== undefined && !fa[id] && fb[id] > 0);
+    const freeOff = [...ids].filter(id => fa[id] > 0 && fb[id] !== undefined && !fb[id]);
+    const onS = new Set(freeOn), offF = new Set(freeOff);
     const items = d.changed.map(ch => {
         const k = ch.id + '|' + ch.c, kinds = [];
+        if (onS.has(ch.id)) kinds.push('자유수강권 대상 추가');
+        if (offF.has(ch.id)) kinds.push('자유수강권 대상 해제');
         if (refC.has(k)) kinds.push('환불');
         if (adjC.has(k)) kinds.push('조정');
         if (offS.has(ch.id)) kinds.push('상계');
@@ -103,7 +114,7 @@ window.issueChangeReasons = function(a, b) {
         if (!kinds.length) kinds.push('기타');
         return { ...ch, kinds };
     });
-    return { d, items, refAdd, refDel, adjAdd, adjDel, offOn, offOff, known };
+    return { d, items, refAdd, refDel, adjAdd, adjDel, offOn, offOff, freeOn, freeOff, known };
 };
 
 // 사유를 한 줄로: "환불 1건(영어 개시전 · 최두나) · 조정 2건(…) · 상계 지정 1명 · 기타 금액 변동 1건"
@@ -117,6 +128,8 @@ window.issueReasonText = function(rs, names = {}) {
     if (adjN) parts.push(`조정 ${adjN}건${first(rs.adjAdd.concat(rs.adjDel), r => `${r[1]}${r[3] ? ' ' + r[3] : ''} · ${nm(r[0])}`)}`);
     if (rs.offOn.length) parts.push(`상계 지정 ${rs.offOn.length}명`);
     if (rs.offOff.length) parts.push(`상계 해제 ${rs.offOff.length}명`);
+    if ((rs.freeOn || []).length) parts.push(`자유수강권 대상 추가 ${rs.freeOn.length}명`);
+    if ((rs.freeOff || []).length) parts.push(`자유수강권 대상 해제 ${rs.freeOff.length}명`);
     const etc = rs.items.filter(x => x.kinds.includes('기타')).length;
     if (etc) parts.push(`기타 금액 변동 ${etc}건${rs.known ? '(요금표·지원 정보·설정 등)' : '(조정·요금표·설정 등 — 예전 기록이라 자세히 모름)'}`);
     return parts.join(' · ') || (rs.d.same ? '바뀐 금액 없음' : `금액 변동 ${rs.items.length}건`);
@@ -516,6 +529,7 @@ window.enrollChangeModel = function(base, q, items) {
           emptyText: '지난 수납요구서 뒤로 바뀐 학생이 없습니다.',
           notes: ['· 지난 수납요구서를 낸 뒤 추가·취소되거나 낼 돈(자부담)이 바뀐 학생입니다. 행정실은 이 명단으로 수납을 더하거나 줄입니다. 차액 = 이후 − 이전.',
                   '· 수강 중 환불로 줄어든 금액은 [환불 명단]으로 따로 돌려주므로 여기에 넣지 않습니다.',
+                  '· 사유 "자유수강권 대상 추가"는 지난 수납요구서 뒤 자유수강권을 쓰게 된 학생입니다(수익자 → 지원 대상). 이미 낸 돈을 돌려주거나 지급한 강사료의 재원을 옮기는(과목경정) 학교는 이 줄을 보고 처리하세요.',
                   '· "취소(개시 전)"은 수업 시작 전 취소입니다. 아직 안 냈으면 수납을 취소하고, 이미 냈으면 환불 명단으로 돌려줍니다(두 서류에 모두 실립니다 — 한쪽만 처리하세요).',
                   '· 함께 받은 수납요구서(수정)·수강현황 종합(수정)은 지금 숫자 전체(환불 뒤 금액)입니다.'] },
         { name: '학과별 요약', title: `방과후학교 ${q}분기 수강 변동 — 학과·항목별`, sub, portrait: true,
@@ -846,6 +860,7 @@ window.invoiceIssueModel = function(q, N, corr, billed, when = {}) {
         all[0].notes = all[0].notes.concat([`· 참고용: 이 분기에서 청구한 차수(${done.length ? done.map(s => s + '차수').join('·') : '없음'})의 지금 원가 합계 ${fmtW(doneCost)}원` +
             (allCost !== doneCost ? `, 아직 청구하지 않은 차수 ${fmtW(allCost - doneCost)}원.` : ' — 분기 합산과 같습니다.')]);
         sheets.push(...tag(all, '분기 합산 · 참고용'));
+        sheets.push(...window.invoiceStudentSessSheets(q));
     }
     return sheets.length ? { sheets } : null;
 };

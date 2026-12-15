@@ -78,6 +78,8 @@ window.refreshStep5Views = function() {
     window.renderPreviewRef(); 
     window.renderPreviewRoster(); 
     window.renderPreviewEnroll();
+    window.renderPreviewMaterial();
+    window.renderPreviewEduOffice();
     window.renderAttContactStatus();
     if (typeof window.buildEduTabs === 'function') window.buildEduTabs();
     // 발행 이력(app-issue.js): 5스텝 위쪽에 "지난 발행 이후 바뀐 것"을 보여 준다.
@@ -602,6 +604,40 @@ window.invoiceSessionNos = function(q) {
     return Array.from({ length: n }, (_, i) => i + 1);
 };
 
+// 💡 [2026-12-15] 청구서에 붙이는 학생별 차수 공제액 시트(자유수강권 · 초3). 품의에 '자유수강권 학생 × 차수 금액'을
+//    붙이는 학교(A 학교 청구서의 자유수강권·방과후이용권 시트)를 위해. 금액은 청구서와 같은 수강료 공제액(sessDetails의 tf / tc)
+//    이라, 차수 열의 합계 = 그 차수 청구서의 '자유 공제'(또는 '초3 공제') 계. 퍼즈 B11이 본다.
+window.invoiceStudentSessSheets = function(q) {
+    const nos = window.invoiceSessionNos(q);
+    if (!nos.length) return [];
+    const mk = (key, flag, label, tone) => {
+        const hs = (window.Hs || []).filter(h => h.q === q && h[flag] && nos.some(s => ((h.sessDetails || {})[s - 1] || {})[key]))
+            .sort((a, b) => a.e.g - b.e.g || a.e.b - b.e.b || a.e.n - b.e.n || String(a.nm).localeCompare(String(b.nm)) || a.c.localeCompare(b.c));
+        return {
+            name: `${label} 학생별(차수)`,
+            title: `방과후학교 ${q}분기 ${label} 학생별 차수 공제액 (수강료)`,
+            sub: `${q}분기 · 학생 ${new Set(hs.map(h => h.id)).size}명 · ${hs.length}건 · 단위: 원`,
+            columns: [
+                { key: '학년', label: '학년', type: 'int', width: 5 }, { key: '반', label: '반', type: 'int', width: 5 },
+                { key: '번호', label: '번호', type: 'int', width: 5 }, { key: '이름', label: '이름', type: 'text', width: 9 },
+                { key: '강좌명', label: '강좌명', type: 'text', align: 'left', width: 18 },
+                ...nos.map(s => ({ key: `${s}차`, label: `${s}차`, type: 'num', tone, width: 10 })),
+                { key: '계', label: '계', type: 'num', tone, width: 11 },
+            ],
+            rows: hs.map(h => {
+                const o = { '학년': h.e.g, '반': h.e.b, '번호': h.e.n, '이름': h.nm, '강좌명': h.c };
+                nos.forEach(s => { o[`${s}차`] = ((h.sessDetails || {})[s - 1] || {})[key] || 0; });
+                o['계'] = nos.reduce((t, s) => t + o[`${s}차`], 0);
+                return o;
+            }),
+            total: { label: '합계' }, freezeCols: 5, portrait: true, autoFilter: true,
+            emptyText: `${q}분기에 ${label}으로 낸 수강료가 없습니다.`,
+            notes: [`· 차수마다 ${label}으로 공제한 수강료입니다(교재비 제외). 차수 열의 합계 = 그 차수 청구서의 '${label} 공제' 계.`],
+        };
+    };
+    return [mk('tf', 'isF', '자유수강권', 'free'), mk('tc', 'isC', '초3', 'cho3')];
+};
+
 // 💡 [2026-12-01] 교육비 청구서 파일: 분기 합산(청구서 + 케이스별 상세) 다음에 차수마다 같은 두 시트를 붙인다
 //    (사용자 결정 — "차수별 청구서도 모두 상세 버전을 추가해"). 예전의 "N차수만" 선택은 화면 조회용으로만 남는다.
 //    파일 하나에 다 들어 있으니 무엇을 낼지 고를 필요가 없다. 내역이 없으면 null.
@@ -610,6 +646,7 @@ window.invoiceModel = function(q) {
     if (!all) return null;
     const sheets = all.slice();
     window.invoiceSessionNos(q).forEach(s => { const b = window.invoiceSheets(q, s); if (b) sheets.push(...b); });
+    sheets.push(...window.invoiceStudentSessSheets(q));
     return { sheets };
 };
 
@@ -1742,4 +1779,294 @@ window.generateAllAttendanceBooks = async function() {
         console.error('출석부 생성 오류:', err);
         window.showAlert(`❌ 출석부 생성 중 오류가 발생했습니다.\n\n오류 내용: ${err && err.message ? err.message : '알 수 없는 오류'}\n\n양식 파일의 병합된 셀이나 특수 서식이 원인일 수 있습니다. 문제가 계속되면 태그와 표 구조만 남긴 단순한 양식으로 먼저 시도해 원인 범위를 좁혀보세요.`);
     }
+};
+
+/* --------------------------------------------------------------------------
+   [2026-12-15] 6스텝 '교육청 제출' — 자유수강권 정산·지원금 신청 / 학생별 지원 내역 관리
+   교육청이 학교마다 보내는 서식(두 학교 첨부가 같은 모양)에 옮겨 적을 숫자를 시스템 결과로 채운다.
+   서식 원본은 교육청 파일이므로 이 파일은 '옮겨 붙일 값'이다 — 학생별 시트는 교육청 서식과 열 순서를 같게 두어
+   줄을 통째로 복사해 붙일 수 있게 했다(연번·학년·반·번호·이름·계층 7칸·총지원대상·사용금액·잔액·분기별 4칸).
+   · 계층(수급자·한부모 등)은 시스템이 갖지 않는 민감 정보라 빈칸으로 둔다(사용자 결정 2026-12-15).
+   · 분기 '지원금 신청(최종 사용액)' = 엔진이 그 분기에 그 지원금으로 차감한 최종 금액(환불 반영 뒤, 3스텝 사용액과 같은 식).
+     '환불액' = 그 분기 환불 건의 지원금 몫(환불 명단과 같은 getRefundBudgetSplit), '사용액' = 최종 + 환불액.
+   · 계산은 하지 않는다. 퍼즈 B10이 '학생별 시트 합 = 엔진 Hs 합'과 '정산 시트 집행액 = 학생별 시트 앞 분기 합'을 본다.
+   -------------------------------------------------------------------------- */
+window.QTR_MONTHS = { 1: '3~5월', 2: '6~8월', 3: '9~11월', 4: '12~2월' };
+window.supportLedgerData = function() {
+    const kinds = { f: ['tf', 'bf', 'mf', 'freeT', 'freeB', 'freeM'], c: ['tc', 'bc', 'mc', 'cho3T', 'cho3B', 'cho3M'] };
+    const out = {};   // id → { f: {1..4: {fin, ref, notes[]}}, c: {...} }
+    const slot = (id, k, q) => { const s = out[id] || (out[id] = { f: {}, c: {} }); return s[k][q] || (s[k][q] = { fin: 0, ref: 0, notes: [] }); };
+    (window.Hs || []).forEach(h => {
+        ['f', 'c'].forEach(k => {
+            const [a, b, m, rA, rB, rM] = kinds[k];
+            const fin = (h[a] || 0) + (h[b] || 0) + (h[m] || 0);
+            let ref = 0;
+            const notes = [];
+            (h.e.refunds || []).forEach(r => {
+                const sp = window.getRefundBudgetSplit(h.e, r);
+                const amt = (sp[rA] || 0) + (sp[rB] || 0) + (sp[rM] || 0);
+                if (amt) { ref += amt; notes.push(`환불 ${h.c} ${window.refTyName(r)}`); }
+            });
+            if (!fin && !ref) return;
+            const s = slot(h.id, k, h.q);
+            s.fin += fin; s.ref += ref; s.notes.push(...notes);
+        });
+    });
+    return out;
+};
+
+window.supportLedgerModel = function() {
+    const data = window.supportLedgerData();
+    const LAYER = ['기초생활수급자', '한부모가족', '법정차상위', '중위소득 90% 이하', '학교장 추천', '난민·특별기여자', '육아기 근로시간 단축'];
+    const stuCols = [
+        { key: '연번', label: '연번', type: 'int', width: 6 },
+        { key: '학년', label: '학년', type: 'int', width: 5 }, { key: '반', label: '반', type: 'int', width: 5 },
+        { key: '번호', label: '번호', type: 'int', width: 5 }, { key: '이름', label: '이름', type: 'text', width: 9 },
+    ];
+    const qCols = (tone) => [1, 2, 3, 4].flatMap(q => [
+        { key: `${q}_사용액`, label: '사용액', group: `${q}분기(${window.QTR_MONTHS[q]})`, type: 'num', tone, width: 10 },
+        { key: `${q}_환불액`, label: '환불액', group: `${q}분기(${window.QTR_MONTHS[q]})`, type: 'num', tone, width: 9 },
+        { key: `${q}_최종`, label: '지원금 신청(최종 사용액)', group: `${q}분기(${window.QTR_MONTHS[q]})`, type: 'num', tone, width: 12 },
+        { key: `${q}_비고`, label: '비고', group: `${q}분기(${window.QTR_MONTHS[q]})`, type: 'text', align: 'left', width: 18 },
+    ]);
+    const fillQ = (obj, slots) => {
+        let used = 0;
+        [1, 2, 3, 4].forEach(q => {
+            const s = (slots || {})[q];
+            obj[`${q}_사용액`] = s ? s.fin + s.ref : null;
+            obj[`${q}_환불액`] = s && s.ref ? s.ref : null;
+            obj[`${q}_최종`] = s ? s.fin : null;
+            obj[`${q}_비고`] = s && s.notes.length ? s.notes.join(', ') : null;
+            if (s) used += s.fin;
+        });
+        return used;
+    };
+    const bySchool = (a, b) => a.g - b.g || a.b - b.b || a.n - b.n || String(a.name).localeCompare(String(b.name));
+
+    // 자유수강권: 3스텝 자유수강권 명단(F) 전원. 전입생은 이 학교 한도(조정된 금액)로 잔액을 센다.
+    const fRows = (window.F || []).slice().sort(bySchool).map((f, i) => {
+        const id = window.uid(f.g, f.b, f.n, f.name);
+        const cap = f.transFreeAmt !== undefined ? f.transFreeAmt : window.SysSet.freeAnnual;
+        const obj = { '연번': i + 1, '학년': f.g, '반': f.b, '번호': f.n, '이름': f.name };
+        LAYER.forEach((_, j) => { obj[`계층${j}`] = null; });
+        obj['총지원대상'] = 1;
+        const used = fillQ(obj, (data[id] || {}).f);
+        obj['사용금액'] = used; obj['잔액'] = cap - used;
+        const notes = [];
+        if (f.transFreeAmt !== undefined) notes.push(`전입: 이 학교 한도 ${window.fmt(cap)}원`);
+        if (f.reason === 'CHILDCARE_REDUCED') notes.push('육아기 근로시간 단축');
+        if (notes.length) obj['1_비고'] = [notes.join(', '), obj['1_비고']].filter(Boolean).join(' / ');
+        return obj;
+    });
+    const sheetFree = {
+        name: '자유수강권 학생별',
+        title: '자유수강권 학생별 지원 내역',
+        sub: `3스텝 자유수강권 명단 ${fRows.length}명 · 연간 지원금 ${window.fmt(window.SysSet.freeAnnual)}원 · 단위: 원`,
+        columns: [
+            ...stuCols,
+            ...LAYER.map((l, j) => ({ key: `계층${j}`, label: l, group: '계층(해당란에 1 — 학교가 적음)', type: 'int', width: 7 })),
+            { key: '총지원대상', label: '총 지원대상', type: 'num', width: 7 },
+            { key: '사용금액', label: '학생별 사용금액', type: 'num', tone: 'free', width: 11 },
+            { key: '잔액', label: '학생별 잔액', type: 'num', tone: 'free', width: 11 },
+            ...qCols('free'),
+        ],
+        rows: fRows, total: { label: '합계' }, freezeCols: 5,
+        emptyText: '3스텝 자유수강권 명단이 비어 있습니다.',
+        notes: [
+            '· 교육청 「학생별 지원 내역 관리」 서식과 열 순서가 같습니다. 학생 줄을 통째로 복사해 교육청 파일에 붙이면 됩니다. 계층 칸은 시스템에 없는 정보라 비워 두었습니다 — 학교에서 채워 주세요.',
+            '· 지원금 신청(최종 사용액) = 그 분기에 자유수강권으로 낸 최종 금액(환불 반영 뒤). 환불액 = 그 분기 환불의 자유수강권 몫(환불 명단과 같은 금액). 사용액 = 최종 + 환불액.',
+            '· 상계로 처리한 학생은 환불로 돌아온 지원금을 같은 분기 다른 강좌에 썼으므로, 사용액이 처음 낸 금액보다 클 수 있습니다. 최종 사용액은 언제나 정확합니다.',
+            '· 잔액 = 연간 지원금(전입생은 이 학교 한도) − 학생별 사용금액. 3스텝 명단의 잔액과 같습니다. 아직 등록하지 않은 분기는 비어 있습니다.',
+        ],
+    };
+
+    // 초3: 2스텝 명단에서 초3 학년인 학생(3스텝 초3 명단과 같은 대상)
+    const cMap = new Map();
+    (window.E || []).forEach(e => {
+        if (!window.isCho3Grade(e.g)) return;
+        const id = window.uid(e.g, e.b, e.n, e.name);
+        if (!cMap.has(id)) cMap.set(id, { id, g: e.g, b: e.b, n: e.n, name: e.name, trans: undefined });
+        if (e.transCho3Amt !== undefined) cMap.get(id).trans = e.transCho3Amt;
+    });
+    const cRows = [...cMap.values()].sort(bySchool).map((c, i) => {
+        const cap = c.trans !== undefined ? c.trans : window.SysSet.cho3Annual;
+        const obj = { '연번': i + 1, '학년': c.g, '반': c.b, '번호': c.n, '이름': c.name };
+        const used = fillQ(obj, (data[c.id] || {}).c);
+        obj['사용금액'] = used; obj['잔액'] = cap - used;
+        if (c.trans !== undefined) obj['1_비고'] = [`전입: 이 학교 한도 ${window.fmt(cap)}원`, obj['1_비고']].filter(Boolean).join(' / ');
+        return obj;
+    });
+    const sheetCho3 = {
+        name: '초3 학생별',
+        title: '초3 방과후 이용권 학생별 지원 내역',
+        sub: `초3 대상 ${cRows.length}명 · 연간 지원금 ${window.fmt(window.SysSet.cho3Annual)}원 · 단위: 원`,
+        columns: [
+            ...stuCols,
+            { key: '사용금액', label: '학생별 사용금액', type: 'num', tone: 'cho3', width: 11 },
+            { key: '잔액', label: '학생별 잔액', type: 'num', tone: 'cho3', width: 11 },
+            ...qCols('cho3'),
+        ],
+        rows: cRows, total: { label: '합계' }, freezeCols: 5,
+        emptyText: '초3 대상 학생이 없습니다.',
+        notes: ['· 자유수강권 시트와 같은 방식입니다. 잔액은 연간 지원금 기준이며, 상반기 한도는 따로 보여 주지 않습니다.'],
+    };
+    return { sheets: [sheetFree, sheetCho3] };
+};
+
+// 정산 및 지원금 신청: q분기 신청 공문 = 1~(q-1)분기 정산 + q분기 소요액. 교부액·계층별 대상자 수는 학교가 적는다.
+window.freeSettleData = function(q) {
+    const data = window.supportLedgerData();
+    let spent = 0, need = 0;
+    const users = new Set();
+    Object.entries(data).forEach(([id, s]) => {
+        let mine = 0;
+        for (let k = 1; k < q; k++) mine += (s.f[k] || {}).fin || 0;
+        if (mine > 0) users.add(id);
+        spent += mine;
+        need += (s.f[q] || {}).fin || 0;
+    });
+    return { q, spent, need, users: users.size, roster: (window.F || []).length, needKnown: (window.Hs || []).some(h => h.q === q) };
+};
+
+window.freeSettleSheet = function(q) {
+    const d = window.freeSettleData(q);
+    const span = q > 1 ? `1~${q - 1}분기` : '';
+    const months = q > 1 ? `3~${{ 2: 5, 3: 8, 4: 11 }[q]}월` : '';
+    return {
+        name: '정산·지원금 신청',
+        title: q > 1 ? `자유수강권 ${span} 정산(${months}) 및 ${q}분기(${window.QTR_MONTHS[q]}) 지원금 신청` : '자유수강권 1분기 지원금 신청',
+        sub: '교육청 「자유수강권 정산 및 지원금 신청」 서식의 학교 줄에 옮겨 적을 값 · 단위: 명, 원',
+        columns: [
+            { key: '항목', label: '항목', type: 'text', align: 'left', width: 34 },
+            { key: '값', label: '값', type: 'num', width: 14 },
+            { key: '설명', label: '어디서 나온 값인가', type: 'text', align: 'left', width: 70 },
+        ],
+        rows: [
+            { '항목': '자유수강권 지원대상 학생 수(계층별)', '값': null, '설명': '계층(수급자·한부모·차상위·중위소득 90% 이하 등)은 시스템에 없는 정보라 학교가 적습니다. 참고: 3스텝 자유수강권 명단 ' + d.roster + '명.' },
+            ...(q > 1 ? [
+                { '항목': '실제 지원 학생 수', '값': d.users, '설명': `${span}에 자유수강권을 1원이라도 쓴 학생 수(환불 반영 뒤).` },
+                { '항목': `${span} 신청(교부)액 (1)`, '값': null, '설명': '교육청에서 받은 금액 — 학교가 적습니다.' },
+                { '항목': `${span} 집행액 (2)`, '값': d.spent, '설명': `${span} 자유수강권 최종 사용액 합계 = [자유수강권 학생별] 시트 ${span} '지원금 신청(최종 사용액)'의 합.` },
+                { '항목': `${span} 집행잔액 (3) = (1) − (2)`, '값': null, '설명': '교부액을 적으면 교육청 서식이 계산합니다.' },
+            ] : []),
+            { '항목': `${q}분기 소요액 (4)`, '값': d.needKnown ? d.need : null, '설명': d.needKnown ? `지금 2스텝에 등록된 ${q}분기 수강으로 계산한 자유수강권 사용액. 수강 신청이 바뀌면 달라집니다.` : `${q}분기 수강생이 아직 없어 계산할 수 없습니다. 2스텝에 ${q}분기 명단을 올린 뒤 다시 받으세요.` },
+            ...(q > 1 ? [{ '항목': `${q}분기 신청액 (5) = (4) − (3)`, '값': null, '설명': '교육청 서식이 계산합니다.' }] : []),
+        ],
+        total: null, portrait: true,
+        notes: [`· 위쪽에서 고른 분기(${q}분기)를 신청할 분기로 봅니다. 예: 8월에 내는 '1~2분기 정산 및 3분기 신청'은 3분기를 고르고 받으세요.`],
+    };
+};
+
+window.eduOfficeModel = function(q) {
+    const led = window.supportLedgerModel();
+    return { sheets: [window.freeSettleSheet(q), ...led.sheets] };
+};
+window.exEduOffice = function() {
+    const q = window.gQ;
+    return window.XL.download(window.eduOfficeModel(q), `방과후_교육청제출_자유수강권_${q}분기신청.xlsx`);
+};
+window.renderPreviewEduOffice = function() {
+    const body = window.$('prev_eduoff'); if (!body) return;
+    const q = window.gQ, d = window.freeSettleData(q);
+    if (window.$('eduQLabel')) window.$('eduQLabel').textContent = q > 1 ? `1~${q - 1}분기 정산 · ${q}분기 신청` : `${q}분기 신청`;
+    const row = (k, v, note) => `<tr><td class="text-start fw-bold">${k}</td><td class="text-end">${v}</td><td class="text-start small text-muted">${note}</td></tr>`;
+    body.innerHTML = (q > 1 ? row('실제 지원 학생 수', `${d.users}명`, `1~${q - 1}분기에 자유수강권을 쓴 학생`) + row(`1~${q - 1}분기 집행액`, `${window.fmt(d.spent)}원`, '최종 사용액 합계(환불 반영 뒤)') : '')
+        + row(`${q}분기 소요액`, d.needKnown ? `${window.fmt(d.need)}원` : '-', d.needKnown ? `지금 등록된 ${q}분기 수강 기준` : `${q}분기 수강생이 아직 없습니다`)
+        + row('학생별 지원 내역', `자유 ${(window.F || []).length}명`, '교육청 서식과 열 순서가 같은 학생별 시트(초3 시트 포함)');
+};
+
+/* --------------------------------------------------------------------------
+   [2026-12-15] 6스텝 '교재·재료비 지급 내역' — 업체에 교재·재료비를 줄 때 행정실 품의에 붙이는 표.
+   부서마다 1인 교재·재료비, 재원별(초3 이용권 / 자유수강권 / 수익자) 인원과 지급액, 그리고 재원별 학생 명단.
+   지급액 = 엔진이 그 학생 교재·재료비를 어느 재원으로 냈는지(bc+mc / bf+mf / finB+finM) 그대로 더한 것 —
+   '단가 × 인원'이 아니다(차수 중간 등록·환불·조정이 들어간다). 업체명은 시스템에 없어 빈칸.
+   인원은 한 학생을 한 재원에만 센다: 자유수강권 대상 → 자유, 아니고 초3 → 이용권, 나머지 → 수익자.
+   개시 전 취소는 인원에서 빼지만, 교재비를 반환하지 않아 남은 돈은 지급액에 들어간다.
+   [5스텝이 아닌 까닭] 지급 뒤 교재비가 바뀌는 일이 잦은지 실무 확인 전이다(설계_발행이력.md §17-1). 발행 기록은 남기지 않는다.
+   -------------------------------------------------------------------------- */
+window.materialPayData = function(q) {
+    const rows = (window.Hs || []).filter(h => h.q === q).map(h => {
+        const fund = h.isF ? 'f' : h.isC ? 'c' : 's';
+        return {
+            h, id: h.id, dept: window.invoiceDept(h.c), c: h.c, fund, cancelled: window.isEnrollCancelled(h),
+            amt: { c: (h.bc || 0) + (h.mc || 0), f: (h.bf || 0) + (h.mf || 0), s: (h.finB || 0) + (h.finM || 0) },
+        };
+    }).filter(r => r.amt.c || r.amt.f || r.amt.s || ((window.C[r.c] || {})[q] || {}).b || ((window.C[r.c] || {})[q] || {}).m);
+    return rows;
+};
+window.materialPayModel = function(q) {
+    const rows = window.materialPayData(q);
+    if (!rows.length) return null;
+    const depts = [...new Set(rows.map(r => r.dept))].sort((a, b) => a.localeCompare(b));
+    const unitOf = d => {
+        const us = [...new Set(rows.filter(r => r.dept === d).map(r => { const cfg = (window.C[r.c] || {})[q] || {}; return (cfg.b || 0) + (cfg.m || 0); }))];
+        return us.length === 1 ? us[0] : null;
+    };
+    const FUND = [['c', '방과후이용권(초3)', 'cho3'], ['f', '자유수강권', 'free'], ['s', '수익자', 'self']];
+    const deptRows = depts.map((d, i) => {
+        const L = rows.filter(r => r.dept === d);
+        const obj = { '연번': i + 1, '부서명': d, '업체명': null, '1인 교재·재료비': unitOf(d) };
+        FUND.forEach(([k]) => { obj[`인원_${k}`] = new Set(L.filter(r => r.fund === k && !r.cancelled).map(r => r.id)).size; });
+        obj['인원_계'] = new Set(L.filter(r => !r.cancelled).map(r => r.id)).size;
+        FUND.forEach(([k]) => { obj[`지급_${k}`] = L.reduce((s, r) => s + r.amt[k], 0); });
+        obj['지급_계'] = FUND.reduce((s, [k]) => s + obj[`지급_${k}`], 0);
+        return obj;
+    });
+    const sheetDept = {
+        name: '교재·재료비',
+        title: `방과후학교 ${q}분기 교재·재료비 지급 내역`,
+        sub: `${q}분기 · ${depts.length}개 부서 · 단위: 명, 원`,
+        columns: [
+            { key: '연번', label: '연번', type: 'int', width: 5 },
+            { key: '부서명', label: '부서명', type: 'text', align: 'left', width: 14 },
+            { key: '업체명', label: '업체명', type: 'text', width: 14 },
+            { key: '1인 교재·재료비', label: '1인 교재·재료비 (분기)', type: 'num', width: 11, sum: false },
+            ...FUND.map(([k, l, tone]) => ({ key: `인원_${k}`, label: l, group: '수강 인원', type: 'num', tone, width: 9 })),
+            { key: '인원_계', label: '계', group: '수강 인원', type: 'num', width: 7 },
+            ...FUND.map(([k, l, tone]) => ({ key: `지급_${k}`, label: l, group: '교재·재료비 지급액', type: 'num', tone, width: 12 })),
+            { key: '지급_계', label: '합계', group: '교재·재료비 지급액', type: 'num', width: 12 },
+        ],
+        rows: deptRows, total: { label: '합계' }, freezeCols: 2,
+        notes: [
+            '· 지급액은 학생마다 교재·재료비를 어느 재원으로 냈는지 정산 결과를 그대로 더한 금액입니다(차수 중간 등록·환불·조정 반영). 그래서 1인 단가 × 인원과 다를 수 있습니다.',
+            '· 인원은 한 학생을 한 재원에만 셉니다: 자유수강권 대상 → 자유수강권, 아니고 초3 → 방과후이용권, 나머지 → 수익자. 개시 전 취소는 인원에서 뺍니다(교재비를 반환하지 않았으면 그 돈은 지급액에 남습니다).',
+            '· 1인 교재·재료비가 비어 있으면 그 부서 안의 강좌마다 교재비가 다른 경우입니다. 업체명은 시스템에 없어 비워 두었습니다.',
+            '· 재원별 학생 명단은 뒤쪽 시트에 있습니다. 명단 합계 = 이 표의 재원별 지급액.',
+        ],
+    };
+    const bySchool = (a, b) => a.h.e.g - b.h.e.g || a.h.e.b - b.h.e.b || a.h.e.n - b.h.e.n || String(a.h.nm).localeCompare(String(b.h.nm)) || a.c.localeCompare(b.c);
+    const listSheet = ([k, l, tone]) => {
+        const L = rows.filter(r => r.amt[k]).sort(bySchool);
+        return {
+            name: { c: '초3 이용권 명단', f: '자유수강권 명단', s: '수익자 명단' }[k],
+            title: `${q}분기 ${l} 교재·재료비 명단`,
+            sub: `${q}분기 · 학생 ${new Set(L.map(r => r.id)).size}명 · ${L.length}건 · 단위: 원`,
+            columns: [
+                { key: '연번', label: '연번', type: 'int', width: 5 },
+                { key: '학년', label: '학년', type: 'int', width: 5 }, { key: '반', label: '반', type: 'int', width: 5 },
+                { key: '번호', label: '번호', type: 'int', width: 5 }, { key: '이름', label: '이름', type: 'text', width: 9 },
+                { key: '강좌명', label: '강좌명', type: 'text', align: 'left', width: 18 },
+                { key: '교재·재료비', label: '교재·재료비', type: 'num', tone, width: 12 },
+            ],
+            rows: L.map((r, i) => ({ '연번': i + 1, '학년': r.h.e.g, '반': r.h.e.b, '번호': r.h.e.n, '이름': r.h.nm, '강좌명': r.c, '교재·재료비': r.amt[k] })),
+            total: { label: '합계' }, freezeCols: 5, portrait: true, autoFilter: true,
+            emptyText: `${q}분기에 ${l}(으)로 낸 교재·재료비가 없습니다.`,
+        };
+    };
+    return { sheets: [sheetDept, ...FUND.map(listSheet)] };
+};
+window.exMaterialPay = function() {
+    const q = window.gQ, model = window.materialPayModel(q);
+    if (!model) return window.showAlert(`${q}분기에 교재·재료비가 있는 수강이 없습니다.`);
+    return window.XL.download(model, `방과후_교재재료비지급내역_${q}분기.xlsx`);
+};
+window.renderPreviewMaterial = function() {
+    const body = window.$('prev_mat'); if (!body) return;
+    const q = window.gQ, model = window.materialPayModel(q);
+    if (window.$('matQLabel')) window.$('matQLabel').textContent = `${q}분기`;
+    if (!model) { body.innerHTML = `<tr><td colspan="10" class="py-5 text-muted bg-light">${q}분기에 교재·재료비가 있는 수강이 없습니다.</td></tr>`; return; }
+    const rs = model.sheets[0].rows, f = window.fmt;
+    const T = k => rs.reduce((s, r) => s + (r[k] || 0), 0);
+    body.innerHTML = rs.map(r => `<tr><td class="text-start fw-bold">${window.escHtml(r['부서명'])}</td><td>${r['1인 교재·재료비'] == null ? '<span class="text-muted">강좌별 다름</span>' : f(r['1인 교재·재료비'])}</td><td>${r['인원_c']}</td><td>${r['인원_f']}</td><td>${r['인원_s']}</td><td class="fw-bold">${r['인원_계']}</td><td class="text-primary">${f(r['지급_c'])}</td><td class="text-success">${f(r['지급_f'])}</td><td class="text-danger">${f(r['지급_s'])}</td><td class="fw-bold">${f(r['지급_계'])}</td></tr>`).join('')
+        + `<tr class="total-row fw-bold sticky-total-row"><td class="text-warning text-end" colspan="2">합계</td><td class="text-warning">${T('인원_c')}</td><td class="text-warning">${T('인원_f')}</td><td class="text-warning">${T('인원_s')}</td><td class="text-warning">${T('인원_계')}</td><td class="text-primary">${f(T('지급_c'))}</td><td class="text-success">${f(T('지급_f'))}</td><td class="text-danger">${f(T('지급_s'))}</td><td class="text-warning">${f(T('지급_계'))}</td></tr>`;
 };

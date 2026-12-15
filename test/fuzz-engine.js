@@ -42,6 +42,9 @@
      B8 청구서 케이스별 상세 시트를 부서마다 더하면 부서 줄과 같다, 줄 금액 = 단가 × 인원 (2026-11-26)
      B9 수강현황 종합 파일 6시트 합계 = 엔진, 어느 줄이든 원가 + 환불·조정 = 초3 + 자유 + 자부담 (2026-11-27)
      B10 환불 명단(첫 회차): [합계] 시트 예산 칸 = 회차 시트 3분할 합 = 예산별 시트 합, 첫 회차 = 분기 누계 (2026-12-15)
+     B11 청구서 학생별 차수 시트: 차수 열 합 = 그 차수 청구서 공제 계, 계 합 = 엔진 (2026-12-15)
+     B12 교육청 제출: 학생별 분기 최종 사용액 = 엔진 지원금, 사용액 = 최종 + 환불, 정산 집행액·소요액 = 학생별 합 (2026-12-15)
+     B13 교재·재료비 지급 내역: 부서 표 재원별 = 명단 합, 지급액 합 = 엔진 교재·재료비 (2026-12-15)
 
    [실행]
      npm run fuzz:quick        200건   — 고치는 중에 빠르게
@@ -735,7 +738,9 @@ function checkServiceInvariants(w) {
         // 2026-12-01부터 파일 하나에 [청구서(분기) · 케이스별 상세] 다음 차수마다 [청구서(N차수) · 케이스별 상세(N차수)]가 붙는다.
         const inv = exportBook(w, 'exInvoice', { q });
         const pairs = [];
-        if (inv) for (let i = 0; i < inv.sheets.length; i += 2) pairs.push({ sheets: [inv.sheets[i], inv.sheets[i + 1]] });
+        // 2026-12-15부터 맨 뒤에 학생별 차수 시트(자유수강권·초3)가 붙는다 — 쌍은 청구서·케이스별 상세 시트만으로 짓는다.
+        const invPairSheets = inv ? inv.sheets.filter(x => /^(청구서|케이스별 상세)/.test(x.name)) : [];
+        for (let i = 0; i < invPairSheets.length; i += 2) pairs.push({ sheets: [invPairSheets[i], invPairSheets[i + 1]] });
         const rows = inv ? inv.sheets[0].rows : [];
         const byDept = Object.fromEntries(rows.map(r => [r['부서명'], r]));
 
@@ -952,6 +957,81 @@ function checkServiceInvariants(w) {
                 }
             }
         }
+
+        // [B11] 청구서의 학생별 차수 시트(2026-12-15): 차수 열 합계 = 그 차수 청구서의 자유·초3 공제 계,
+        //       줄마다 차수 칸 합 = 계, 계 합계 = 엔진의 그 지원금 수강료 공제 합(Hs tf / tc).
+        if (inv) {
+            [['자유수강권 학생별(차수)', '자유공제_수강료(계)', 'tf'], ['초3 학생별(차수)', '초3공제_수강료(계)', 'tc']].forEach(([n, col, k]) => {
+                const st = inv.sheets.find(x => x.name === n);
+                if (!st) { fail('B11-학생별차수시트', `${n} 시트가 없다`, tag); return; }
+                pairs.slice(1).forEach(b => {
+                    const sNo = (/청구서\((\d+)차수\)/.exec(b.sheets[0].name) || [])[1];
+                    const a = sumBy(st.rows, r => r[`${sNo}차`] || 0), e = sumBy(b.sheets[0].rows, r => r[col]);
+                    if (a !== e) fail('B11-학생별차수합', `${n} ${sNo}차: 학생 합 ${a} != 청구서 ${e}`, tag);
+                });
+                st.rows.forEach(r => {
+                    const t = Object.keys(r).filter(x => /^\d+차$/.test(x)).reduce((a, x) => a + r[x], 0);
+                    if (t !== r['계']) fail('B11-학생별차수합', `${n} ${r['이름']} ${r['강좌명']}: 차수 합 ${t} != 계 ${r['계']}`, tag);
+                });
+                const eng = sumBy(Hq, h => h[k] || 0), got = sumBy(st.rows, r => r['계']);
+                if (got !== eng) fail('B11-학생별차수엔진', `${n}: 계 ${got} != 엔진 ${eng}`, tag);
+            });
+        }
+
+        // [B13] 교재·재료비 지급 내역(2026-12-15): 부서 표의 재원별 지급액 = 재원별 명단 합,
+        //       세 재원 합 = 엔진의 교재·재료비 청구액 합(sB + sM — 초3·자유·자부담으로 다 나뉘었으므로), 줄마다 합계 = 세 재원.
+        const mat = exportBook(w, 'exMaterialPay', { q });
+        const engB = sumBy(Hq, h => (h.sB || 0) + (h.sM || 0));
+        if (mat) {
+            const dt = mat.sheets[0];
+            [['c', 1], ['f', 2], ['s', 3]].forEach(([k, i]) => {
+                const a = sumBy(dt.rows, r => r[`지급_${k}`]), b = sumBy(mat.sheets[i].rows, r => r['교재·재료비']);
+                if (a !== b) fail('B13-교재비명단', `${mat.sheets[i].name}: 부서 표 ${a} != 명단 ${b}`, tag);
+            });
+            dt.rows.forEach(r => { if (r['지급_계'] !== r['지급_c'] + r['지급_f'] + r['지급_s']) fail('B13-교재비합계', `${r['부서명']}: 합계 != 세 재원`, tag); });
+            const got = sumBy(dt.rows, r => r['지급_계']);
+            if (got !== engB) fail('B13-교재비엔진', `지급액 ${got} != 엔진 교재·재료비 ${engB}`, tag);
+        } else if (engB) fail('B13-교재비엔진', `교재·재료비 ${engB}원이 있는데 파일이 없다`, tag);
+    }
+
+    // [B12] 교육청 제출(2026-12-15): 학생별 시트의 분기 최종 사용액 합 = 엔진 지원금 합(자유 tf+bf+mf / 초3 tc+bc+mc),
+    //       줄마다 사용액 = 최종 + 환불액, 사용금액 = 분기 최종 합, 잔액 = 한도 − 사용금액,
+    //       정산 시트 집행액 = 학생별 시트 1~(q-1)분기 최종 합, 소요액 = q분기 최종 합. 자유 시트 학생 수 = F 명단.
+    for (const q of [1, 2, 3, 4]) {
+        const edu = exportBook(w, 'exEduOffice', { q });
+        const tag = `교육청 ${q}분기 신청`;
+        if (!edu) { fail('B12-교육청파일없음', '파일이 안 만들어졌다', tag); continue; }
+        const sh = Object.fromEntries(edu.sheets.map(x => [x.name, x]));
+        const fs_ = sh['자유수강권 학생별'], cs = sh['초3 학생별'], st = sh['정산·지원금 신청'];
+        if (!fs_ || !cs || !st) { fail('B12-교육청시트', '시트가 빠졌다', tag); continue; }
+        if (fs_.rows.length !== w.F.length) fail('B12-교육청학생수', `자유 시트 ${fs_.rows.length}명 != 명단 ${w.F.length}명`, tag);
+        const fin = (rows, qs) => sumBy(rows, r => qs.reduce((a, k) => a + (r[`${k}_최종`] || 0), 0));
+        if (q === 1) {
+            [[fs_, ['tf', 'bf', 'mf']], [cs, ['tc', 'bc', 'mc']]].forEach(([x, ks]) => {
+                [1, 2, 3, 4].forEach(k => {
+                    const e = sumBy(w.Hs.filter(h => h.q === k), h => ks.reduce((a, kk) => a + (h[kk] || 0), 0));
+                    const g = fin(x.rows, [k]);
+                    // 자유 시트는 F 명단 학생만 싣는다. 엔진도 F에 없는 학생에게 자유수강권을 주지 않으므로 같아야 한다.
+                    if (g !== e) fail('B12-교육청엔진', `${x.name} ${k}분기 최종 ${g} != 엔진 ${e}`, tag);
+                });
+                x.rows.forEach(r => {
+                    let used = 0;
+                    [1, 2, 3, 4].forEach(k => {
+                        if (r[`${k}_최종`] == null) return;
+                        used += r[`${k}_최종`];
+                        if (r[`${k}_사용액`] !== r[`${k}_최종`] + (r[`${k}_환불액`] || 0)) fail('B12-교육청행', `${x.name} ${r['이름']} ${k}분기 사용액 != 최종 + 환불액`, tag);
+                    });
+                    if (used !== r['사용금액']) fail('B12-교육청행', `${x.name} ${r['이름']} 사용금액 ${r['사용금액']} != 분기 합 ${used}`, tag);
+                });
+            });
+        }
+        const val = k => (st.rows.find(r => String(r['항목']).startsWith(k)) || {})['값'];
+        if (q > 1) {
+            const want = fin(fs_.rows, Array.from({ length: q - 1 }, (_, i) => i + 1));
+            if (val(`1~${q - 1}분기 집행액`) !== want) fail('B12-교육청정산', `집행액 ${val(`1~${q - 1}분기 집행액`)} != 학생별 합 ${want}`, tag);
+        }
+        const need = val(`${q}분기 소요액`);
+        if (need != null && need !== fin(fs_.rows, [q])) fail('B12-교육청정산', `소요액 ${need} != 학생별 ${q}분기 합`, tag);
     }
     w.recomputeAll();
     return V;

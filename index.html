@@ -568,6 +568,8 @@
                     <div class="nav flex-column nav-pills" role="tablist" aria-orientation="vertical">
                         <button class="nav-link active text-start py-2 mb-1" data-bs-toggle="pill" data-bs-target="#v-enr" onclick="window.renderPreviewEnroll()"><i class="bi bi-clipboard-data"></i> 수강현황 종합</button>
                         <button class="nav-link text-start py-2 mb-1" data-bs-toggle="pill" data-bs-target="#v-ros"><i class="bi bi-people"></i> 증빙 명단 (엑셀)</button>
+                        <button class="nav-link text-start py-2 mb-1" data-bs-toggle="pill" data-bs-target="#v-mat" onclick="window.renderPreviewMaterial()"><i class="bi bi-box-seam"></i> 교재·재료비 지급 내역</button>
+                        <button class="nav-link text-start py-2 mb-1" data-bs-toggle="pill" data-bs-target="#v-eduoff" onclick="window.renderPreviewEduOffice()"><i class="bi bi-building"></i> 교육청 제출 (자유수강권)</button>
 						<button class="nav-link text-start py-2 mb-1" data-bs-toggle="pill" data-bs-target="#v-att"><i class="bi bi-journal-check"></i> 스마트 출석부</button>
                         <button class="nav-link text-start py-2 mb-1 fw-bold" data-bs-toggle="pill" data-bs-target="#v-rpt" onclick="window.initStep5Report()"><i class="bi bi-file-earmark-bar-graph"></i> 운영 보고서 (A4 인쇄)</button>
                     </div>
@@ -596,6 +598,31 @@
                             <div class="table-responsive" style="max-height: 600px; overflow-y: auto;"><table class="table table-sm table-bordered text-center bg-white align-middle"><thead class="table-light" style="position: sticky; top: 0; z-index: 2;"><tr><th>연번</th><th>학적</th><th>이름</th><th>강좌명</th><th>수강료</th><th>교재비</th><th>합계</th></tr></thead><tbody id="prev_ros"></tbody></table></div>
                         </div>
 						
+                        <div class="tab-pane fade" id="v-mat">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <div><h5 class="fw-bold mb-0 text-dark">교재·재료비 지급 내역 <span id="matQLabel" class="badge bg-primary align-middle"></span></h5><span class="small text-muted">업체에 교재·재료비를 줄 때 행정실 품의에 붙이는 표입니다. 부서별 재원(초3 이용권·자유수강권·수익자) 인원과 지급액, 재원별 학생 명단이 들어갑니다.</span></div>
+                                <button class="btn btn-primary text-nowrap" onclick="runExport(this, exMaterialPay)"><i class="bi bi-file-earmark-excel"></i> 엑셀 파일 생성</button>
+                            </div>
+                            <div class="border rounded bg-light px-3 py-2 mb-3 small text-muted" style="line-height:1.7;">
+                                <div><i class="bi bi-info-circle text-primary"></i> 지급액은 학생마다 교재·재료비를 어느 재원으로 냈는지 정산 결과를 그대로 더한 금액입니다. 차수 중간 등록·환불이 있으면 <strong class="text-dark">1인 단가 × 인원</strong>과 다를 수 있습니다.</div>
+                                <div>· 업체명은 시스템에 없어 파일에서 비워 둡니다. 이 표는 발행 기록을 남기지 않습니다 — 품의 뒤 교재비가 바뀌면 다시 받으세요.</div>
+                            </div>
+                            <div class="table-responsive" style="max-height: 600px; overflow-y: auto;"><table class="table table-sm table-bordered text-center bg-white align-middle" style="white-space:nowrap;"><thead class="table-light" style="position: sticky; top: 0; z-index: 2;"><tr><th rowspan="2">부서명</th><th rowspan="2">1인 교재·재료비</th><th colspan="4">수강 인원</th><th colspan="4">교재·재료비 지급액</th></tr><tr><th class="text-primary">초3 이용권</th><th class="text-success">자유</th><th class="text-danger">수익자</th><th>계</th><th class="text-primary">초3 이용권</th><th class="text-success">자유</th><th class="text-danger">수익자</th><th>합계</th></tr></thead><tbody id="prev_mat"></tbody></table></div>
+                        </div>
+
+                        <div class="tab-pane fade" id="v-eduoff">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <div><h5 class="fw-bold mb-0 text-dark">교육청 제출 — 자유수강권 <span id="eduQLabel" class="badge bg-success align-middle"></span></h5><span class="small text-muted">교육청 「자유수강권 정산 및 지원금 신청」과 「학생별 지원 내역 관리」 서식에 옮겨 적을 값을 만듭니다.</span></div>
+                                <button class="btn btn-success text-nowrap" onclick="runExport(this, exEduOffice)"><i class="bi bi-file-earmark-excel"></i> 엑셀 파일 생성</button>
+                            </div>
+                            <div class="border rounded bg-light px-3 py-2 mb-3 small text-muted" style="line-height:1.7;">
+                                <div><i class="bi bi-info-circle text-success"></i> 위쪽에서 <strong class="text-dark">신청할 분기</strong>를 고르세요. 예: 8월에 내는 '1~2분기 정산 및 3분기 신청'은 <strong class="text-dark">3분기</strong>를 고르고 받습니다.</div>
+                                <div>· 학생별 시트는 교육청 서식과 열 순서가 같아 학생 줄을 통째로 복사해 붙일 수 있습니다(초3 시트도 함께 들어갑니다).</div>
+                                <div>· <strong class="text-dark">계층(수급자·한부모 등)과 교부액은 시스템에 없는 정보</strong>라 비워 둡니다. 교육청 파일에서 학교가 채워 주세요.</div>
+                            </div>
+                            <table class="table table-sm table-bordered bg-white align-middle" style="max-width:820px;"><thead class="table-light"><tr><th>항목</th><th class="text-end">값</th><th>설명</th></tr></thead><tbody id="prev_eduoff"></tbody></table>
+                        </div>
+
    <!-- 스마트 출석부 탭 콘텐츠 시작 -->
                         <div class="tab-pane fade" id="v-att">
                             <!-- 상단 헤더 및 가이드 버튼 -->
