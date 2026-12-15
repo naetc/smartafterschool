@@ -1129,7 +1129,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     const last = onlyHere[onlyHere.length - 1];
                     const ans = await window.showChoice(
                         `지금 장부에는 이 백업 파일에 없는 발행 기록이 ${onlyHere.length}건 있습니다(마지막: ${last.q}분기 ${String((last.at || [])[0] || '').slice(0, 16).replace('T', ' ')}).\n\n` +
-                        `[발행 기록 유지] 같은 학교 장부를 예전 시점으로 되돌리는 경우입니다. 이미 낸 서류 기록을 남겨 두면, 다음 [서류 발행] 때 되돌린 만큼이 정정 서류로 나갑니다.\n\n` +
+                        `[발행 기록 유지] 같은 학교 장부를 예전 시점으로 되돌리는 경우입니다. 이미 낸 서류 기록을 남겨 두면, 되돌린 만큼이 다음 [수납요구서 발행]·[환불 명단 발행] 때 변동·정정으로 나갑니다.\n\n` +
                         `[백업 파일 그대로] 다른 학교·다른 장부의 백업을 불러오는 경우입니다.`,
                         { ok: '발행 기록 유지', alt: '백업 파일 그대로' });
                     if (!ans) { this.value = ''; return; }

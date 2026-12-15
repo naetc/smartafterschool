@@ -156,21 +156,28 @@ window.homeStepStatus = function(q) {
     acts4.push(act('exc', '환불·조정', 'info', `환불 ${nRef}건 · 조정 ${nAdj}건`));
     push(4, '정산·환불·조정', acts4, overBy.size ? {} : { state: 'info', badge: '이상없음' });
 
-    // 5. 서류 발행 — 차수별 청구서 + 수납요구서·환불 이력서
+    // 5. 서류 발행 — 수납요구서(수강 확정·변동) · 환불 명단(회차) · 차수별 청구서 (2026-12-15 두 쪽으로)
     const sess = typeof window.invoiceSessionNos === 'function' ? window.invoiceSessionNos(q) : [];
     const billed = typeof window.billedSessions === 'function' ? window.billedSessions(q) : [];
-    const rec = typeof window.latestSubmittedIssue === 'function' ? window.latestSubmittedIssue(q) : null;
-    const pendDocs = typeof window.pendingIssueQuarters === 'function' && window.pendingIssueQuarters().some(p => p.q === q);
+    const has = typeof window.latestIssueFor === 'function';
+    const rec = has ? window.latestIssueFor(q, 'ENR') : null;
+    const pend = typeof window.issuePendingOf === 'function' ? window.issuePendingOf(q) : null;
+    const enrPend = !!(pend && pend.enrItems.length);
+    const rf = typeof window.refundPending === 'function' ? window.refundPending(q) : null;
+    const rfPend = !!(rf && (rf.fresh.length || rf.removed.length));
     const done = sess.filter(s => billed.includes(s)), left = sess.filter(s => !billed.includes(s));
-    const acts5 = sess.length ? [
-        act('invoice', '청구서 발행', left.length ? 'todo' : 'done',
-            [done.length ? `${done.join('·')}차수 발행` : '', left.length ? `${left.join('·')}차수 미발행` : ''].filter(Boolean).join(' · ')),
-        act('docs', '수납요구서·환불 이력서', pendDocs ? 'warn' : rec ? 'done' : 'todo',
-            pendDocs ? '발행한 뒤 금액이 바뀌었습니다 — [서류 발행]으로 정정 서류 내기' : rec ? '발행' : '미발행'),
-    ] : [act('invoice', '청구서 발행', 'todo', '청구할 차수가 없습니다')];
+    const acts5 = [];
+    if ((window.Hs || []).some(h => h.q === q)) acts5.push(act('docs', '수납요구서', enrPend ? 'warn' : rec ? 'done' : 'todo',
+        enrPend ? `낸 뒤 수강 변동 ${window.enrollChangeText(pend.enrItems)} — [수납요구서 발행]으로 수강 변동 명단 내기` : rec ? '발행' : '미발행'));
+    if (rf && (rf.ls.length || rf.removed.length)) acts5.push(act('refund', '환불 명단', rfPend ? 'todo' : 'done',
+        rfPend ? `안 낸 환불 ${rf.fresh.length}건${rf.removed.length ? ` · 지워지거나 고친 환불 ${rf.removed.length}건` : ''} — [환불 명단 발행]` : `환불 ${rf.ls.length}건 모두 냄`));
+    acts5.push(sess.length
+        ? act('invoice', '청구서 발행', left.length ? 'todo' : 'done',
+            [done.length ? `${done.join('·')}차수 발행` : '', left.length ? `${left.join('·')}차수 미발행` : ''].filter(Boolean).join(' · '))
+        : act('invoice', '청구서 발행', 'todo', '청구할 차수가 없습니다'));
     const nB = done.length;
     push(5, '서류 발행', acts5, {
-        badge: pendDocs ? '정정필요' : (sess.length && !left.length && rec) ? '발행' : (!nB && !rec) ? '미발행' : '일부발행' });
+        badge: enrPend ? '변동있음' : rfPend ? '환불대기' : (sess.length && !left.length && rec) ? '발행' : (!nB && !rec) ? '미발행' : '일부발행' });
     return out;
 };
 
@@ -263,12 +270,12 @@ window.renderHome = function() {
     let sh = '';
     if (!empty || sandbox) {
         sh = window.homeStepGridHtml(window.homeStepStatus(q));
-        // 💡 [2026-12-01] 다른 분기에서 서류를 낸 뒤 금액이 바뀐 것 — 지금 분기는 5스텝 카드가 알려 준다(app-issue.js)
+        // 💡 [2026-12-01] 다른 분기에서 서류를 낸 뒤 수강 변동·새 환불이 생긴 것 — 지금 분기는 5스텝 카드가 알려 준다(app-issue.js)
         if (!sandbox && typeof window.pendingIssueQuarters === 'function') {
             const pend = window.pendingIssueQuarters().filter(p => p.q !== q);
             if (pend.length) sh += `<div class="alert alert-danger py-2 mt-2 mb-0 small"><i class="bi bi-exclamation-triangle-fill"></i>
-                <strong>다른 분기도 이미 낸 서류와 달라졌습니다:</strong> ${pend.map(p => `${p.q}분기(학생 ${p.d.students}명) <button class="btn btn-sm btn-outline-danger py-0" onclick="setQTab(${p.q})">${p.q}분기 보기</button>`).join(' ')}
-                — 그 분기의 5스텝 [서류 발행]을 누르면 정정 서류가 함께 나갑니다.</div>`;
+                <strong>다른 분기에도 아직 안 낸 서류가 있습니다:</strong> ${pend.map(p => `${p.q}분기(학생 ${p.d.students}명) <button class="btn btn-sm btn-outline-danger py-0" onclick="setQTab(${p.q})">${p.q}분기 보기</button>`).join(' ')}
+                — 그 분기의 5스텝에서 [수납요구서 발행]·[환불 명단 발행]으로 냅니다.</div>`;
         }
         // 💡 [2026-12-02] 청구한 뒤 금액이 바뀐 차수 — 다음 청구서에 '이전 차수 정정분'으로 실린다(app-issue.js). 할 일이 아니라 알림.
         if (!sandbox && typeof window.pendingInvoiceCorrections === 'function') {

@@ -30,7 +30,7 @@ function world() {
     w.commitState(() => {});
     return w;
 }
-const issue = (w, q) => w.recordIssueSet(w.buildIssueSet(q));
+const issue = (w, q) => w.recordIssueSet(w.buildEnrollSet(q));
 const el = value => ({ value, classList: { add() {}, remove() {} }, dataset: {} });
 const ledger = w => JSON.stringify({ C: w.C, M: w.M, E: w.E, F: w.F, SysSet: w.SysSet });
 const money = w => JSON.stringify(w.Hs.map(h => [h.q, h.c, h.tc, h.finT]));
@@ -51,7 +51,7 @@ test('[서류 낸 분기 요금] 그 분기 서류를 냈으면 몇 명이 달�
     await w.updateM('바둑', 'inst_m', box);
     assert.equal(w.asked.length, 1);
     assert.match(w.asked[0], /1분기: 학생 1명/);
-    assert.match(w.asked[0], /정정 서류/);
+    assert.match(w.asked[0], /수강 변동 명단/);
     assert.equal(ledger(w), before, '취소했는데 장부가 바뀌었다');
     assert.equal(money(w), beforeMoney, '미리 고쳐 본 계산이 남았다');
     assert.equal(w.undoHistory.length, undo); assert.equal(w.activityLog.length, logs);

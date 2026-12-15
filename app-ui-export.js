@@ -179,7 +179,7 @@ window.eduModel = function(q) {
     return { sheets };
 };
 
-// [확인용] 수납요구서만 받기 — 발행 기록을 남기지 않는다. 제출은 [서류 발행](app-issue.js issueDocuments)으로 한다.
+// [확인용] 수납요구서만 받기 — 발행 기록을 남기지 않는다. 제출은 5스텝 발행 버튼(app-issue.js issueEnroll·issueRefund·issueInvoice)으로 한다.
 window.exEdu = function() {
     const q = window.gQ;
     const model = window.eduModel(q);
@@ -613,7 +613,7 @@ window.invoiceModel = function(q) {
     return { sheets };
 };
 
-// [확인용] 청구서만 받기 — 발행 기록을 남기지 않는다. 제출은 [서류 발행](app-issue.js issueDocuments)으로 한다.
+// [확인용] 청구서만 받기 — 발행 기록을 남기지 않는다. 제출은 5스텝 발행 버튼(app-issue.js issueEnroll·issueRefund·issueInvoice)으로 한다.
 window.exInvoice = function() {
     const q = window.gQ;
     const model = window.invoiceModel(q);
@@ -1067,8 +1067,8 @@ window.renderPreviewRef = function() {
             const tdCho3M = is3D ? `<td class="bg-cho3 text-primary">${window.fmt(split.cho3M)}</td>` : '';
             const tdFreeM = is3D ? `<td class="bg-free text-success">${window.fmt(split.freeM)}</td>` : '';
             const tdSelfM = is3D ? `<td class="table-secondary">${window.fmt(split.selfM)}</td>` : '';
-            h += `<tr><td>${x.e.q}분기</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(x.e.g,x.e.b,x.e.n)} ${window.escHtml(x.e.name)}</span></td><td class="text-start">${window.escHtml(x.e.course)}</td><td>${window.refTyName(x.r)}</td><td>${window.refundModeLabel(x.e) === '상계' ? `<span class="badge bg-info text-dark">상계</span>${x.how === '확인 필요' ? ' <span class="badge bg-warning text-dark" title="지난 발행 뒤 같은 강좌에 다른 변경이 섞여 있어 처리 순서로 나누지 못했습니다. 정정 서류의 과오납반환·추가징수를 기준으로 하세요.">확인 필요</span>' : ''}` : '<span class="badge bg-light text-secondary border">이월</span>'}</td><td>${x.inStatement === false
-                ? `<span class="badge bg-warning text-dark" title="아직 환불 이력서로 발행하지 않았습니다. [서류 발행]을 누르면 ${x.round}회로 나갑니다.">미발행</span> <span class="small text-muted">(다음 ${x.round}회)</span>`
+            h += `<tr><td>${x.e.q}분기</td><td class="fw-bold"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(x.e.g,x.e.b,x.e.n)} ${window.escHtml(x.e.name)}</span></td><td class="text-start">${window.escHtml(x.e.course)}</td><td>${window.refTyName(x.r)}</td><td>${window.refundModeLabel(x.e) === '상계' ? `<span class="badge bg-info text-dark">상계</span>${x.how === '확인 필요' ? ' <span class="badge bg-warning text-dark" title="지난 발행 뒤 같은 강좌에 조정 등 다른 변경이 섞여 있어 처리 순서로 나누지 못했습니다. 이 학생의 반환액은 행정실과 학생별로 확인하세요.">확인 필요</span>' : ''}` : '<span class="badge bg-light text-secondary border">이월</span>'}</td><td>${x.inStatement === false
+                ? `<span class="badge bg-warning text-dark" title="아직 환불 명단으로 내지 않았습니다. [환불 명단 발행]을 누르면 ${x.round}회로 나갑니다.">미발행</span> <span class="small text-muted">(다음 ${x.round}회)</span>`
                 : `<span class="badge bg-success" title="${x.issuedAtText ? x.issuedAtText + ' 발행' : ''}">${x.round}회 발행</span>${x.issuedAtText ? ` <span class="small text-muted">${x.issuedAtText.slice(5)}</span>` : ''}`}</td><td class="text-danger">${window.fmt(x.r.rt||0)}</td><td class="text-danger">${window.fmt(x.r.rb||0)}</td>${tdM}<td class="bg-cho3 text-primary">${window.fmt(split.cho3T)}</td><td class="bg-cho3 text-primary">${window.fmt(split.cho3B)}</td>${tdCho3M}<td class="bg-free text-success">${window.fmt(split.freeT)}</td><td class="bg-free text-success">${window.fmt(split.freeB)}</td>${tdFreeM}<td class="table-secondary">${window.fmt(split.selfT)}</td><td class="table-secondary">${window.fmt(split.selfB)}</td>${tdSelfM}<td class="fw-bold text-danger">${window.fmt((x.r.rt||0)+(x.r.rb||0)+(x.r.rm||0))}</td></tr>`;
         });
 
@@ -1085,8 +1085,8 @@ window.renderPreviewRef = function() {
         const notYet = ls.filter(x => x.inStatement === false).length, done = ls.length - notYet;
         sumBox.innerHTML = !ls.length ? ''
             : notYet === 0
-                ? `<span class="small text-success"><i class="bi bi-check-circle"></i> 환불 ${ls.length}건 모두 환불 이력서로 발행했습니다.</span>`
-                : `<span class="small text-danger fw-bold"><i class="bi bi-exclamation-triangle"></i> 환불 ${ls.length}건 중 <span class="badge bg-warning text-dark">미발행</span> ${notYet}건${done ? ` (발행됨 ${done}건)` : ''} — 위쪽 [서류 발행]을 누르면 ${Math.max(...ls.filter(x => x.inStatement === false).map(x => x.round))}회로 나갑니다.</span>`;
+                ? `<span class="small text-success"><i class="bi bi-check-circle"></i> 환불 ${ls.length}건 모두 환불 명단으로 냈습니다.</span>`
+                : `<span class="small text-danger fw-bold"><i class="bi bi-exclamation-triangle"></i> 환불 ${ls.length}건 중 <span class="badge bg-warning text-dark">미발행</span> ${notYet}건${done ? ` (발행됨 ${done}건)` : ''} — 위쪽 [환불 명단 발행]을 누르면 ${Math.max(...ls.filter(x => x.inStatement === false).map(x => x.round))}회로 나갑니다.</span>`;
     }
     window.updateRefSelCount();
 };
@@ -1105,21 +1105,25 @@ window.updateRefSelCount = function() {
     const q = window.gQ;
     const hasOffset = (window.E || []).some(e => e.q === q && (e.refunds || []).length && window.refundModeLabel(e) === '상계');
     label.innerHTML = hasOffset
-        ? `<span class="text-danger" title="상계 학생은 환불 한 건이 다른 강좌 금액도 바꿔서, 환불을 나눠 처리했다면 건별 3분할이 중간에 낸 서류와 다를 수 있습니다.">⚠ 상계 학생 포함 — 실제 반환·징수는 정정 서류의 [과오납반환·추가징수] 기준</span>`
+        ? `<span class="text-danger" title="상계 학생은 환불 한 건이 다른 강좌 금액도 바꿔서, 환불을 나눠 처리했다면 건별 3분할이 중간에 낸 서류와 다를 수 있습니다.">⚠ 상계 학생 포함 — 같은 학생 다른 강좌의 낼 돈 변화는 [수강 변동 명단]에 실립니다</span>`
         : '';
 };
 
-// 💡 [2026-12-01] 환불 이력서 시트들(전체 + 예산별 3장). 환불이 없으면 null. 파일은 [서류 발행]이 만들며,
-//    지난 발행 이후 바뀐 것이 있으면 같은 파일 뒤에 정정 서류 시트가 붙는다(app-issue.js).
+// 💡 [2026-12-01] 환불 이력서 시트들(전체 + 예산별 3장). 환불이 없으면 null. [환불 이력서] 탭의 확인용 파일.
+//    제출용 [환불 명단 발행]은 이번 회차분만 refundSheetsOf로 만든다(app-issue.js buildRefundSet, 2026-12-15).
 window.refundSheets = function(q) {
-    const is3D = window.SysSet.accType === 'SEPARATED';
     const ls = window.refundItems(q);
     if (!ls.length) return null;
+    return window.refundSheetsOf(q, ls, `${q}분기`, `${q}분기 · 환불 ${ls.length}건 전체 · 단위: 원`);
+};
 
-    // 💡 [2026-12-01] 건 단위 체크박스로 일부만 골라 받는 기능은 없앴다(설계메모 결정 7). 정정 서식이
-    //    없던 시절 필요한 환불만 발췌하려고 만든 것인데, 발췌본과 전체본이 따로 나가면 숫자가 어긋난다.
-    //    이제 늘 분기 전체를 내고, 지난번 이후 달라진 것은 [서류 발행]의 정정 서류가 대신한다.
+// 💡 [2026-12-15] 환불 건 목록(ls) → 전체 + 예산별 3시트. 분기 전체(refundSheets·[환불 이력서] 탭)와
+//    [환불 명단 발행]의 이번 회차분(app-issue.js buildRefundSet)이 함께 쓴다. ls.rounds가 있으면 회차 설명을 붙인다.
+//    suffix: 시트 이름 괄호 안(예: '4분기', '4분기 2회').
+window.refundSheetsOf = function(q, ls, suffix, sub) {
+    const is3D = window.SysSet.accType === 'SEPARATED';
     const filteredLs = ls;
+    const rounds = ls.rounds || [];
 
     // 환불 건마다 예산별 3분할(refundItems가 한 번 계산)을 전체 시트/예산별 시트에서 재사용
     const items = filteredLs;
@@ -1140,7 +1144,6 @@ window.refundSheets = function(q) {
         { key: '발행회차', label: '발행 회차', type: 'text', width: 8 },
     ];
     const moneyCols = (keyOf, group, tone) => items3.map(([k]) => ({ key: keyOf(k), group, label: k, type: 'num', tone, width: 11 }));
-    const sub = `${q}분기 · 환불 ${filteredLs.length}건 전체 · 단위: 원`;
     const sheets = [];
 
     // 1. 전체 환불내역 (예산별 3분할 컬럼 포함)
@@ -1154,7 +1157,7 @@ window.refundSheets = function(q) {
         return obj;
     });
     sheets.push({
-        name: `전체(${q}분기)`,
+        name: `전체(${suffix})`,
         title: '방과후학교 환불 이력서',
         sub,
         columns: [
@@ -1174,14 +1177,14 @@ window.refundSheets = function(q) {
             '· 예산별 내역은 옆 시트(초3지원권 · 자유수강권 · 수익자부담)에 나눠 담았습니다.',
             // 💡 [2026-12-01] 상계 학생은 환불 한 건이 다른 강좌 금액도 바꾸므로, 환불을 나눠 처리하며 중간에
             //    서류를 냈다면 건별 3분할이 그 서류와 어긋날 수 있다(2026-11-30 실제 사례). 돈의 흐름은 정정 서류로.
-            ...(ls.rounds.length > 1 ? ['· 발행 회차: ' + ls.rounds.map((t, i) => `${i + 1}회 = ${t}`).join(', ') + '. 같은 학생이 여러 번에 나눠 환불했으면 회차로 구분됩니다.'] : []),
+            ...(rounds.length > 1 ? ['· 발행 회차: ' + rounds.map((t, i) => `${i + 1}회 = ${t}`).join(', ') + '. 같은 학생이 여러 번에 나눠 환불했으면 회차로 구분됩니다.'] : []),
             // 💡 [2026-12-01] 상계 학생은 환불 한 건이 같은 분기의 다른 강좌 금액도 바꾸므로, 3분할을 처리한 순서로 낸다
             //    (헌법 제6조 3의3, 2026-11-30 실제 사례: 나중 환불 강좌가 자부담으로만 찍혀 과다 반환 위험).
             ...(allRows.some(r => String(r['처리']).startsWith('상계'))
                 ? ['· "처리"가 상계인 줄은 처리한 순서대로 나눕니다: 이미 발행한 환불은 그때 낸 3분할 그대로, 새 환불은 지난 발행 때 그 강좌가 받던 지원금·자부담 기준입니다(상계로 옮겨 온 지원금은 그 강좌를 환불할 때 지원금으로 돌아갑니다).']
                 : []),
             ...(allRows.some(r => r['처리'] === '상계(확인 필요)')
-                ? ['· ⚠ "상계(확인 필요)" 줄은 지난 발행 뒤 같은 강좌에 조정 등 다른 변경이 섞여 처리 순서로 나누지 못했습니다. 실제 반환·추가 징수는 정정 서류의 [과오납반환·추가징수] 시트를 기준으로 하세요.']
+                ? ['· ⚠ "상계(확인 필요)" 줄은 지난 발행 뒤 같은 강좌에 조정 등 다른 변경이 섞여 처리 순서로 나누지 못했습니다. 이 학생의 실제 반환액은 행정실과 학생별로 확인하세요(같은 학생 다른 강좌의 낼 돈 변화는 수강 변동 명단에 실립니다).']
                 : []),
         ],
     });
@@ -1203,7 +1206,7 @@ window.refundSheets = function(q) {
             return obj;
         });
         sheets.push({
-            name: `${bs.name}(${q}분기)`,
+            name: `${bs.name}(${suffix})`,
             title: `방과후학교 ${bs.title}`,
             sub,
             columns: [
@@ -1214,14 +1217,14 @@ window.refundSheets = function(q) {
             rows,
             total: { label: '합계' },
             freezeCols: 5, autoFilter: true,
-            emptyText: `해당 분기에 ${bs.name} 예산에서 나간 환불 내역이 없습니다.`,
+            emptyText: `${bs.name} 예산에서 나간 환불 내역이 없습니다.`,
         });
     });
 
     return sheets;
 };
 
-// [확인용] 환불 이력서만 받기 — 발행 기록을 남기지 않는다. 제출은 [서류 발행](app-issue.js issueDocuments)으로 한다.
+// [확인용] 환불 이력서만 받기 — 발행 기록을 남기지 않는다. 제출은 5스텝 발행 버튼(app-issue.js issueEnroll·issueRefund·issueInvoice)으로 한다.
 window.exRef = function() {
     const q = window.gQ;
     const sheets = window.refundSheets(q);

@@ -6,7 +6,7 @@
      2 수강생        : 수강 명단 등록 · 강좌 배정(미배정) · 수강생 없는 강좌 · 연락처·귀가방법(선택 항목 — 상태 없이 수만) · 동명이인(뱃지)
      3 자유수강권·초3 : 명단 등록(0명도 정상) · 명단 맞추기(학적·이름 어긋남만 — 이번 분기에 수강 안 하는 대상은 정상) · 중복 등록 · 초3(수만)
      4 정산·예외     : 지원금 한도 · 환불·조정(아직 입력 안 한 게 있는지는 시스템이 모른다 → 수만)
-     5 서류 발행     : 청구서 발행(차수) · 수납요구서·환불 이력서(발행/미발행/정정필요)
+     5 서류 발행     : 수납요구서(발행/미발행/변동있음) · 환불 명단(환불이 있을 때) · 청구서 발행(차수)
    판단할 수 없는 것(이월을 '고른' 것인지, 6스텝 출력)은 넣지 않는다 — 영영 안 지워지는 경고는 거짓 경보다.
 
    ⚠ 발행 기록은 앱의 진짜 함수([기존에 낸 서류 등록] recordCurrentAsIssued)로 만들고, 엔진도 진짜로 돌린다.
@@ -172,7 +172,7 @@ test('[작업 현황] 4스텝: 환불·조정은 수만, 이 분기 한도 초�
     assert.deepEqual(actOf(s, 'budget').items, ['갑: 한도 초과 5,000원']);
 });
 
-test('[작업 현황] 5스텝: 미발행 → [기존에 낸 서류 등록]하면 발행 → 낸 뒤 금액이 바뀌면 정정필요', async () => {
+test('[작업 현황] 5스텝: 미발행 → [기존에 낸 서류 등록]하면 발행 → 낸 뒤 낼 돈이 바뀌면 변동있음', async () => {
     const w = world();
     w.E = [enroll('갑', '바둑'), enroll('을', '미술', 5, 2)];
     let s = step(w, 5);
@@ -185,9 +185,10 @@ test('[작업 현황] 5스텝: 미발행 → [기존에 낸 서류 등록]하면
     assert.deepEqual([actOf(s, 'invoice').text, actOf(s, 'docs').text], ['1·2·3차수 발행', '발행']);
     w.commitState(() => { w.E[0].adjusts.push({ title: '할인', amtT: -5000, amtB: 0 }); });
     s = w.homeStepStatus(4).find(x => x.step === 5);
-    assert.equal(s.badge, '정정필요');
+    assert.equal(s.badge, '변동있음');
     assert.equal(actOf(s, 'docs').state, 'warn');
-    assert.match(actOf(s, 'docs').text, /정정 서류/);
+    assert.match(actOf(s, 'docs').text, /수강 변동 명단/);
+    assert.equal(actOf(s, 'refund'), undefined, '환불이 없는데 환불 명단 할 일을 보였다');
 });
 
 test('[작업 현황] 5스텝: 청구서만 일부 내면 일부발행', async () => {

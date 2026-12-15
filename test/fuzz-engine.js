@@ -41,6 +41,7 @@
      B7 백업 → 다른 PC에서 복구 → 새로고침 해도 장부의 모든 값과 금액이 그대로
      B8 청구서 케이스별 상세 시트를 부서마다 더하면 부서 줄과 같다, 줄 금액 = 단가 × 인원 (2026-11-26)
      B9 수강현황 종합 파일 6시트 합계 = 엔진, 어느 줄이든 원가 + 환불·조정 = 초3 + 자유 + 자부담 (2026-11-27)
+     B10 환불 명단(첫 회차): [합계] 시트 예산 칸 = 회차 시트 3분할 합 = 예산별 시트 합, 첫 회차 = 분기 누계 (2026-12-15)
 
    [실행]
      npm run fuzz:quick        200건   — 고치는 중에 빠르게
@@ -165,7 +166,8 @@ function buildScenario(seed) {
     //    B군은 백업(app-db.js)과 서식(app-ui-export.js, app-utils.js)을 실제 함수로 만든다.
     //    파일을 더 올려도 난수를 뽑는 순서는 그대로라 기존 seed의 시나리오는 바뀌지 않는다.
     //    A16은 잠긴 강좌를 고칠 때 푸는 범위(unlockForEdit·refundUnlockFrom)를 앱과 똑같이 써야 해서 4스텝 파일도 올린다.
-    }, ['app-db.js', 'app-ui-steps.js', 'app-ui-export.js', 'app-utils.js', 'app-ui-settle.js']);
+    //    B10은 [환불 명단 발행]의 시트(app-issue.js)를 앱 함수로 만든다(발행 기록은 비어 있어 환불 3분할은 그대로).
+    }, ['app-db.js', 'app-ui-steps.js', 'app-ui-export.js', 'app-utils.js', 'app-ui-settle.js', 'app-issue.js']);
 
     // 강좌 요금표(C) / 부서 마스터(M)
     const courses = [];
@@ -894,6 +896,37 @@ function checkServiceInvariants(w) {
             if (sh['전체 수강 명단'].rows.length !== Hq.length) fail('B9-수강현황인원', `명단 ${sh['전체 수강 명단'].rows.length}줄 != ${Hq.length}`, tag);
             const nP = new Set(Hq.map(h => h.id)).size;
             if (sh['개인별 현황'].rows.length !== nP) fail('B9-수강현황인원', `개인별 ${sh['개인별 현황'].rows.length}명 != ${nP}`, tag);
+        }
+
+        // [B10] 환불 명단(2026-12-15, app-issue.js buildRefundSet): 발행 기록이 없는 장부라 첫 회차 = 분기 전체.
+        //   · [합계] 시트의 예산 칸(수익자부담·초3·자유) = 회차 시트의 그 예산 열 합 = 예산별 시트 합
+        //   · [합계] 계 = 세 예산 칸 합, 첫 회차 시트 줄 = [누계] 시트 줄(분기 환불 이력서와 같은 돈)
+        if (typeof w.buildRefundSet === 'function') {
+            const keepLog = w.issueLog; w.issueLog = [];
+            const rs = w.buildRefundSet(q);
+            w.issueLog = keepLog;
+            const rf = rs.files[0];
+            if (rs.ls.length && !rf) fail('B10-환불명단없음', `환불 ${rs.ls.length}건이 있는데 환불 명단이 없다`, tag);
+            if (!rs.ls.length && rf) fail('B10-환불명단없음', '환불이 없는데 환불 명단을 만들었다', tag);
+            if (rf) {
+                const byName = n => rf.sheets.find(x => x.name === n);
+                const tot = byName('합계'), cur = rf.sheets.find(x => String(x.name).startsWith('전체(')), cum = byName(`누계(${q}분기)`);
+                if (!tot || !cur || !cum) fail('B10-환불명단시트', `시트가 빠졌다: 합계 ${!!tot} 회차 ${!!cur} 누계 ${!!cum}`, tag);
+                else {
+                    const items = ['수강료', '교재비'].concat(is3D ? ['재료비'] : []);
+                    const nth = n => rf.sheets.find(x => x.name === `${n}(${q}분기 1회)`);
+                    [['수익자부담', '자부담', '수익자부담'], ['초3 지원금', '초3공제', '초3지원권'], ['자유수강권', '자유공제', '자유수강권']].forEach(([lab, p, bs]) => {
+                        const a = sumBy(tot.rows, r => r[lab]);
+                        const b = sumBy(cur.rows, r => items.reduce((t, k) => t + (r[`${p}_${k}`] || 0), 0));
+                        if (a !== b) fail('B10-환불명단합계', `${lab}: 합계 시트 ${a} != 회차 시트 ${b}`, tag);
+                        const bsh = nth(bs);
+                        const c = bsh ? sumBy(bsh.rows, r => r[`${bs === '수익자부담' ? '자부담' : bs === '초3지원권' ? '초3' : '자유'}_합계`] || 0) : null;
+                        if (bsh && c !== a) fail('B10-환불명단합계', `${lab}: 합계 시트 ${a} != 예산 시트 ${c}`, tag);
+                    });
+                    tot.rows.forEach(r => { if (r['계'] !== r['수익자부담'] + r['초3 지원금'] + r['자유수강권']) fail('B10-환불명단합계', `${r['구분']}: 계 != 세 예산 합`, tag); });
+                    if (JSON.stringify(cur.rows) !== JSON.stringify(cum.rows)) fail('B10-환불명단누계', '첫 회차인데 회차 시트와 누계 시트가 다르다', tag);
+                }
+            }
         }
     }
     w.recomputeAll();

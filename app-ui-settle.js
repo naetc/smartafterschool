@@ -823,7 +823,7 @@ async function confirmAdjustSideEffects(touched, adjust) {
                `${changed.slice(0, 6).map(fmtRow).join('\n')}${changed.length > 6 ? `\n· … 외 ${changed.length - 6}건` : ''}\n\n` +
                `같은 학생의 지원금 예산을 함께 쓰기 때문이며, 금액 자체는 정상입니다(조정을 제때 했어도 같은 결과).\n\n`;
     }
-    msg += `※ 이 분기 서류(수납요구서·환불 이력서)를 이미 내셨다면 다음 [서류 발행] 때 정정 서류가 나갑니다. ` +
+    msg += `※ 이 분기 수납요구서를 이미 내셨다면 낼 돈이 바뀐 학생은 다음 [수납요구서 발행] 때 수강 변동 명단으로 나갑니다. ` +
            `교육비 청구서는 청구한 차수가 잠겨 있어 바뀌지 않습니다(풀었다면 다음 청구서에 정정분으로 실립니다).\n\n적용하시겠습니까?`;
     return window.showConfirm(msg);
 }

@@ -75,7 +75,7 @@ window.WELCOME_PHASES = [
     ['수강생', '엑셀 명단을 올리고, 요금이 다른 학생은 조정합니다', '잘못된 줄을 찾아 알려 줍니다'],
     ['지원 대상', '자유수강권 대상을 올립니다', '초3 지원금은 학년을 보고 적용합니다'],
     ['정산·환불', '환불이 생기면 사유를 고릅니다', '지원금을 나누고 환불액을 계산합니다'],
-    ['서류', '발행을 눌러 행정실에 냅니다', '엑셀 서류와 정정 서류를 만듭니다'],
+    ['서류', '발행을 눌러 행정실에 냅니다', '바뀐 학생·새 환불만 골라 서류를 만듭니다'],
 ];
 
 // ── 첫 화면 ─────────────────────────────────────────────────────────────
@@ -138,7 +138,7 @@ window.TOUR_STEPS = [
     { title: '서류 1 — 교육비 청구서', phase: 5, me: '<strong>차수마다</strong> 발행해 행정실에 냅니다. (지금 화면은 분기 합계입니다)', sys: '강사와 업체에 줄 <strong>수강료</strong>를 환불까지 반영해 계산합니다. 교재비는 들어가지 않습니다.', enter: () => tourTabs('#tabStep5Btn', tourSub('#v-inv')), view: '#v-inv .table-responsive' },
     { title: '서류 2 — 수납요구서', phase: 5, me: '분기마다 발행해 행정실에 냅니다.', sys: '학부모에게 받을 돈을 강좌와 항목(수강료·교재비)마다 나눕니다. 환불도 반영합니다.', enter: () => tourTabs('#tabStep5Btn', tourSub('#v-edu')), view: '#v-edu' },
     { title: '서류 3 — 환불 이력서', phase: 5, me: '수납요구서와 함께 냅니다. <strong>학부모에게 돌려줄 돈은 [자부담분]</strong>입니다.', sys: '환불한 돈이 초3 지원금, 자유수강권, 학부모 부담 중 어디서 나온 것인지 나눕니다.', enter: () => tourTabs('#tabStep5Btn', tourSub('#v-ref')) },
-    { title: '엑셀 파일로 받기', phase: 5, me: '오른쪽 위 <strong>[서류 발행]</strong>과 <strong>[1차수 청구서 발행]</strong>을 눌러 보세요.', sys: '엑셀 파일을 만듭니다. 수납요구서를 낸 뒤 금액이 바뀌었으면, 다음 [서류 발행] 때 정정 서류도 함께 만듭니다.', enter: () => tourTabs('#tabStep5Btn', tourSub('#v-iss')), spot: '#step5 button[onclick*="issueDocuments"]' },
+    { title: '엑셀 파일로 받기', phase: 5, me: '오른쪽 위 <strong>[수납요구서 발행]</strong>과 <strong>[1차수 청구서 발행]</strong>을 눌러 보세요. 환불이 있으면 <strong>[환불 명단 발행]</strong>도요.', sys: '엑셀 파일을 만듭니다. 수납요구서를 낸 뒤 추가·취소·금액 변경이 생기면 수강 변동 명단을, 환불은 아직 안 낸 것만 모아 환불 명단을 만듭니다.', enter: () => tourTabs('#tabStep5Btn', tourSub('#v-iss')), spot: '#btnIssueEnroll' },
     { title: '명단과 보고서', phase: 5, me: '필요한 것을 왼쪽에서 골라 받습니다.', sys: '수강 현황, 증빙 명단, 출석부, 보고서를 만듭니다.', enter: () => tourTabs('#tabStep6Btn', tourSub('#v-enr')) },
     { title: '이제 우리 학교로 시작해 보세요', text: '홈으로 가서 <strong>[1. 부서·강좌 설정]</strong>부터 우리 학교 것을 넣으면 됩니다.', enter: () => tourTabs(tourSub('#step4'), tourSub('#tStuDtl')) },
 ];

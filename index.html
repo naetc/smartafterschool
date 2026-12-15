@@ -483,16 +483,18 @@
 
         <div class="tab-pane fade" id="step5">
             <div class="d-flex justify-content-between align-items-start mb-2 flex-wrap gap-2">
-                <div><h5 class="fw-bold mb-0 text-dark"><i class="bi bi-send-check"></i> 에듀파인 제출 서류 발행</h5><span class="small text-muted">위쪽에서 고른 분기의 서류를 발행합니다. <strong>교육비 청구서는 차수마다</strong>, <strong>수납요구서 · 환불 이력서는 분기마다</strong> 냅니다. 아래 탭은 내용을 확인하는 화면이에요.</span></div>
+                <div><h5 class="fw-bold mb-0 text-dark"><i class="bi bi-send-check"></i> 에듀파인 제출 서류 발행</h5><span class="small text-muted">위쪽에서 고른 분기의 서류를 일이 생기는 순서대로 냅니다: <strong>수강이 확정되면 수납요구서</strong>, <strong>환불이 생기면 환불 명단</strong>, <strong>차수가 끝나면 청구서</strong>. 아래 탭은 내용을 확인하는 화면이에요.</span></div>
                 <div class="d-flex gap-2 flex-wrap">
+                    <button id="btnIssueEnroll" class="btn btn-primary fw-bold px-3" onclick="runExport(this, issueEnroll)" title="수납요구서와 수강현황 종합을 발행합니다. 이미 낸 뒤 추가·취소·금액 변경이 있으면 수강 변동 명단이 함께 나갑니다."><i class="bi bi-bank"></i> 수납요구서 발행</button>
+                    <button id="btnIssueRefund" class="btn btn-warning fw-bold px-3" onclick="runExport(this, issueRefund)" title="아직 환불 명단으로 내지 않은 환불만 모아 이번 회차 환불 명단을 발행합니다."><i class="bi bi-arrow-return-left"></i> 환불 명단 발행</button>
                     <button id="btnIssueInvoice" class="btn btn-outline-primary fw-bold px-3" onclick="runExport(this, issueInvoice).then(() => window.renderIssueStatus && window.renderIssueStatus())" title="다음 차수 교육비 청구서를 발행합니다. 발행하면 그 차수까지 잠깁니다."><i class="bi bi-receipt"></i> 청구서 발행</button>
-                    <button class="btn btn-primary fw-bold px-4" onclick="runExport(this, issueDocuments)" title="수납요구서·환불 이력서(바뀐 게 있으면 정정 서류 포함)를 발행합니다."><i class="bi bi-send-check"></i> 서류 발행</button>
                 </div>
             </div>
             <div id="issStatus" class="iss-status mb-2"></div>
             <div class="border rounded bg-light px-3 py-2 mb-3 small text-muted" style="line-height:1.7;">
-                <div><i class="bi bi-info-circle text-primary"></i> <strong class="text-dark">[N차수 청구서 발행]</strong>: 교육비 청구서 파일 1개(이번 청구 차수가 맨 앞, 나머지 차수와 분기 합산은 참고용 탭). <strong class="text-dark">발행하면 1~N차수가 잠깁니다</strong>(발행 = 마감). 잠긴 차수를 고치려 하면 풀지 묻고, 바뀐 금액은 다음 청구서에 <strong class="text-dark">이전 차수 정정분</strong>으로 실립니다.</div>
-                <div>· <strong class="text-dark">[서류 발행]</strong>: ① 수납요구서(총괄 + 학과·항목별) ② 환불 이력서(환불이 있을 때). 지난 발행 이후 금액이 바뀌었으면 ②에 <strong class="text-dark">정정 서류</strong>(정정 대조표 · 과오납 반환/추가 징수 · 수납요구서 정정 요약)가 함께 들어갑니다.</div>
+                <div><i class="bi bi-info-circle text-primary"></i> <strong class="text-dark">[수납요구서 발행]</strong>: 처음엔 수납요구서(총괄 + 학과·항목별)와 수강현황 종합. 그 뒤 추가·취소되거나 낼 돈이 바뀐 학생이 생기면 <strong class="text-dark">수강 변동 명단</strong>(바뀐 학생만, 이전 → 이후)과 수정본이 함께 나갑니다. 바뀐 학생이 없으면 다시 낼 필요가 없습니다.</div>
+                <div>· <strong class="text-dark">[환불 명단 발행]</strong>: 아직 내지 않은 환불만 모은 이번 회차 명단(합계 · 건별 · 예산별, 분기 누계는 참고 시트). 환불은 수납요구서를 다시 내지 않고 이 명단으로 돌려줍니다.</div>
+                <div>· <strong class="text-dark">[N차수 청구서 발행]</strong>: 교육비 청구서 파일 1개(이번 청구 차수가 맨 앞, 나머지 차수와 분기 합산은 참고용 탭). <strong class="text-dark">발행하면 1~N차수가 잠깁니다</strong>(발행 = 마감). 잠긴 차수를 고치려 하면 풀지 묻고, 바뀐 금액은 다음 청구서에 <strong class="text-dark">이전 차수 정정분</strong>으로 실립니다.</div>
                 <div>· 파일을 한꺼번에 여러 개 받으므로, 브라우저가 처음 한 번 "여러 파일 다운로드"를 물으면 <strong class="text-dark">허용</strong>을 눌러 주세요.</div>
             </div>
             <ul class="nav nav-tabs mb-3" role="tablist">
@@ -529,7 +531,7 @@
 
                 <div class="tab-pane fade" id="v-ref">
                     <div class="d-flex justify-content-between align-items-center mb-3">
-                        <div><h5 class="fw-bold mb-0 text-dark">환불 이력서</h5><span class="small text-muted">이번 분기에 발생한 모든 환불과 <strong>사유</strong>가 출력됩니다. 늘 분기 전체를 내고, 지난 발행 이후 달라진 것은 같은 파일 뒤쪽의 <strong>정정 서류</strong> 시트에 담깁니다.</span></div>
+                        <div><h5 class="fw-bold mb-0 text-dark">환불 이력서</h5><span class="small text-muted">이번 분기에 발생한 모든 환불과 <strong>사유</strong>입니다. [환불 명단 발행]은 이 중 아직 내지 않은 환불만 이번 회차로 냅니다.</span></div>
                         <span id="refSelCount" class="small text-muted"></span>
                     </div>
                     <div id="refIssueSummary" class="mb-2"></div>
@@ -538,12 +540,12 @@
 
                 <div class="tab-pane fade show active" id="v-iss">
                     <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                        <div><h5 class="fw-bold mb-0 text-dark">발행 이력</h5><span class="small text-muted">[청구서 발행]·[서류 발행]을 누를 때마다 서류에 찍힌 숫자를 그대로 기록합니다. 분기 서류는 숫자가 바뀌었을 때만 새로 발행되고(그 사유가 "변동 사유"에 남습니다), 청구서는 차수마다 한 번씩 발행됩니다.</span></div>
+                        <div><h5 class="fw-bold mb-0 text-dark">발행 이력</h5><span class="small text-muted">[수납요구서 발행]·[환불 명단 발행]·[청구서 발행]을 누를 때마다 서류에 찍힌 숫자를 그대로 기록합니다. 수납요구서는 바뀐 학생이 있을 때만, 환불 명단은 새 환불이 있을 때만, 청구서는 차수마다 한 번씩 발행됩니다.</span></div>
                         <button class="btn btn-outline-secondary btn-sm" onclick="window.recordCurrentAsIssued()" title="이 기능이 생기기 전에 이미 낸 분기(1~3분기 등)를, 지금 숫자 그대로 '낸 서류'로 등록합니다(청구서는 모든 차수, 등록하면 잠김). 파일은 만들지 않습니다."><i class="bi bi-journal-check"></i> 기존에 낸 서류 등록 (1~3분기용)</button>
                     </div>
                     <div class="border rounded bg-light px-3 py-2 mb-3 small text-muted" style="line-height:1.7;">
-                        <div><i class="bi bi-info-circle text-primary"></i> 파일 버튼을 누르면 그때 발행한 파일을 숫자 그대로 다시 받습니다. 정정이 포함된 발행은 <strong class="text-dark">[환불·정정]</strong> 파일에 그때의 정정 서류가 들어 있습니다.</div>
-                        <div>· 발행해 놓고 행정실에 내지 않았다면(결재 전에 틀린 걸 알았거나 반려됨) 가장 최근 발행의 <strong class="text-dark">[발행 취소]</strong>를 누르세요. 기록이 지워지고 그 앞 발행이 다시 기준이 됩니다. 청구서 발행을 취소하면 그 발행이 건 잠금도 풀립니다.</div>
+                        <div><i class="bi bi-info-circle text-primary"></i> 파일 버튼을 누르면 그때 발행한 파일을 숫자 그대로 다시 받습니다. 예전 [서류 발행] 때 정정이 포함된 발행은 <strong class="text-dark">[환불·정정]</strong> 파일에 그때의 정정 서류가 들어 있습니다.</div>
+                        <div>· 발행해 놓고 행정실에 내지 않았다면(결재 전에 틀린 걸 알았거나 반려됨) 그 서류(수납요구서·환불 명단 각각)의 가장 최근 발행에서 <strong class="text-dark">[발행 취소]</strong>를 누르세요. 기록이 지워지고 그 앞 발행이 다시 기준이 됩니다. 청구서 발행을 취소하면 그 발행이 건 잠금도 풀립니다.</div>
                         <div>· 기록은 지우지 않습니다. 되돌리기(작업 기록)로 편집을 취소해도 "그 서류를 냈다"는 기록은 남습니다.</div>
                     </div>
                     <div class="table-responsive" style="max-height: 600px; overflow-y: auto;"><table class="table table-sm table-bordered text-center bg-white align-middle" style="white-space:nowrap;"><thead class="table-light" style="position: sticky; top: 0; z-index: 2;"><tr><th>분기</th><th>구분</th><th>발행 시각</th><th title="직전 발행과 비교해 이 발행에 담긴 변경. 맨 위 노란 줄은 아직 발행하지 않은 변경입니다.">변동 사유</th><th>파일 다시 받기</th><th></th></tr></thead><tbody id="prev_iss"></tbody></table></div>

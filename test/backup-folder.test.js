@@ -4,11 +4,11 @@
    지켜야 할 성질
      K1 백업 폴더가 있고 허락돼 있으면 [백업]은 그 폴더에 쓰고, 내용은 복구가 읽는 백업과 같다.
         폴더가 없거나 허락이 없으면 예전처럼 다운로드로 받는다.
-     K2 [서류 발행](제출용)은 직후 자동 백업을 남긴다. [확인만]·튜토리얼은 남기지 않는다.
+     K2 [수납요구서 발행]·[환불 명단 발행](제출용)은 직후 자동 백업을 남긴다. [확인만]·튜토리얼은 남기지 않는다.
      K3 그날 처음 열 때 자동 백업은 하루 한 번뿐이다.
      K4 더 오래된 백업으로 복구할 때 [발행 기록 유지]면 지금 장부에만 있던 발행 기록이 남고,
-        그다음 [서류 발행]은 되돌린 만큼을 정정으로 낸다(이중 정정·누락 없음). [백업 파일 그대로]면 버린다.
-     K5 발행 뒤 금액이 바뀐 분기는 지금 고른 분기가 아니어도 모두 알린다.
+        그다음 [환불 명단 발행]은 되돌린 만큼(지워진 환불)을 정정으로 낸다(이중 정정·누락 없음). [백업 파일 그대로]면 버린다.
+     K5 발행 뒤 수강 변동·새 환불이 생긴 분기는 지금 고른 분기가 아니어도 모두 알린다.
      K7 (2026-12-02) 홈에 "고른 폴더 › 백업 폴더"와 마지막 백업 파일·개수를 보여 준다. 브라우저는 전체 경로를
         알려 주지 않으므로 고른 순간 위 폴더 이름을 기억한다. 그 전에 지정한 PC는 이름만 보이고 다시 고르는 법을 안내.
    ⚠ 브라우저 폴더 기능(showDirectoryPicker)만 가짜로 만들고, 나머지는 앱 함수를 그대로 부른다.
@@ -87,15 +87,17 @@ test('[K1] 백업 폴더가 있으면 그 폴더에, 없거나 허락이 없으�
 test('[K2] 서류 발행(제출용) 직후 자동 백업, 확인만·튜토리얼은 안 함', async () => {
     const w = world();
     const dir = fakeDir(); w.backupDir = dir; w.backupDirReady = true;
-    await w.issueDocuments();
+    await w.issueEnroll();
     const names = backupNames(dir);
     assert.equal(names.length, 1); assert.match(names[0], /_자동_서류발행\.json$/);
     assert.equal(JSON.parse(dir.files[names[0]]).issueLog.length, 1, '발행 기록이 담기지 않았다');
     refund(w, 4, '과학실험(A)');
-    w.answer = 'alt'; await w.issueDocuments();
+    w.answer = 'alt'; await w.issueEnroll();
     assert.equal(backupNames(dir).length, 1, '확인만인데 자동 백업했다');
-    w.SysSet.isSandbox = true; w.answer = 'ok'; await w.issueDocuments();
+    w.SysSet.isSandbox = true; w.answer = 'ok'; await w.issueRefund();
     assert.equal(backupNames(dir).length, 1, '튜토리얼인데 자동 백업했다');
+    w.SysSet.isSandbox = false; refund(w, 4, '영어(A)'); await w.issueRefund();
+    assert.equal(backupNames(dir).length, 2, '환불 명단 발행 뒤 자동 백업하지 않았다');
 });
 
 test('[K3] 그날 처음 열 때 자동 백업은 하루 한 번', async () => {
@@ -139,7 +141,7 @@ test('[K4] 오래된 백업으로 복구: [발행 기록 유지]면 발행 기�
     const w = world();
     const oldBackup = w.backupPayload();                    // ① 발행 전 백업
     refund(w, 4, '과학실험(A)');
-    await w.issueDocuments();                                // ② 환불 → 발행(기록 1)
+    await w.issueRefund();                                   // ② 환불 → 환불 명단 발행(기록 1)
     assert.equal(w.issueLog.length, 1);
 
     w.answer = 'ok';
@@ -150,21 +152,22 @@ test('[K4] 오래된 백업으로 복구: [발행 기록 유지]면 발행 기�
     w.answer = 'alt';
     assert.equal(JSON.parse(await restoreInto(w, oldBackup)).issueLog.length, 0, '[백업 파일 그대로]인데 발행 기록이 남았다');
 
-    // 유지한 장부를 다시 열고 발행하면: 기준은 ②, 지금은 환불 없음 → '지워진 환불' 정정
+    // 유지한 장부를 다시 열고 환불 명단을 내면: 기준은 ②, 지금은 환불 없음 → '지워진 환불' 정정
     const d = JSON.parse(raw);
     const w2 = world();
     w2.applyLoadedData(d); w2.issueLog = d.issueLog; w2.commitState(() => {});
+    w2.answer = 'ok';
     const dl = []; w2.XL.download = (m, n) => { dl.push({ n, m }); return Promise.resolve(); };
-    await w2.issueDocuments();
-    const ref = dl.find(x => /정정서류/.test(x.n));
-    assert.ok(ref, '되돌린 만큼의 정정 서류가 없다');
-    assert.ok(ref.m.sheets.find(s => s.name === '새 환불·취소').rows.some(r => r['구분'] === '지워진 환불'));
+    await w2.issueRefund();
+    const ref = dl.find(x => /환불명단/.test(x.n));
+    assert.ok(ref, '되돌린 만큼의 정정이 담긴 환불 명단이 없다');
+    assert.ok(ref.m.sheets.find(s => s.name === '정정').rows.some(r => r['강좌명'] === '과학실험(A)'));
 });
 
 test('[K5] 발행 뒤 금액이 바뀐 분기는 지금 고른 분기가 아니어도 모두 알린다', async () => {
     const w = world();
-    w.gQ = 3; await w.issueDocuments();
-    w.gQ = 4; await w.issueDocuments();
+    w.gQ = 3; await w.issueEnroll();
+    w.gQ = 4; await w.issueEnroll();
     assert.equal(w.pendingIssueQuarters().length, 0);
     refund(w, 3, '영어(A)');
     assert.deepEqual(w.pendingIssueQuarters().map(p => p.q).join(), '3');
@@ -172,7 +175,8 @@ test('[K5] 발행 뒤 금액이 바뀐 분기는 지금 고른 분기가 아니�
     let html = '';
     w.$ = id => (id === 'issStatus' ? { set innerHTML(v) { html = v; }, get innerHTML() { return html; } } : null);
     w.renderIssueStatus();
-    assert.match(html, /3분기도 마지막 발행/);
+    assert.match(html, /3분기에 아직 안 낸 것: 수강 변동/);
+    assert.match(html, /안 낸 환불 1건/);
 });
 
 test('[K0] 폴더를 고르면 그 안에 방과후스마트정산시스템 폴더를 만들어 쓴다(이미 그 폴더면 그대로)', async () => {

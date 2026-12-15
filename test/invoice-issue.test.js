@@ -228,9 +228,9 @@ test('[V5] [발행 취소]: 가장 최근 청구서만, 그 발행이 건 잠금
     assert.equal(w.issueLog.length, 1);
     assert.equal(closedKeys(w), '4_0', '취소한 발행이 건 잠금(2차수)이 남았다');
     assert.equal(w.nextInvoiceSess(4), 2);
-    // 분기 서류(SET) 발행은 청구서 취소 가능 여부와 상관없다
-    w.downloads = []; await w.issueDocuments();
-    assert.equal(w.canCancelIssue(r1), true, '분기 서류 발행이 청구서 취소를 막았다');
+    // 수납요구서(SET) 발행은 청구서 취소 가능 여부와 상관없다
+    w.downloads = []; await w.issueEnroll();
+    assert.equal(w.canCancelIssue(r1), true, '수납요구서 발행이 청구서 취소를 막았다');
 });
 
 test('[V6] 다 청구한 분기의 정정분: 다음 분기가 있으면 거기 싣고, 4분기면 정정 청구서', async () => {
@@ -262,9 +262,10 @@ test('[V6] 다 청구한 분기의 정정분: 다음 분기가 있으면 거기 
 
 test('[V7] 예전 방식 기록(분기 서류 파일에 차수별 청구서)은 차수마다 청구한 것으로 본다', async () => {
     const w = caseWorld();
-    const set = w.buildIssueSet(4);
-    set.files.push({ doc: 'INVOICE', file: 'x.xlsx', sheets: w.invoiceModel(4).sheets });
-    w.recordIssueSet(set);
+    // v261201a~e [서류 발행] 모양: 쪽 구분 없는 SET에 수납요구서와 청구서
+    w.recordIssueSet({ q: 4, cur: w.issueSnapshot(4), base: null, corr: null, files: [
+        { doc: 'EDU', file: 'e.xlsx', sheets: w.eduModel(4).sheets },
+        { doc: 'INVOICE', file: 'x.xlsx', sheets: w.invoiceModel(4).sheets }] });
     assert.equal(w.billedSessions(4).join(), '1,2,3');
     assert.equal(w.nextInvoiceSess(4), 0);
     assert.equal(w.pendingInvoiceCorrections(4).length, 0);
