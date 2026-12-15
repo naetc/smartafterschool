@@ -88,12 +88,15 @@ test('[학생 콘솔 환불] 잠긴 차수에서 상계를 골라도 상계로 �
     assert.ok(w.isRefundOffset(3, w.cUid), '상계를 골랐는데 이월로 저장됐다');
 });
 
-test('[학생 콘솔 개별공제] 잠긴 강좌에서도 고른 예외 순서로 저장된다', async () => {
-    const w = world(); lockAll(w);
-    setForm(w, { c_rule_cho3: 'B,T', c_rule_free: 'T' });
-    await w.saveConsoleRule();
-    assert.equal(w.E[0].overrideCho3, 'B,T');
-    assert.equal(w.E[0].overrideFree, 'T');
+// 2026-12-15: 개별공제는 새로 걸지 않는다(사용자 결정 A안). 예전에 걸어 둔 설정은 이력의 [해제]로만 지운다.
+test('[학생 콘솔 개별공제 해제] 잠긴 강좌에서도 예전 설정을 해제하면 기본값으로 돌아간다', async () => {
+    const w = world();
+    w.commitState(() => { w.E[0].overrideCho3 = 'B,T'; w.E[0].overrideFree = 'T'; w.E[0].adjusts.push({ title: '[예외설정] 초3:교재비우선', amtT: 0, amtB: 0 }); });
+    lockAll(w);
+    await w.delConsoleHist('adj', 0);
+    assert.equal(w.E[0].overrideCho3, null);
+    assert.equal(w.E[0].overrideFree, null);
+    assert.equal(w.E[0].adjusts.length, 0);
 });
 
 test('[학생 콘솔 조정] 잠긴 강좌에서도 입력한 조정액이 저장된다', async () => {

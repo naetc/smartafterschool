@@ -109,6 +109,9 @@ window.homeStepStatus = function(q) {
         acts2.push(act('homonym', '동명이인', 'info', `${homonyms.length}쌍 — 이름이 같고 학적이 다른 서로 다른 학생입니다`,
             homonyms.map(([nm, m]) => ({ name: nm, tags: [homonymTag()].concat([...m.values()].map(e => tag(dsp(e)))) }))));
     }
+    // 💡 [2026-12-15] 요금 조정은 2스텝 일이다(수납요구서를 내기 전에 정한다). 예전 개별공제 표시줄([예외설정])은 세지 않는다.
+    const nAdj2 = E.reduce((a, e) => a + (e.adjusts || []).filter(x => !String(x.title || '').includes('[예외설정]')).length, 0);
+    if (real.length) acts2.push(act('adj', '요금 조정', 'info', `조정 ${nAdj2}건 — 요금이 다른 학생은 수납요구서를 내기 전에 이름·강좌명을 눌러 정합니다`));
     push(2, '수강생', acts2);
 
     // 3. 자유수강권·초3
@@ -145,16 +148,16 @@ window.homeStepStatus = function(q) {
     if (real.length) acts3.push(act('cho3', '초3 지원', 'info', `${cho3.size}명 (학년으로 자동 지정)`));
     push(3, '지원 대상', acts3, real.length ? {} : { state: 'todo', badge: '미등록' });
 
-    // 4. 정산·예외 — 환불·조정은 분기 내내 생기고, 아직 입력 안 한 게 있는지는 시스템이 모른다 → 숫자만
-    const nRef = E.reduce((a, e) => a + (e.refunds || []).length, 0), nAdj = E.reduce((a, e) => a + (e.adjusts || []).length, 0);
+    // 4. 정산·환불 — 환불은 분기 내내 생기고, 아직 입력 안 한 게 있는지는 시스템이 모른다 → 숫자만
+    const nRef = E.reduce((a, e) => a + (e.refunds || []).length, 0);
     const over = (typeof window.getBudgetOverruns === 'function' ? window.getBudgetOverruns() : []).filter(o => (o.quarters || []).includes(q));
     const overBy = new Map(); over.forEach(o => overBy.set(o.nm, (overBy.get(o.nm) || 0) + (o.over || 0)));
     const acts4 = [];
     if (real.length) acts4.push(act('budget', '지원금 한도', overBy.size ? 'warn' : 'done',
         overBy.size ? `한도를 넘긴 학생 ${overBy.size}명 — 이대로 내면 과다 청구` : '한도를 넘긴 학생 없음',
         [...overBy].map(([nm, amt]) => ({ name: nm, tags: hTag(nm).concat([tag(`한도 초과${amt ? ' ' + window.fmt(amt) + '원' : ''}`, 'warn')]) }))));
-    acts4.push(act('exc', '환불·조정', 'info', `환불 ${nRef}건 · 조정 ${nAdj}건`));
-    push(4, '정산·환불·조정', acts4, overBy.size ? {} : { state: 'info', badge: '이상없음' });
+    acts4.push(act('exc', '환불', 'info', `환불 ${nRef}건`));
+    push(4, '정산·환불', acts4, overBy.size ? {} : { state: 'info', badge: '이상없음' });
 
     // 5. 서류 발행 — 수납요구서(수강 확정·변동) · 환불 명단(회차) · 차수별 청구서 (2026-12-15 두 쪽으로)
     const sess = typeof window.invoiceSessionNos === 'function' ? window.invoiceSessionNos(q) : [];

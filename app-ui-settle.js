@@ -18,6 +18,39 @@ window.isFullyLocked = function(q, cName) {
 //      개별공제는 첫 차수의 교재비 지원까지 바꾸는데 그 차수가 잠긴 채 재생돼, 분기 청구액은 줄었는데 차수별 청구서와
 //      정정분에는 빠지지 않았다(과다 청구). 어느 차수가 바뀌는지 미리 짐작하지 않는다 — 짐작이 엔진과 어긋나면 조용히 틀린다.
 window.unlockForEdit = function(q, cName, what) { return window.askUnlock(q, 0, what); };
+
+// 💡 [2026-12-15] 조정은 2스텝, 환불은 4스텝(사용자 결정, 헌법 제6조).
+//    조정 = 수납요구서를 내기 전에 강좌값·학생별 요금을 정하는 일, 환불 = 낸 뒤 돌려주는 일이다.
+//    학생 창·강좌 창은 어느 화면에서 열든 같은 창이라, 지금 열린 스텝으로 무엇을 보여 줄지 정한다(2스텝 → 조정, 그 밖 → 환불).
+window.consoleWork = () => { const el = document.getElementById('step2'); return (el && el.classList && typeof el.classList.contains === 'function' && el.classList.contains('active')) ? 'ADJ' : 'REF'; };
+// 그 학생·강좌가 이미 낸 수납요구서에 실렸으면 그 발행 기록을 돌려준다. 낸 뒤에 추가된 학생은 아직 안 실렸으므로
+// 조정할 수 있다(다음 [수납요구서 발행]의 수강 변동 명단에 그 요금으로 나간다). 스냅샷이 없는 예전 기록은 분기 전체를 실린 것으로 본다.
+window.adjustIssuedRec = function(e) {
+    if (!e || typeof window.latestIssueFor !== 'function') return null;
+    const r = window.latestIssueFor(e.q, 'ENR');
+    if (!r) return null;
+    if (!r.snap || !Array.isArray(r.snap.rows)) return r;
+    const id = window.uid(e.g, e.b, e.n, e.name);
+    return r.snap.rows.some(row => Array.isArray(row) && row[0] === id && row[1] === e.course) ? r : null;
+};
+const issuedDay = r => { const a = [].concat(r.at || [])[0]; return a ? String(a).slice(5, 10).replace('-', '.') : ''; };
+window.adjustBlockedText = function(e, r) {
+    return `${e.q}분기 수납요구서를 이미 냈습니다${issuedDay(r) ? `(${issuedDay(r)} 발행)` : ''}. 조정은 수납요구서를 내기 전에 요금을 정하는 기능이라, 이미 실린 학생은 조정할 수 없습니다.\n\n` +
+        `· 학부모에게 돌려줄 돈이면 → 4스텝에서 [환불]로 처리하세요.\n` +
+        `· 수납요구서를 잘못 냈다면 → 5스텝 [발행 이력]에서 그 발행을 [발행 취소]한 뒤 조정하세요.`;
+};
+// 창 안의 [N스텝으로 가기]: 열린 창을 닫고 그 스텝으로 간다.
+window.goStepFromModal = function(n) {
+    [window.mdlConsole, window.mdlCrsSummary].forEach(m => { if (m && typeof m.hide === 'function') m.hide(); });
+    if (typeof window.goStep === 'function') window.goStep(n);
+};
+// 조정 작업 앞에서 부른다. 막을 등록이 있으면 알리고 false.
+window.guardAdjust = async function(enrollments) {
+    const hit = enrollments.map(e => ({ e, r: window.adjustIssuedRec(e) })).find(x => x.r);
+    if (!hit) return true;
+    await window.showAlert(`🔒 ${window.adjustBlockedText(hit.e, hit.r)}`);
+    return false;
+};
 // 환불을 넣거나 지울 때 풀 가장 앞 차수: 개시전(전액)은 첫 차수, 포기·일할은 그 차수. 단, **더 앞 차수의 청구액이 바뀌면 그 차수부터.**
 //   edits: [{ e, refunds }] — 고칠 등록과 '고친 뒤'의 환불 목록(일괄 환불은 여러 명).
 //   💡 [2026-12-10] 예전에는 작업 종류만 보고 정해서, 앞 차수 금액이 바뀌어도 그 차수가 잠긴 채 옛 금액을 재생했다.
@@ -606,9 +639,13 @@ window.renderConsole = function() {
     
     const fmtRef = (val) => val === 0 ? '0' : `-${window.fmt(val)}`;
 
+    // 💡 [2026-12-15] 지운다 = 그 작업을 하는 것. 조정 기록은 2스텝, 환불 기록은 4스텝에서만 지운다(다른 쪽은 보기만).
+    const work = window.consoleWork();
+    const delBtn = (kind, i, idx, label) => (kind === 'adj') === (work === 'ADJ')
+        ? `<button class="btn btn-sm btn-outline-danger py-0 px-1" onclick="window.cActiveEIdx=${i}; window.delConsoleHist('${kind}', ${idx});" title="${label || '삭제'}">${label ? label : '<i class="bi bi-x"></i>'}</button>`
+        : `<span class="text-muted small" title="${kind === 'adj' ? '조정 기록은 2스텝(수강생 관리)에서 지웁니다' : '환불 기록은 4스텝(정산 확인 및 환불)에서 지웁니다'}">${kind === 'adj' ? '2스텝' : '4스텝'}</span>`;
     window.cEnrolls.forEach(i => {
         const e = window.E[i]; 
-        const dis = '';   // 잠겨 있어도 누를 수 있다 — 누르면 풀지 묻는다(delConsoleHist)
 
         e.adjusts.forEach((a, idx) => { 
             histCnt++; 
@@ -616,12 +653,13 @@ window.renderConsole = function() {
             let displayTitle = a.title;
             if (a.title.includes('[예외설정]')) { typeBadge = `<span class="badge bg-primary text-white border border-primary">개별공제</span>`; displayTitle = a.title.replace('[예외설정]', '').trim(); }
             const tdM = is3D ? `<td>${window.fmt(a.amtM||0)}</td>` : '';
-            timelineHtml += `<tr><td class="text-start ps-2">${window.escHtml(e.course)}</td><td>${typeBadge}</td><td class="text-start">${displayTitle}</td><td>${window.fmt(a.amtT)}</td><td>${window.fmt(a.amtB)}</td>${tdM}<td class="no-print"><button class="btn btn-sm btn-outline-danger py-0 px-1" onclick="window.cActiveEIdx=${i}; window.delConsoleHist('adj', ${idx});" ${dis} title="해당 강좌 타겟팅 후 삭제"><i class="bi bi-x"></i></button></td></tr>`; 
+            const isRule = a.title.includes('[예외설정]');
+            timelineHtml += `<tr><td class="text-start ps-2">${window.escHtml(e.course)}</td><td>${typeBadge}</td><td class="text-start">${displayTitle}${isRule ? '<div class="small text-muted">예전 기능으로 걸어 둔 설정입니다. 새로 걸 수는 없고, 해제하면 학교 기본 순서로 계산합니다.</div>' : ''}</td><td>${window.fmt(a.amtT)}</td><td>${window.fmt(a.amtB)}</td>${tdM}<td class="no-print">${delBtn('adj', i, idx, isRule ? '해제' : '')}</td></tr>`; 
         });
         e.refunds.forEach((r, idx) => { 
             histCnt++; 
             const tdM = is3D ? `<td class="text-danger">${fmtRef(r.rm||0)}</td>` : '';
-            timelineHtml += `<tr><td class="text-start ps-2">${window.escHtml(e.course)}</td><td><span class="badge bg-danger text-white">환불</span></td><td class="text-start">${window.refTyName(r)}</td><td class="text-danger">${fmtRef(r.rt)}</td><td class="text-danger">${fmtRef(r.rb)}</td>${tdM}<td class="no-print"><button class="btn btn-sm btn-outline-danger py-0 px-1" onclick="window.cActiveEIdx=${i}; window.delConsoleHist('ref', ${idx});" ${dis} title="해당 강좌 타겟팅 후 삭제"><i class="bi bi-x"></i></button></td></tr>`;
+            timelineHtml += `<tr><td class="text-start ps-2">${window.escHtml(e.course)}</td><td><span class="badge bg-danger text-white">환불</span></td><td class="text-start">${window.refTyName(r)}</td><td class="text-danger">${fmtRef(r.rt)}</td><td class="text-danger">${fmtRef(r.rb)}</td>${tdM}<td class="no-print">${delBtn('ref', i, idx)}</td></tr>`;
         });
     });
     if(!histCnt) timelineHtml += `<tr><td colspan="${is3D?7:6}" class="text-muted py-3">금액 변동 이력이 없습니다.</td></tr>`;
@@ -641,72 +679,57 @@ window.renderConsole = function() {
     let hAction = `<h6 class="fw-bold text-dark border-bottom pb-2 d-flex justify-content-between align-items-center"><span><i class="bi bi-crosshair text-primary"></i> 제어 대상: <span class="text-primary">${window.escHtml(e.course)}</span></span>${lockBadge}</h6>`;
     
     const adjM_Input = is3D ? `<input type="number" id="c_adj_m" class="form-control form-control-sm text-end border-success text-success fw-bold" placeholder="재료비 증감" ${disPanel}>` : '';
-    hAction += `<div class="card mb-2 border-warning no-print"><div class="card-header bg-warning bg-opacity-10 py-1 fw-bold small text-dark">✍️ 1. 강좌 요금 조정</div><div class="card-body p-2"><input type="text" id="c_adj_title" class="form-control form-control-sm mb-1" placeholder="조정 사유 (예: 교재 있음)" ${disPanel}><div class="d-flex gap-1 mb-2"><input type="number" id="c_adj_t" class="form-control form-control-sm text-end" placeholder="수강료 증감" ${disPanel}><input type="number" id="c_adj_b" class="form-control form-control-sm text-end" placeholder="교재비 증감" ${disPanel}>${adjM_Input}</div><button class="btn btn-warning btn-sm w-100 fw-bold shadow-sm" onclick="window.addConsoleAdj()" ${disPanel}>조정액 반영</button></div></div>`;
+    const adjCard = `<div class="card mb-2 border-warning no-print"><div class="card-header bg-warning bg-opacity-10 py-1 fw-bold small text-dark">✍️ 강좌 요금 조정</div><div class="card-body p-2"><input type="text" id="c_adj_title" class="form-control form-control-sm mb-1" placeholder="조정 사유 (예: 교재 있음)" ${disPanel}><div class="d-flex gap-1 mb-2"><input type="number" id="c_adj_t" class="form-control form-control-sm text-end" placeholder="수강료 증감" ${disPanel}><input type="number" id="c_adj_b" class="form-control form-control-sm text-end" placeholder="교재비 증감" ${disPanel}>${adjM_Input}</div><button class="btn btn-warning btn-sm w-100 fw-bold shadow-sm" onclick="window.addConsoleAdj()" ${disPanel}>조정액 반영</button></div></div>`;
     
-    // 💡 [2026-12-09] 휴강(0시수) 차수는 환불할 수업이 없어 고르지 못하게 둔다(번호는 그대로 — 잠금·청구서와 같은 순번)
-    const options = window.mhArrOf(base.mh).map((h,idx)=> {
-        const isSessLocked = window.SysSet.closedSess && window.SysSet.closedSess[`${q}_${idx}`];
-        if (h === 0) return `<option value="${idx}" disabled>${idx+1}차수 (휴강)</option>`;
-        return `<option value="${idx}">${idx+1}차수 환불 ${isSessLocked ? '(🔒잠김 — 승인하면 풀지 묻습니다)' : ''}</option>`;
-    }).join('');
-    
-    // 💡 [2026-11-25] 환불 승인 전에 돌아온 지원금 처리 방식을 고른다(학생·분기 단위, 제6조 3의2).
-    //    기본 선택값은 이 학생의 이번 분기 지정 상태. 아래 미리보기가 두 방식의 결과를 나란히 보여 준다.
-    const offNow = window.isRefundOffset(q, window.cUid);
-    const refModeHtml = `<div class="border-top pt-1 mt-1 mb-2"><label class="small text-muted mb-1">돌아온 지원금 처리 <span class="text-secondary">(이 학생의 ${q}분기 환불 전체에 적용)</span></label>
-        <div class="d-flex flex-wrap gap-2 small">
-            <label class="d-flex align-items-center gap-1"><input type="radio" class="form-check-input mt-0" name="c_ref_mode" value="carry" ${offNow ? '' : 'checked'} onchange="window.previewConsoleRefMode()" ${disPanel}> 다음 분기로 이월</label>
-            <label class="d-flex align-items-center gap-1"><input type="radio" class="form-check-input mt-0" name="c_ref_mode" value="offset" ${offNow ? 'checked' : ''} onchange="window.previewConsoleRefMode()" ${disPanel}> 이번 분기에 상계${q >= 4 ? ' <span class="text-danger">(4분기는 이월하면 소멸)</span>' : ''}</label>
-        </div>
-        <div id="c_ref_mode_preview" class="small text-muted mt-1"></div></div>`;
-    const refM_Input = is3D ? `<input type="number" id="c_ref_bk_amt_m" class="form-control form-control-sm d-none border-success text-success fw-bold" placeholder="재료비 환불" oninput="window.previewConsoleRef()" ${disPanel}>` : '';
-    hAction += `<div class="card mb-2 border-danger no-print"><div class="card-header bg-danger bg-opacity-10 py-1 fw-bold small text-dark">💸 2. 환불 처리</div><div class="card-body p-2"><select id="c_ref_ty" class="form-select form-select-sm mb-1" onchange="window.toggleRefInputs(); window.previewConsoleRef();" ${disPanel}><option value="BEFORE">개시전(전액환불)</option><option value="DISEASE">일할계산</option><option value="STUDENT">포기(구간합산)</option></select><div class="d-flex gap-1 mb-1"><select id="c_ref_idx" class="form-select form-select-sm w-50" onchange="window.updateConsoleRefHours(); window.previewConsoleRef();" ${disPanel}>${options}</select><select id="c_ref_ah" class="form-select form-select-sm w-50" onchange="window.previewConsoleRef()" ${disPanel}></select></div><div class="border-top pt-1 mt-1 mb-2"><label class="small text-muted mb-1">교재/재료비 반환 옵션</label><select id="c_ref_bk_ty" class="form-select form-select-sm mb-1" onchange="window.toggleRefInputs(); window.previewConsoleRef();" ${disPanel}><option value="NONE">반환 안함</option><option value="FULL">분기 전액 반환</option><option value="MANUAL">수동 금액 입력</option></select><div class="d-flex gap-1"><input type="number" id="c_ref_bk_amt" class="form-control form-control-sm d-none" placeholder="교재비 환불" oninput="window.previewConsoleRef()" ${disPanel}>${refM_Input}</div></div><div id="c_ref_preview" class="text-center small fw-bold text-danger mb-1 bg-light rounded py-1">예상: 수강료 0 / 교재비 0</div>${refModeHtml}<button class="btn btn-danger btn-sm w-100 fw-bold shadow-sm" onclick="window.addConsoleRef()" ${disPanel}>환불 승인</button></div></div>`;
 
-    // 💡 [2026-11-25, 제6조 3의2] 환불 지원금 처리 방식 — 강좌가 아니라 '이 학생의 이번 분기' 단위.
-    //    이 분기에 환불이 한 건이라도 있을 때만 보인다.
-    const hasRefundThisQ = window.cEnrolls.some(i => (window.E[i].refunds || []).length > 0);
-    if (hasRefundThisQ) {
-        const isOff = window.isRefundOffset(q, window.cUid);
-        const q4Hint = (q >= 4 && !isOff) ? `<div class="small text-danger mb-1">4분기는 이월할 다음 분기가 없어, 이월로 두면 환불로 돌아온 지원금이 소멸합니다.</div>` : '';
-        hAction += `<div class="card mb-2 border-info no-print"><div class="card-header bg-info bg-opacity-10 py-1 fw-bold small text-dark">💱 환불 지원금 처리 — ${q}분기 이 학생 전체</div><div class="card-body p-2">
-            <div class="small mb-1">현재: ${isOff ? '<span class="badge bg-info text-dark">상계</span> 이번 분기의 남은 자부담에 먼저 씀' : '<span class="badge bg-secondary">이월</span> 다음 분기 잔액으로 넘김(기본)'}</div>
-            ${q4Hint}
-            <div class="small text-muted mb-2">상계: 돌아온 지원금을 이 학생의 ${q}분기 남은 자부담(다른 강좌, 환불 강좌에 남은 교재비 등)에 바로 씁니다. 바꾸기 전에 바뀌는 금액을 먼저 보여 드립니다.</div>
-            <button class="btn btn-outline-info btn-sm w-100 fw-bold text-dark" onclick="window.toggleRefundOffset()">${isOff ? '이월로 되돌리기' : '이번 분기에 상계하기'}</button>
-        </div></div>`;
+    // 💡 [2026-12-15] 2스텝에서 열면 조정, 그 밖에서 열면 환불(consoleWork). 개별공제는 새로 걸지 않는다 —
+    //    이월/상계가 생기기 전, 학기 중간에 시작하는 학교를 위해 만든 기능이라(사용자 결정 A안) 예전에 걸어 둔 것만
+    //    계산에 남기고, 위 이력에서 [해제]할 수 있다(헌법 제3조).
+
+    const goCard = (n, text) => `<div class="alert alert-light border small py-2 px-2 mb-2 no-print d-flex align-items-center justify-content-between gap-2"><span>${text}</span><button class="btn btn-sm btn-outline-secondary py-0 text-nowrap" onclick="window.goStepFromModal(${n})">${n}스텝으로 가기</button></div>`;
+    if (work === 'ADJ') {
+        const issuedRec = window.adjustIssuedRec(e);
+        hAction += issuedRec
+            ? `<div class="card mb-2 border-secondary no-print"><div class="card-header bg-light py-1 fw-bold small text-dark"><i class="bi bi-lock-fill"></i> 요금 조정 — 수납요구서를 낸 뒤라 할 수 없음</div><div class="card-body p-2 small" style="word-break:keep-all;">${window.escHtml(window.adjustBlockedText(e, issuedRec)).replace(/\n/g, '<br>')}</div></div>`
+            : adjCard;
+        hAction += goCard(4, '환불은 <b>4스텝(정산 확인 및 환불)</b>에서 합니다.');
+    } else {
+        // 💡 [2026-12-09] 휴강(0시수) 차수는 환불할 수업이 없어 고르지 못하게 둔다(번호는 그대로 — 잠금·청구서와 같은 순번)
+        const options = window.mhArrOf(base.mh).map((h,idx)=> {
+            const isSessLocked = window.SysSet.closedSess && window.SysSet.closedSess[`${q}_${idx}`];
+            if (h === 0) return `<option value="${idx}" disabled>${idx+1}차수 (휴강)</option>`;
+            return `<option value="${idx}">${idx+1}차수 환불 ${isSessLocked ? '(🔒잠김 — 승인하면 풀지 묻습니다)' : ''}</option>`;
+        }).join('');
+        
+        // 💡 [2026-11-25] 환불 승인 전에 돌아온 지원금 처리 방식을 고른다(학생·분기 단위, 제6조 3의2).
+        //    기본 선택값은 이 학생의 이번 분기 지정 상태. 아래 미리보기가 두 방식의 결과를 나란히 보여 준다.
+        const offNow = window.isRefundOffset(q, window.cUid);
+        const refModeHtml = `<div class="border-top pt-1 mt-1 mb-2"><label class="small text-muted mb-1">돌아온 지원금 처리 <span class="text-secondary">(이 학생의 ${q}분기 환불 전체에 적용)</span></label>
+            <div class="d-flex flex-wrap gap-2 small">
+                <label class="d-flex align-items-center gap-1"><input type="radio" class="form-check-input mt-0" name="c_ref_mode" value="carry" ${offNow ? '' : 'checked'} onchange="window.previewConsoleRefMode()" ${disPanel}> 다음 분기로 이월</label>
+                <label class="d-flex align-items-center gap-1"><input type="radio" class="form-check-input mt-0" name="c_ref_mode" value="offset" ${offNow ? 'checked' : ''} onchange="window.previewConsoleRefMode()" ${disPanel}> 이번 분기에 상계${q >= 4 ? ' <span class="text-danger">(4분기는 이월하면 소멸)</span>' : ''}</label>
+            </div>
+            <div id="c_ref_mode_preview" class="small text-muted mt-1"></div></div>`;
+        const refM_Input = is3D ? `<input type="number" id="c_ref_bk_amt_m" class="form-control form-control-sm d-none border-success text-success fw-bold" placeholder="재료비 환불" oninput="window.previewConsoleRef()" ${disPanel}>` : '';
+        hAction += `<div class="card mb-2 border-danger no-print"><div class="card-header bg-danger bg-opacity-10 py-1 fw-bold small text-dark">💸 환불 처리</div><div class="card-body p-2"><select id="c_ref_ty" class="form-select form-select-sm mb-1" onchange="window.toggleRefInputs(); window.previewConsoleRef();" ${disPanel}><option value="BEFORE">개시전(전액환불)</option><option value="DISEASE">일할계산</option><option value="STUDENT">포기(구간합산)</option></select><div class="d-flex gap-1 mb-1"><select id="c_ref_idx" class="form-select form-select-sm w-50" onchange="window.updateConsoleRefHours(); window.previewConsoleRef();" ${disPanel}>${options}</select><select id="c_ref_ah" class="form-select form-select-sm w-50" onchange="window.previewConsoleRef()" ${disPanel}></select></div><div class="border-top pt-1 mt-1 mb-2"><label class="small text-muted mb-1">교재/재료비 반환 옵션</label><select id="c_ref_bk_ty" class="form-select form-select-sm mb-1" onchange="window.toggleRefInputs(); window.previewConsoleRef();" ${disPanel}><option value="NONE">반환 안함</option><option value="FULL">분기 전액 반환</option><option value="MANUAL">수동 금액 입력</option></select><div class="d-flex gap-1"><input type="number" id="c_ref_bk_amt" class="form-control form-control-sm d-none" placeholder="교재비 환불" oninput="window.previewConsoleRef()" ${disPanel}>${refM_Input}</div></div><div id="c_ref_preview" class="text-center small fw-bold text-danger mb-1 bg-light rounded py-1">예상: 수강료 0 / 교재비 0</div>${refModeHtml}<button class="btn btn-danger btn-sm w-100 fw-bold shadow-sm" onclick="window.addConsoleRef()" ${disPanel}>환불 승인</button></div></div>`;
+
+        // 💡 [2026-11-25, 제6조 3의2] 환불 지원금 처리 방식 — 강좌가 아니라 '이 학생의 이번 분기' 단위.
+        //    이 분기에 환불이 한 건이라도 있을 때만 보인다.
+        const hasRefundThisQ = window.cEnrolls.some(i => (window.E[i].refunds || []).length > 0);
+        if (hasRefundThisQ) {
+            const isOff = window.isRefundOffset(q, window.cUid);
+            const q4Hint = (q >= 4 && !isOff) ? `<div class="small text-danger mb-1">4분기는 이월할 다음 분기가 없어, 이월로 두면 환불로 돌아온 지원금이 소멸합니다.</div>` : '';
+            hAction += `<div class="card mb-2 border-info no-print"><div class="card-header bg-info bg-opacity-10 py-1 fw-bold small text-dark">💱 환불 지원금 처리 — ${q}분기 이 학생 전체</div><div class="card-body p-2">
+                <div class="small mb-1">현재: ${isOff ? '<span class="badge bg-info text-dark">상계</span> 이번 분기의 남은 자부담에 먼저 씀' : '<span class="badge bg-secondary">이월</span> 다음 분기 잔액으로 넘김(기본)'}</div>
+                ${q4Hint}
+                <div class="small text-muted mb-2">상계: 돌아온 지원금을 이 학생의 ${q}분기 남은 자부담(다른 강좌, 환불 강좌에 남은 교재비 등)에 바로 씁니다. 바꾸기 전에 바뀌는 금액을 먼저 보여 드립니다.</div>
+                <button class="btn btn-outline-info btn-sm w-100 fw-bold text-dark" onclick="window.toggleRefundOffset()">${isOff ? '이월로 되돌리기' : '이번 분기에 상계하기'}</button>
+            </div></div>`;
+        }
+
+        hAction += goCard(2, '요금 조정은 <b>2스텝(수강생 관리)</b>에서, 수납요구서를 내기 전에 합니다.');
     }
 
-// 💡 3. 개별공제 설정 (공제 방식 추가)
-    const curD = e.overrideDeductMode || ''; // 추가된 부분: 학생 개인의 공제방식
-    const curC = e.overrideCho3 || ''; 
-    const curF = e.overrideFree || '';
-    const defC = window.SysSet.cho3Priority || (is3D ? 'T,B,M' : 'T,B'); 
-    const defF = window.SysSet.freePriority || (is3D ? 'T,B,M' : 'T,B');
-
-    const opts2D = [ { v: 'T,B', l: '수강료 ➔ 교재비' }, { v: 'B,T', l: '교재비 ➔ 수강료' }, { v: 'T', l: '수강료 전용 (교재비 불가)' } ];
-    const opts3D = [ { v: 'T,B,M', l: '수강료 ➔ 교재비 ➔ 재료비' }, { v: 'T,M,B', l: '수강료 ➔ 재료비 ➔ 교재비' }, { v: 'B,M,T', l: '교재비 ➔ 재료비 ➔ 수강료' }, { v: 'M,B,T', l: '재료비 ➔ 교재비 ➔ 수강료' }, { v: 'T', l: '수강료 전용 (교재/재료비 불가)' } ];
-    
-    const arrOpts = is3D ? opts3D : opts2D;
-    function getOptName(val) { const found = arrOpts.find(o => o.v === val); return found ? found.l : val; }
-
-    let cho3OptsHtml = `<option value="" ${curC===''?'selected':''}>🌐 기본값 (${getOptName(defC)})</option>`;
-    arrOpts.forEach(o => { cho3OptsHtml += `<option value="${o.v}" ${curC===o.v?'selected':''}>⚠️ [예외] ${o.l}</option>`; });
-
-    let freeOptsHtml = `<option value="" ${curF===''?'selected':''}>🌐 기본값 (${getOptName(defF)})</option>`;
-    arrOpts.forEach(o => { freeOptsHtml += `<option value="${o.v}" ${curF===o.v?'selected':''}>⚠️ [예외] ${o.l}</option>`; });
-
-    hAction += `<div class="card border-primary no-print"><div class="card-header bg-primary text-white py-1 fw-bold small">⚙️ 3. 개별공제 설정 — ${window.escHtml(e.course)}</div><div class="card-body p-2">
-        <label class="small fw-bold text-primary mb-1">초3 지원금 예외</label>
-        <select id="c_rule_cho3" class="form-select form-select-sm mb-2 border-primary bg-primary bg-opacity-10" ${disPanel}>
-            ${cho3OptsHtml}
-        </select>
-        <label class="small fw-bold text-success mb-1">자유수강권 예외</label>
-        <select id="c_rule_free" class="form-select form-select-sm mb-3 border-success bg-success bg-opacity-10" ${disPanel}>
-            ${freeOptsHtml}
-        </select>
-        <button class="btn btn-dark btn-sm w-100 fw-bold shadow-sm py-2" onclick="window.saveConsoleRule()" ${disPanel}><i class="bi bi-check-circle-fill"></i> 개별공제 저장</button>
-    </div></div>`;
-    
     window.$('consoleActionPanel').innerHTML = hAction;
 
     window.toggleRefInputs = function() { 
@@ -731,7 +754,7 @@ window.renderConsole = function() {
         } 
         window.updateConsoleRefHours(); 
     };
-    setTimeout(() => { window.updateConsoleRefHours(); window.toggleRefInputs(); window.previewConsoleRef(); }, 0);
+    if (work !== 'ADJ') setTimeout(() => { window.updateConsoleRefHours(); window.toggleRefInputs(); window.previewConsoleRef(); }, 0);
 };
 // 💡 [2026-11-25] 학생마다 마지막으로 보던 강좌를 기억한다(이 창을 쓰는 동안만, 저장 안 함).
 //    개별공제는 '강좌별' 설정인데, 콘솔을 다시 열면 늘 첫 강좌가 선택돼서 다른 강좌에 저장한
@@ -823,8 +846,7 @@ async function confirmAdjustSideEffects(touched, adjust) {
                `${changed.slice(0, 6).map(fmtRow).join('\n')}${changed.length > 6 ? `\n· … 외 ${changed.length - 6}건` : ''}\n\n` +
                `같은 학생의 지원금 예산을 함께 쓰기 때문이며, 금액 자체는 정상입니다(조정을 제때 했어도 같은 결과).\n\n`;
     }
-    msg += `※ 이 분기 수납요구서를 이미 내셨다면 낼 돈이 바뀐 학생은 다음 [수납요구서 발행] 때 수강 변동 명단으로 나갑니다. ` +
-           `교육비 청구서는 청구한 차수가 잠겨 있어 바뀌지 않습니다(풀었다면 다음 청구서에 정정분으로 실립니다).\n\n적용하시겠습니까?`;
+    msg += `※ 교육비 청구서는 청구한 차수가 잠겨 있어 바뀌지 않습니다(풀었다면 다음 청구서에 정정분으로 실립니다).\n\n적용하시겠습니까?`;
     return window.showConfirm(msg);
 }
 
@@ -838,6 +860,7 @@ window.addConsoleAdj = async function() {
     const aM = is3D ? window.num(window.val('c_adj_m')) : 0;
 
     if(!t) return window.showAlert('조정 사유 필수');
+    if (!(await window.guardAdjust([e]))) return;
     if (!(await window.unlockForEdit(e.q, e.course, `${e.name} ${e.course} 조정`))) return;
     if (!(await confirmPartialLockedAdjust([e]))) return;
 
@@ -1008,35 +1031,14 @@ window.toggleRefundOffset = async function() {
     }, null, `${q}분기 환불 지원금 처리: ${on ? '상계' : '이월'}`);
 };
 
-window.saveConsoleRule = async function() {
-    const e = window.E[window.cActiveEIdx];
-    // 고른 값은 잠금을 풀기 전에 읽는다 — 풀면 콘솔이 다시 그려져 기본값으로 돌아간다(2026-12-07)
-    const oC = window.val('c_rule_cho3') || null; const oF = window.val('c_rule_free') || null;
-    if (!(await window.unlockForEdit(e.q, e.course, `${e.name} ${e.course} 개별공제`))) return;
-    
-    function rNm(v) { 
-        if(v==='T,B,M') return '수강➔교재➔재료'; if(v==='T,M,B') return '수강➔재료➔교재';
-        if(v==='B,M,T') return '교재➔재료➔수강'; if(v==='M,B,T') return '재료➔교재➔수강';
-        if(v==='T,B') return '수강료우선'; if(v==='B,T') return '교재비우선'; 
-        if(v==='T') return '수강료전용'; return ''; 
-    }
-    
-    if (window.cUid) window.consoleLastCourse[`${window.cUid}|${e.q}`] = e.course;
-    window.commitState(() => {
-        e.adjusts = (e.adjusts || []).filter(a => !a.title.includes('[예외설정]'));
-        e.overrideCho3 = oC; e.overrideFree = oF;
-        let finalLogs = []; if (oC) finalLogs.push(`초3:${rNm(oC)}`); if (oF) finalLogs.push(`자유:${rNm(oF)}`);
-        if (finalLogs.length > 0) e.adjusts.push({ title: `[예외설정] ${finalLogs.join(', ')}`, amtT: 0, amtB: 0 });
-    }, null, `[${e.name}] ${e.course} 개별 공제규칙(override) 설정`);
-	// 💡 핵심: 저장 후 강제 재연산 및 UI 갱신
-    window.autoRunSet(true); 
-    window.showAlert('✅ 개별공제 설정이 저장되었으며, 정산액이 즉시 재계산되었습니다.');
-};
+// 💡 [2026-12-15] 개별공제(saveConsoleRule)는 새로 걸지 않는다(사용자 결정 A안). 예전에 걸어 둔 설정은 엔진이 그대로
+//    계산하고(헌법 제3조), 학생 창 이력의 [해제](delConsoleHist의 '[예외설정]' 줄)로만 지운다.
 
 // 💡 eIdx를 생략하면(학생콘솔에서 호출) 지금 보고 있는 강좌(cActiveEIdx)를 대상으로 삼고,
 // 강좌콘솔의 "강좌 처리 이력"에서는 그 줄이 속한 등록의 window.E 인덱스를 직접 넘겨서 재사용한다.
 window.delConsoleHist = async function(ty, idx, eIdx = window.cActiveEIdx) {
     const e = window.E[eIdx];
+    if (ty === 'adj' && !(await window.guardAdjust([e]))) return;
     const from = ty === 'ref' ? window.refundUnlockFrom(e.q, e.course, e.refunds[idx].ty, e.refunds[idx].sessIdx || 0, [{ e, refunds: e.refunds.filter((_, i) => i !== idx) }]) : 0;
     if (!(await window.askUnlock(e.q, from, `${e.name} ${e.course} ${ty === 'ref' ? '환불' : '조정'} 이력 삭제`))) return;
 
@@ -1079,10 +1081,16 @@ window.openCourseSummary = function(cName, q, mode = 'EDIT') {
     if(!window.$('crsSummaryTitle') || !window.mdlCrsSummary) return;
     window.curCrsName = cName; window.curCrsQ = q; window.curCrsIsExact = !!window.C[cName];
     window.curCrsMode = mode; window.curCrsSess = 'ALL';
-    // 💡 매번 열 때마다 "일괄 조정" 탭을 기본값으로 되돌린다(직전에 환불 탭을 보고 있었더라도).
-    window.curBulkTab = 'ADJ';
+    // 💡 [2026-12-15] 2스텝에서 열면 [일괄 조정]만, 그 밖에서 열면 [일괄 환불]만 보인다(조정 = 수납 전, 환불 = 수납 뒤).
+    window.curBulkTab = window.consoleWork();
     const adjTabBtn = document.querySelector('button[data-bs-target="#bulkAdjPane"]');
-    if (adjTabBtn && typeof bootstrap !== 'undefined') bootstrap.Tab.getOrCreateInstance(adjTabBtn).show();
+    const refTabBtn = document.querySelector('button[data-bs-target="#bulkRefPane"]');
+    [[adjTabBtn, 'ADJ'], [refTabBtn, 'REF']].forEach(([b, k]) => { if (b && b.parentElement) b.parentElement.style.display = window.curBulkTab === k ? '' : 'none'; });
+    const showBtn = window.curBulkTab === 'ADJ' ? adjTabBtn : refTabBtn;
+    if (showBtn && typeof bootstrap !== 'undefined') bootstrap.Tab.getOrCreateInstance(showBtn).show();
+    if (window.$('bulkWorkHint')) window.$('bulkWorkHint').innerHTML = window.curBulkTab === 'ADJ'
+        ? '환불은 <b>4스텝(정산 확인 및 환불)</b>에서 합니다. <button class="btn btn-sm btn-outline-secondary py-0 ms-1" onclick="window.goStepFromModal(4)">4스텝으로 가기</button>'
+        : '요금 조정은 <b>2스텝(수강생 관리)</b>에서, 수납요구서를 내기 전에 합니다. <button class="btn btn-sm btn-outline-secondary py-0 ms-1" onclick="window.goStepFromModal(2)">2스텝으로 가기</button>';
 
     const fullyLocked = window.isFullyLocked(q, cName);
     const partiallyLocked = window.isQuarterLocked(q) && !fullyLocked;
@@ -1094,7 +1102,7 @@ window.openCourseSummary = function(cName, q, mode = 'EDIT') {
         window.$('crsSummaryTitle').innerHTML = `<i class="bi bi-file-earmark-text-fill"></i> [${q}분기] ${cName} 상세 명세서 (조회전용)` + badge;
         if (window.$('bulkActionWrap')) window.$('bulkActionWrap').style.display = 'none';
     } else {
-        window.$('crsSummaryTitle').innerHTML = `<i class="bi bi-collection-play-fill"></i> [${q}분기] ${cName} 정산 명세 및 일괄 조정` + badge;
+        window.$('crsSummaryTitle').innerHTML = `<i class="bi bi-collection-play-fill"></i> [${q}분기] ${cName} 정산 명세 및 ${window.curBulkTab === 'ADJ' ? '요금 조정' : '환불'}` + badge;
         
         // 💡 3구역 입력칸 초기화 및 3D 동적 할당
         if(window.$('bulk_memo')) window.$('bulk_memo').value = ''; 
@@ -1329,23 +1337,26 @@ window.renderCourseModalBody = function(savedUids = []) {
             const thM = is3D ? `<th class="table-warning">재료비</th>` : '';
             const thM_adj = (is3D && showInline) ? `<th class="table-warning" style="width: 80px;">재료(±)</th>` : '';
             const inlineHead = showInline ? `<th class="table-warning" style="width: 80px;">수강(±)</th><th class="table-warning" style="width: 80px;">교재(±)</th>${thM_adj}<th class="table-warning" style="width: 140px;">📝 사유(선택)</th><th class="table-warning" style="width: 60px;">관리</th>` : '';
-            if(window.$('crsSummaryHead')) window.$('crsSummaryHead').innerHTML = `<tr><th><input type="checkbox" id="chkAllStu" class="form-check-input" checked onclick="window.toggleAllCourseStu(this)"></th><th data-col="dp">학적</th><th>이름</th><th>대상</th><th>수강료</th><th>교재비</th>${thM}${inlineHead}</tr>`;
+            if(window.$('crsSummaryHead')) window.$('crsSummaryHead').innerHTML = `<tr><th><input type="checkbox" id="chkAllStu" class="form-check-input" ${showInline && list.length && list.every(h => window.adjustIssuedRec(h.e)) ? '' : 'checked'} onclick="window.toggleAllCourseStu(this)"></th><th data-col="dp">학적</th><th>이름</th><th>대상</th><th>수강료</th><th>교재비</th>${thM}${inlineHead}</tr>`;
 
             const cSum = {sT:0, sB:0, sM:0};
             list.forEach(hItem => {
                 cSum.sT += hItem.sT; cSum.sB += hItem.sB; cSum.sM += (hItem.sM||0);
                 const classNameTag = !isExact ? `<span class="badge bg-secondary ms-1" style="font-size:0.7em;">${hItem.c.replace(cName,'').replace(/[()]/g,'').trim()}반</span>` : '';
                 const uidStr = hItem.id;
-                const dis = '';   // 잠겨 있어도 입력할 수 있다 — 반영할 때 풀지 묻는다
+                // 잠겨 있어도 입력할 수 있다 — 반영할 때 풀지 묻는다. 단 [일괄 조정]에서 수납요구서에 이미 실린 학생은
+                // 조정할 수 없어 체크·입력칸을 끄고 이유를 적는다(2026-12-15).
+                const issuedRow = showInline && window.adjustIssuedRec(hItem.e);
+                const dis = issuedRow ? 'disabled' : '';
 
                 const flashClass = savedUids.includes(uidStr) ? 'row-flash-success' : '';
                 const badgeT = window.buildAmountBadges(hItem.e, 'T');
                 const badgeB = window.buildAmountBadges(hItem.e, 'B');
                 const badgeM = is3D ? window.buildAmountBadges(hItem.e, 'M') : '';
                 const tdM = is3D ? `<td class="text-success fw-bold bg-light">${window.fmt(hItem.sM||0)}${badgeM}</td>` : '';
-                const inlineCells = showInline ? `<td class="bg-warning bg-opacity-10"><input type="number" id="inl_t_${uidStr}" class="form-control form-control-sm border-warning text-end fw-bold" placeholder="0" ${dis}></td><td class="bg-warning bg-opacity-10"><input type="number" id="inl_b_${uidStr}" class="form-control form-control-sm border-warning text-end fw-bold" placeholder="0" ${dis}></td>${is3D ? `<td class="bg-warning bg-opacity-10"><input type="number" id="inl_m_${uidStr}" class="form-control form-control-sm border-warning text-end fw-bold" placeholder="0" ${dis}></td>` : ''}<td class="bg-warning bg-opacity-10"><input type="text" id="inl_memo_${uidStr}" class="form-control form-control-sm border-warning" placeholder="공통사유 따름" ${dis} onkeydown="if(event.key==='Enter') window.applyInlineAdjustment('${uidStr}')"></td><td class="bg-warning bg-opacity-10"><button class="btn btn-sm btn-dark py-0 px-2" onclick="window.applyInlineAdjustment('${window.escAttr(uidStr)}')" ${dis} title="이 학생만 개별 저장">저장</button></td>` : '';
+                const inlineCells = issuedRow ? `<td colspan="${is3D ? 5 : 4}" class="small text-muted" title="조정은 수납요구서를 내기 전에 요금을 정하는 기능입니다. 돌려줄 돈이면 4스텝 [환불], 잘못 냈으면 5스텝 [발행 취소]."><i class="bi bi-lock-fill"></i> 수납요구서에 실림 — 조정 불가</td>` : showInline ? `<td class="bg-warning bg-opacity-10"><input type="number" id="inl_t_${uidStr}" class="form-control form-control-sm border-warning text-end fw-bold" placeholder="0" ${dis}></td><td class="bg-warning bg-opacity-10"><input type="number" id="inl_b_${uidStr}" class="form-control form-control-sm border-warning text-end fw-bold" placeholder="0" ${dis}></td>${is3D ? `<td class="bg-warning bg-opacity-10"><input type="number" id="inl_m_${uidStr}" class="form-control form-control-sm border-warning text-end fw-bold" placeholder="0" ${dis}></td>` : ''}<td class="bg-warning bg-opacity-10"><input type="text" id="inl_memo_${uidStr}" class="form-control form-control-sm border-warning" placeholder="공통사유 따름" ${dis} onkeydown="if(event.key==='Enter') window.applyInlineAdjustment('${uidStr}')"></td><td class="bg-warning bg-opacity-10"><button class="btn btn-sm btn-dark py-0 px-2" onclick="window.applyInlineAdjustment('${window.escAttr(uidStr)}')" ${dis} title="이 학생만 개별 저장">저장</button></td>` : '';
 
-                h += `<tr class="${flashClass}"><td><input type="checkbox" class="form-check-input crs-stu-chk" value="${uidStr}" checked ${dis} onchange="if(typeof window.previewBulkRef==='function') window.previewBulkRef();"></td><td data-t="s" data-col="dp">${hItem.dp}</td><td class="fw-bold text-start ps-2"><span class="clickable text-dark" onclick="window.switchFromCourseToStu('${window.escAttr(uidStr)}')">${window.escHtml(hItem.nm)}</span>${window.homonymBadge(hItem.nm)}${classNameTag}</td><td>${hItem.fBadge}</td><td class="text-primary fw-bold bg-light">${window.fmt(hItem.sT)}${badgeT}</td><td class="text-secondary fw-bold bg-light">${window.fmt(hItem.sB)}${badgeB}</td>${tdM}${inlineCells}</tr>`;
+                h += `<tr class="${flashClass}"><td><input type="checkbox" class="form-check-input crs-stu-chk" value="${uidStr}" ${issuedRow ? '' : 'checked'} ${dis} onchange="if(typeof window.previewBulkRef==='function') window.previewBulkRef();"></td><td data-t="s" data-col="dp">${hItem.dp}</td><td class="fw-bold text-start ps-2"><span class="clickable text-dark" onclick="window.switchFromCourseToStu('${window.escAttr(uidStr)}')">${window.escHtml(hItem.nm)}</span>${window.homonymBadge(hItem.nm)}${classNameTag}</td><td>${hItem.fBadge}</td><td class="text-primary fw-bold bg-light">${window.fmt(hItem.sT)}${badgeT}</td><td class="text-secondary fw-bold bg-light">${window.fmt(hItem.sB)}${badgeB}</td>${tdM}${inlineCells}</tr>`;
             });
             const tdSumM = is3D ? `<td class="text-warning">${window.fmt(cSum.sM)}</td>` : '';
             const tdSpan = showInline ? (is3D ? 4 : 3) : 0;
@@ -1374,7 +1385,12 @@ window.applyBulkAdjustment = async function() {
     let typeNmArr = [];
     if(aT !== 0) typeNmArr.push('수강료'); if(aB !== 0) typeNmArr.push('교재비'); if(aM !== 0) typeNmArr.push('재료비');
     const memo = window.val('bulk_memo') || `[${window.curCrsName}] ${typeNmArr.join('/')} 일괄조정`;
-    const checkedBoxes = [...document.querySelectorAll('.crs-stu-chk:checked')]; if (checkedBoxes.length === 0) return window.showAlert('선택된 학생이 없습니다.');
+    const checkedBoxes = [...document.querySelectorAll('.crs-stu-chk:checked')];
+    if (checkedBoxes.length === 0) {
+        // 수납요구서에 실려 체크를 끈 학생뿐이면 '선택 없음'이 아니라 그 이유를 알린다(2026-12-15)
+        const issued = window.E.find(e => e.q === window.curCrsQ && (window.curCrsIsExact ? e.course === window.curCrsName : e.course.startsWith(window.curCrsName)) && window.adjustIssuedRec(e));
+        return window.showAlert(issued ? `🔒 ${window.adjustBlockedText(issued, window.adjustIssuedRec(issued))}` : '선택된 학생이 없습니다.');
+    }
     if (!(await window.unlockForEdit(window.curCrsQ, window.curCrsName, `${window.curCrsName} 일괄 조정`))) return;
 
     // 이번 일괄 조정이 실제로 건드릴 등록들을 먼저 추려둔다(마감 안내·파급효과 판정에 쓴다).
@@ -1388,6 +1404,7 @@ window.applyBulkAdjustment = async function() {
             .forEach(e => touched.push(e));
     });
     if (touched.length === 0) return window.showAlert('조정할 등록을 찾지 못했습니다.');
+    if (!(await window.guardAdjust(touched))) return;
     if (!(await confirmPartialLockedAdjust(touched))) return;
 
     const adj = { title: memo, amtT: aT, amtB: aB, amtM: aM };
@@ -1404,6 +1421,8 @@ window.resetBulkAdjustment = async function() {
     // 선택 학생은 잠금을 풀기 전에 읽는다 — 풀면 체크박스가 모두 선택된 상태로 다시 그려진다(2026-12-07)
     const checkedBoxes = [...document.querySelectorAll('.crs-stu-chk:checked')];
     if (checkedBoxes.length === 0) return window.showAlert('선택된 학생이 없습니다.');
+    const resetTargets = window.E.filter(e => checkedBoxes.some(chk => chk.value === window.uid(e.g, e.b, e.n, e.name)) && e.q === window.curCrsQ && (window.curCrsIsExact ? e.course === window.curCrsName : e.course.startsWith(window.curCrsName)));
+    if (!(await window.guardAdjust(resetTargets))) return;
     if (!(await window.unlockForEdit(window.curCrsQ, window.curCrsName, `${window.curCrsName} 조정 초기화`))) return;
     if (!(await window.showConfirm(`선택한 학생(${checkedBoxes.length}명)의 이 강좌에 대한 '모든 금액 조정 내역'을 초기화하시겠습니까?`))) return;
 
@@ -1646,8 +1665,12 @@ window.renderCourseHistory = function() {
     let histCnt = 0;
     const fmtRef = (val) => val === 0 ? '0' : `-${window.fmt(val)}`;
 
+    // 조정 기록은 2스텝, 환불 기록은 4스텝에서만 지운다(2026-12-15). 잠겨 있어도 누를 수 있다 — 누르면 풀지 묻는다.
+    const work = window.consoleWork();
+    const histDel = (kind, idx, i, label) => (kind === 'adj') === (work === 'ADJ')
+        ? `<button class="btn btn-sm btn-outline-danger py-0 px-1" onclick="window.delConsoleHist('${kind}', ${idx}, ${i});">${label || '<i class="bi bi-x"></i>'}</button>`
+        : `<span class="text-muted small" title="${kind === 'adj' ? '조정 기록은 2스텝(수강생 관리)에서 지웁니다' : '환불 기록은 4스텝(정산 확인 및 환불)에서 지웁니다'}">${kind === 'adj' ? '2스텝' : '4스텝'}</span>`;
     targets.forEach(({ e, i }) => {
-        const dis = '';   // 잠겨 있어도 누를 수 있다 — 누르면 풀지 묻는다(delConsoleHist)
         const stuUid = window.uid(e.g, e.b, e.n, e.name);
         const nameCell = `<td class="text-start ps-2"><span class="clickable text-dark" onclick="window.openStuConsole('${window.escAttr(stuUid)}')">${window.dsp(e.g, e.b, e.n)} ${window.escHtml(e.name)}</span>${window.homonymBadge(e.name)}</td>`;
 
@@ -1657,13 +1680,13 @@ window.renderCourseHistory = function() {
             let displayTitle = a.title;
             if (a.title.includes('[예외설정]')) { typeBadge = `<span class="badge bg-primary text-white border border-primary">개별공제</span>`; displayTitle = a.title.replace('[예외설정]', '').trim(); }
             const tdM = is3D ? `<td>${window.fmt(a.amtM || 0)}</td>` : '';
-            const tdDel = mode === 'REPORT' ? '' : `<td class="no-print"><button class="btn btn-sm btn-outline-danger py-0 px-1" onclick="window.delConsoleHist('adj', ${idx}, ${i});" ${dis}><i class="bi bi-x"></i></button></td>`;
+            const tdDel = mode === 'REPORT' ? '' : `<td class="no-print">${histDel('adj', idx, i, a.title.includes('[예외설정]') ? '해제' : '')}</td>`;
             html += `<tr>${nameCell}<td class="text-start">${window.escHtml(e.course)}</td><td>${typeBadge}</td><td class="text-start">${displayTitle}</td><td>${window.fmt(a.amtT)}</td><td>${window.fmt(a.amtB)}</td>${tdM}${tdDel}</tr>`;
         });
         (e.refunds || []).forEach((r, idx) => {
             histCnt++;
             const tdM = is3D ? `<td class="text-danger">${fmtRef(r.rm || 0)}</td>` : '';
-            const tdDel = mode === 'REPORT' ? '' : `<td class="no-print"><button class="btn btn-sm btn-outline-danger py-0 px-1" onclick="window.delConsoleHist('ref', ${idx}, ${i});" ${dis}><i class="bi bi-x"></i></button></td>`;
+            const tdDel = mode === 'REPORT' ? '' : `<td class="no-print">${histDel('ref', idx, i)}</td>`;
             html += `<tr>${nameCell}<td class="text-start">${window.escHtml(e.course)}</td><td><span class="badge bg-danger text-white">환불</span></td><td class="text-start">${window.refTyName(r)}</td><td class="text-danger">${fmtRef(r.rt)}</td><td class="text-danger">${fmtRef(r.rb)}</td>${tdM}${tdDel}</tr>`;
         });
     });
@@ -1694,6 +1717,7 @@ window.applyInlineAdjustment = async function(eId) {
     const touched = window.E.filter(e => window.uid(e.g, e.b, e.n, e.name) === eId && e.q === window.curCrsQ
         && (window.curCrsIsExact ? e.course === window.curCrsName : e.course.startsWith(window.curCrsName)));
     if (touched.length === 0) return window.showAlert('조정할 등록을 찾지 못했습니다.');
+    if (!(await window.guardAdjust(touched))) return;
     if (!(await confirmPartialLockedAdjust(touched))) return;
 
     const adj = { title: memo, amtT: aT, amtB: aB, amtM: aM };

@@ -129,7 +129,7 @@
       <li>강좌 이름이 틀리면 비슷한 이름을 알려 줍니다.</li>
       <li>학생마다 낼 금액을 계산합니다. 조정하면 지원금까지 다시 계산합니다.</li></ul></div>
   </div>
-  <p class="note"><b>주의</b> 1번에서 등록한 요금은 그 강좌의 <strong>모든 학생</strong>에게 똑같이 들어갑니다. 교재가 이미 있거나 다른 교재를 쓰는 학생은 <strong>서류를 발행하기 전에</strong> 꼭 조정해 주세요.</p>
+  <p class="note"><b>주의</b> 1번에서 등록한 요금은 그 강좌의 <strong>모든 학생</strong>에게 똑같이 들어갑니다. 교재가 이미 있거나 다른 교재를 쓰는 학생은 <strong>수납요구서를 내기 전에</strong> 꼭 조정해 주세요. 조정은 낼 돈을 정하는 일이라, 수납요구서에 이미 실린 학생은 조정할 수 없습니다. 돌려줄 돈이 생기면 4번 화면에서 환불합니다.</p>
 </section>
 
 <section class="step" id="s3">
@@ -145,7 +145,7 @@
 </section>
 
 <section class="step" id="s4">
-  <div class="head"><span class="num">4</span><h3>금액을 확인하고 환불합니다</h3><span class="where">화면: 4. 정산 확인 및 환불·조정</span></div>
+  <div class="head"><span class="num">4</span><h3>금액을 확인하고 환불합니다</h3><span class="where">화면: 4. 정산 확인 및 환불</span></div>
   <div class="two">
     <div class="me"><h4>내가 할 일</h4><ul>
       <li>금액이 맞는지 살펴봅니다. 학생별, 강좌별, 분기별로 볼 수 있습니다.</li>
@@ -180,12 +180,13 @@
 
 <div class="grp">요금을 정할 때</div>
 <details id="c-adjust"><summary>학생마다 요금이 달라요 (강좌 요금 조정)</summary><div class="ans">
-  <p>교재가 이미 있는 학생, 다른 교재를 쓰는 학생처럼 요금이 다르면 이렇게 합니다. <strong>깎을 때는 금액 앞에 −를 붙입니다.</strong> 교재비 40,000원을 받지 않으려면 교재비 칸에 -40000을 적습니다.</p>
+  <p>교재가 이미 있는 학생, 다른 교재를 쓰는 학생처럼 요금이 다르면 <strong>2. 수강생 관리</strong> 화면에서, 수납요구서를 내기 전에 이렇게 합니다. <strong>깎을 때는 금액 앞에 −를 붙입니다.</strong> 교재비 40,000원을 받지 않으려면 교재비 칸에 -40000을 적습니다.</p>
   <div class="tbl"><table><tr><th>이럴 때</th><th>이렇게</th></tr>
     <tr><td>학생마다 금액이 다름</td><td>강좌 이름을 누르고, 표의 <strong>노란 칸</strong>에 학생마다 금액과 까닭을 적은 뒤 그 줄의 <b class="ui">저장</b>을 누릅니다.</td></tr>
     <tr><td>여러 명이 같은 금액</td><td>강좌 이름을 누르고, 해당하는 학생만 체크합니다(처음에는 모두 체크되어 있습니다). <b class="ui">일괄 조정</b>에 금액과 까닭을 적고 <b class="ui">적용</b>을 누릅니다.</td></tr>
     <tr><td>한 학생만</td><td>학생 이름을 누르고 강좌를 고른 뒤, <b class="ui">강좌 요금 조정</b>에 까닭과 금액을 적고 <b class="ui">조정액 반영</b>을 누릅니다.</td></tr></table></div>
-  <p>그 학생의 다른 강좌 지원금까지 바뀌면 미리 보여 줍니다. 잘못 넣었으면 같은 화면 아래쪽 <strong>처리 이력</strong>에서 지웁니다.</p></div></details>
+  <p>그 학생의 다른 강좌 지원금까지 바뀌면 미리 보여 줍니다. 잘못 넣었으면 같은 화면 아래쪽 <strong>처리 이력</strong>에서 지웁니다.</p>
+  <p>수납요구서를 이미 낸 학생은 조정할 수 없습니다. 학부모에게 돌려줄 돈이면 <a href="#c-refund">환불</a>로, 수납요구서를 잘못 냈으면 5번 화면의 발행 이력에서 <b class="ui">발행 취소</b>를 한 뒤 조정합니다.</p></div></details>
 
 <div class="grp">분기가 바뀔 때</div>
 <details id="c-newq"><summary>분기가 새로 시작됐어요</summary><div class="ans"><ol>
@@ -271,7 +272,7 @@
     <tr><td>A강좌 교재비</td><td class="n">0원</td><td class="n">100,000원 지원</td></tr>
     <tr><td>B강좌 수강료</td><td class="n">100,000원 지원</td><td class="n">0원</td></tr>
     <tr><td>B강좌 교재비</td><td class="n">0원</td><td class="n">0원</td></tr></table></div>
-  <p>어느 강좌를 먼저 할지는 학생 이름을 누르면 나오는 화면에서 ▲▼로 바꿉니다. 한 강좌만 다르게 하려면 같은 화면의 <b class="ui">개별공제 설정</b>을 씁니다.</p></div>
+  <p>어느 강좌를 먼저 할지는 학생 이름을 누르면 나오는 화면에서 ▲▼로 바꿉니다.</p></div>
 
 <div class="box"><h3 id="k-refund">환불 계산</h3>
   <p>한 차수가 4시수이고 수강료가 36,000원인 강좌라면 이렇게 됩니다.</p>

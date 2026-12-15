@@ -328,7 +328,8 @@ test('[C1] 무작위 편집·발행을 섞어도 변동 명단·환불 명단이
     let nE = 0, nR = 0;
     for (let seed = 1; seed <= 30; seed++) {
         const w = buildScenario(seed);
-        ['app-xlsx.js', 'app-issue.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf-8'), w, { filename: f }));
+        // 퍼즈 시나리오가 app-issue.js를 이미 올린다(B10) — 두 번 올리면 const 중복 선언으로 실패한다
+        ['app-xlsx.js'].concat(typeof w.issueSnapshot === 'function' ? [] : ['app-issue.js']).forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf-8'), w, { filename: f }));
         stub(w); w.issueLog = [];
         const q = [1, 2, 3, 4].find(x => w.eduData(x).length > 0);
         if (!q) continue;
@@ -444,7 +445,8 @@ test('[O3] 무작위 편집·발행을 섞어도: 줄마다 3분할 합 = 환불
     let kept = 0, ordered = 0;
     for (let seed = 1; seed <= 30; seed++) {
         const w = buildScenario(seed);
-        ['app-xlsx.js', 'app-issue.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf-8'), w, { filename: f }));
+        // 퍼즈 시나리오가 app-issue.js를 이미 올린다(B10) — 두 번 올리면 const 중복 선언으로 실패한다
+        ['app-xlsx.js'].concat(typeof w.issueSnapshot === 'function' ? [] : ['app-issue.js']).forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf-8'), w, { filename: f }));
         stub(w); w.issueLog = [];
         const q = [1, 2, 3, 4].find(x => w.E.filter(e => e.q === x).length >= 3);
         if (!q) continue;
@@ -608,7 +610,8 @@ test('[R5] 무작위 편집: 바뀐 줄은 모두 사유를 받고, 환불·조�
     let n = 0;
     for (let seed = 1; seed <= 30; seed++) {
         const w = buildScenario(seed);
-        ['app-xlsx.js', 'app-issue.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf-8'), w, { filename: f }));
+        // 퍼즈 시나리오가 app-issue.js를 이미 올린다(B10) — 두 번 올리면 const 중복 선언으로 실패한다
+        ['app-xlsx.js'].concat(typeof w.issueSnapshot === 'function' ? [] : ['app-issue.js']).forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf-8'), w, { filename: f }));
         stub(w); w.issueLog = [];
         const q = [1, 2, 3, 4].find(x => w.E.filter(e => e.q === x).length >= 3); if (!q) continue;
         const a = w.issueSnapshot(q);

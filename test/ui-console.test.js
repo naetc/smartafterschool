@@ -46,28 +46,20 @@ test('[콘솔] ▲ 버튼으로 바꾼 순서가 콘솔을 닫았다 다시 열�
     assert.equal(shown[0], '창의미술');
 });
 
-/* [결함 2] 개별공제(강좌별 예외설정)를 저장하고 콘솔을 다시 열면 기본값으로 보였다.
-   저장은 제대로 됐지만 콘솔이 늘 첫 강좌를 선택해서, 다른 강좌에 저장한 설정이 안 보였다.
-   [불변식] 다시 열면 마지막으로 보던(저장한) 강좌가 선택되고, 그 강좌의 저장값이 선택창 값이 된다. */
-test('[콘솔] 두 번째 강좌에 개별공제를 저장하고 다시 열면 그 강좌와 저장값이 보인다', async () => {
+/* [결함 2] 개별공제(강좌별 예외설정)를 저장하고 콘솔을 다시 열면 기본값으로 보였다 — 콘솔이 늘 첫 강좌를 선택해서.
+   [불변식] 다시 열면 마지막으로 보던 강좌가 선택된다.
+   2026-12-15: 개별공제는 새로 걸지 않는다(사용자 결정 A안). 마지막 강좌 기억은 조정·환불 입력에도 그대로 쓰여 남긴다. */
+test('[콘솔] 두 번째 강좌를 고르고 다시 열면 그 강좌가 선택된다', () => {
     const w = consoleUi();
-    const els = {};
-    const el = id => (els[id] = els[id] || { id, value: '', innerHTML: '', classList: { add() {}, remove() {} } });
-    w.$ = el;
-    w.commitState = fn => fn();
-    w.isFullyLocked = () => false;
-    w.autoRunSet = () => {};
-    w.showAlert = () => {};
-    w.val = id => el(id).value;
     w.E = [enroll('로봇과학'), enroll('바둑교실')];
     const uid = w.uid(3, 1, 7, '학생');
-
     w.openStuConsole(uid);
     w.setConsoleActive(1);                       // 바둑교실 선택
-    el('c_rule_cho3').value = 'B,T';
-    await w.saveConsoleRule();                   // 잠긴 강좌면 풀지 먼저 묻는다(2026-12-02) — 그래서 async
-    assert.equal(w.E[1].overrideCho3, 'B,T');
-
     w.openStuConsole(uid);                       // 다시 열기
     assert.equal(w.E[w.cActiveEIdx].course, '바둑교실', '다시 열면 마지막으로 보던 강좌가 선택돼야 한다');
+});
+
+test('[콘솔] 개별공제는 새로 걸 수 없다(저장 함수 없음) — 2026-12-15', () => {
+    const w = consoleUi();
+    assert.equal(typeof w.saveConsoleRule, 'undefined');
 });
