@@ -200,3 +200,24 @@ test('[변경 기록] 명단을 한꺼번에 올리면 한 줄로 묶는다', as
     w.commitState(() => { for (let n = 10; n < 30; n++) w.E.push({ q: 1, g: 2, b: 1, n, name: '학생' + n, course: '바둑', refunds: [], adjusts: [] }); });
     assert.equal(lines(w), '수강 추가 20건 (1분기 바둑 20명)');
 });
+
+// [2026-12-17] 기록 제목에 분기와 무엇을 했는지(사용자: "운영상태 변경 기록에 분기 표시가 없어" — 2분기·4분기를 구분 못 함)
+test('[요금 기록] 기록 제목: 분기와 켜고 끔을 적는다', async () => {
+    const w = world();
+    w.gQ = 2;
+    await w.toggleDeptActive('로봇', 2, false);
+    assert.equal(last(w).text, '2분기 부서 [로봇] 폐강(미운영)');
+    await w.toggleDeptActive('로봇', 2, true);
+    assert.equal(last(w).text, '2분기 부서 [로봇] 운영 다시 시작');
+    await w.toggleCourseActive('바둑', 4, false);
+    assert.equal(last(w).text, '4분기 강좌 [바둑] 폐강(미운영)');
+    w.E.push({ g: 1, b: 1, n: 1, name: '가', q: 3, course: '바둑', refunds: [], adjusts: [] });
+    await w.toggleCourseActive('바둑', 3, false);
+    assert.equal(last(w).text, '3분기 강좌 [바둑] 폐강(미운영) — 수강생 1명 미배정으로 옮김');
+    await w.updateM('바둑', 'inst_m', el('35,000'));
+    assert.equal(last(w).text, '2분기 부서 [바둑] 월 강사료 수정');
+    w.updateC('로봇', 'instTot', el('110,000'));
+    assert.match(last(w).text, /^2분기 강좌 \[로봇\] /);
+    w.resetC('로봇', 2);
+    assert.match(last(w).text, /^2분기 강좌 \[로봇\] 요금 초기화/);
+});

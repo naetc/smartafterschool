@@ -84,7 +84,7 @@ window.toggleDeptActive = async function(dept, q, isChecked) {
             }
         });
         if(window.$('e_c')) window.$('e_c').innerHTML = '<option value="">강좌선택</option>' + Object.keys(window.C).filter(c => window.C[c][window.gQ] && window.C[c][window.gQ].isActive !== false).sort().map(nm => `<option value="${nm}">${window.escHtml(nm)}</option>`).join('');
-    }, null, `부서 [${dept}] 운영상태 변경`);
+    }, null, `${q}분기 부서 [${dept}] ${isChecked ? '운영 다시 시작' : '폐강(미운영)'}${affectedEnrolls.length ? ` — 수강생 ${affectedEnrolls.length}명 미배정으로 옮김` : ''}`);   // [2026-12-17] 분기·켜고 끔을 기록에(예전엔 '운영상태 변경'만)
     // 🗑️ 중복 호출 제거됨 (window.renderM, window.renderC, window.renderE, window.autoRunSet 등)
 };
 
@@ -209,7 +209,7 @@ window.updateM = async function(dept, k, el) {
             window.M[dept][window.gQ].cnt = newCnt;
             el.value = newCnt;
             window.regenerateC();
-        }, null, `부서 [${dept}] 강좌수 변경(${oldCnt}→${newCnt})`);
+        }, null, `${window.gQ}분기 부서 [${dept}] 강좌수 변경(${oldCnt}→${newCnt})`);
         return;
     }
 
@@ -238,7 +238,7 @@ window.updateM = async function(dept, k, el) {
         apply();
         if (k !== 'mh') el.value = window.fmt(newVal);
         if (typeof window.notifyAmountChange === 'function') window.notifyAmountChange(dept);
-    }, null, `부서 [${dept}] ${FIELD_NAME[k] || k} 수정`);
+    }, null, `${window.gQ}분기 부서 [${dept}] ${FIELD_NAME[k] || k} 수정`);
     // 이미 낸 서류와 금액이 달라지면 한 번 묻는다(app-issue.js issuedImpactOf). 달라지지 않으면 묻지 않고 바로 고친다.
     const ask = typeof window.issuedImpactOf === 'function' ? window.issuedImpactMessage(window.issuedImpactOf(apply), `${dept} ${FIELD_NAME[k] || k}`) : null;
     if (!ask) return commit();
@@ -423,7 +423,7 @@ window.updateC = function(nm, key, el) {
         apply();
         if (key !== 'mh') el.value = window.fmt(newVal);
         if (typeof window.notifyCourseAmountChange === 'function') window.notifyCourseAmountChange(nm);
-    }, null, `강좌 [${nm}] ${FIELD_NAME[key] || key} 수정`);
+    }, null, `${window.gQ}분기 강좌 [${nm}] ${FIELD_NAME[key] || key} 수정`);
     // 이미 낸 서류와 금액이 달라지면 한 번 묻는다. 달라지지 않으면(대부분) 지금처럼 바로 고친다.
     const ask = typeof window.issuedImpactOf === 'function' ? window.issuedImpactMessage(window.issuedImpactOf(apply), `${nm} ${FIELD_NAME[key] || key}`) : null;
     if (!ask) return commit();
@@ -449,7 +449,7 @@ window.resetC = function(nm, q) {
         if (window.C[nm] && window.C[nm][q]) window.C[nm][q]._isAuto = true;
         window.regenerateC();
         if (typeof window.notifyCourseAmountChange === 'function') window.notifyCourseAmountChange(nm);
-    }, null, `강좌 [${nm}] 요금 초기화(마스터 기준 복구)`);
+    }, null, `${q}분기 강좌 [${nm}] 요금 초기화(마스터 기준 복구)`);
 };
 
 // 💡 1스텝: 개별 강좌 운영 토글 및 누락명단 연동
@@ -480,7 +480,7 @@ window.toggleCourseActive = async function(cName, q, isChecked) {
         }
         if (window.C[cName] && window.C[cName][q]) { window.C[cName][q].isActive = isChecked; }
         if(window.$('e_c')) window.$('e_c').innerHTML = '<option value="">강좌선택</option>' + Object.keys(window.C).filter(c => window.C[c][window.gQ] && window.C[c][window.gQ].isActive !== false).sort().map(nm => `<option value="${nm}">${window.escHtml(nm)}</option>`).join('');
-    }, null, `강좌 [${cName}] 운영상태 변경`);
+    }, null, `${q}분기 강좌 [${cName}] ${isChecked ? '운영 다시 시작' : '폐강(미운영)'}${affectedEnrolls.length ? ` — 수강생 ${affectedEnrolls.length}명 미배정으로 옮김` : ''}`);   // [2026-12-17] 분기·켜고 끔을 기록에
     // 🗑️ 중복 호출 제거됨
 };
 

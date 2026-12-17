@@ -995,18 +995,26 @@ window.askUnlock = async function(q, from, what = '') {
         //    예전에는 "잠금을 풀까요?"만 물어서, 아직 안 낸 청구서라면 [발행 취소]를 먼저 해야 한다는 걸 사용자가 알아야 했다.
         //    취소는 가장 최근 청구서부터만 된다 — 그 뒤에 다른 청구서가 나갔으면 이유와 할 일을 알린다.
         const recs = typeof window.invoiceRecsFor === 'function' ? window.invoiceRecsFor(q, ss) : [];
+        // 💡 [2026-12-17] 풀기만 해도 청구한 금액과 달라지는 부서가 있으면 묻기 전에 보여 준다(app-issue.js previewUnlockChanges).
+        //    미리보기는 덤이다 — 계산이 실패해도 잠금 풀기는 막지 않는다.
+        let pv = [];
+        try { if (typeof window.previewUnlockChanges === 'function') pv = window.previewUnlockChanges(q, from); } catch (e) { console.error('잠금 풀기 미리보기 실패', e); }
+        const pvText = pv.length ? `⚠ 풀기만 해도 청구한 금액과 달라지는 부서가 있습니다.\n` +
+            `잠겨 있는 동안 이 차수에 반영되지 않았던 변경(프로그램 계산 방식 업데이트, 지원금액 변경 등)이 풀면 반영되기 때문입니다.\n` +
+            window.invoiceCorrLines(pv, { always: true }).map(l => `· ${l}\n`).join('') + '\n' : '';
         if (!recs.length) {
             // 청구 기록 없이 걸린 잠금(예전 방식으로 낸 청구서 등)
             const ok = await window.showConfirm(
                 `🔒 ${q}분기 ${range}는 이미 청구해서 잠겨 있습니다${what ? `\n(하려는 작업: ${what})` : ''}.\n\n` +
-                `풀고 고치면, 바뀐 금액은 다음 [청구서 발행] 때 "이전 차수 정정분"(고친 만큼의 차액)으로 함께 나갑니다. 그때 다시 잠깁니다.\n\n잠금을 풀까요?`);
+                pvText + `풀고 고치면, 바뀐 금액${pv.length ? '(위 차액 포함)' : ''}은 다음 [청구서 발행] 때 "이전 차수 정정분"(고친 만큼의 차액)으로 함께 나갑니다. 그때 다시 잠깁니다.\n\n잠금을 풀까요?`);
             if (!ok) return false;
         } else {
             const names = recs.map(r => `${r.q}분기 ${r.sess ? `${r.sess}차수` : '정정'} 청구서(${window.issTimeText(r.at[0])} 발행)`).join(', ');
             const ans = await window.showChoice(
                 `🔒 ${q}분기 ${range}는 청구서를 발행해서 잠겨 있습니다${what ? `\n(하려는 작업: ${what})` : ''}.\n\n` +
+                pvText +
                 `${names}를 행정실에서 결재받았나요?\n\n` +
-                `[결재받았어요]\n낸 청구서는 그대로 두고 고칩니다. 고친 만큼의 차액은 다음 청구서에 "이전 차수 정정분"으로 함께 나갑니다.\n\n` +
+                `[결재받았어요]\n낸 청구서는 그대로 두고 고칩니다. 고친 만큼의 차액${pv.length ? '(위 차액 포함)' : ''}은 다음 청구서에 "이전 차수 정정분"으로 함께 나갑니다.\n\n` +
                 `[아직 안 냈어요]\n이 청구서 발행을 취소합니다. 고친 뒤 [청구서 발행]으로 다시 내세요. 그때 받은 파일은 쓰지 마세요.`,
                 { ok: '결재받았어요', alt: '아직 안 냈어요' });
             if (!ans) return false;

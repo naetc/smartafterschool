@@ -757,7 +757,82 @@ window.pendingInvoiceCorrections = function(upToQ = 4, billed = window.invoiceLe
         });
     return out;
 };
-const corrCost = corr => corr.reduce((a, c) => a + c.delta[1], 0);   // 원가(계) 증감 합
+// 💡 [2026-12-17] 정정분이 "무엇이 얼마나" 바뀐 것인지 화면 말로 적는다. 예전에는 '원가 0원'만 적어서, 지원금 조정처럼
+//    원가는 그대로이고 누가 내는지만 바뀐 정정분이 "안 바뀐 것"처럼 읽혔다(사용자 지적).
+//    · 원가가 바뀌면 그 금액, 그대로면 "수강료 원가는 그대로"라고 적고, 괄호에 초3 지원금·자유수강권·자부담 증감을 붙인다.
+//    · 부서마다 늘고 준 금액이 합쳐서 0원이면 그렇다고 말하고, 부서별 증감을 어디서 보는지 알린다.
+const CORR_PAYERS = [['초3공제_수강료(계)', '초3 지원금'], ['자유공제_수강료(계)', '자유수강권'], ['자부담_최종청구(계)', '자부담']];
+const CORR_SUMS = ['원가_수강료(계)', ...CORR_PAYERS.map(p => p[0])];
+window.invoiceCorrWhat = function(cs) {
+    const sum = k => cs.reduce((a, c) => a + (c.delta[vIdx(k)] || 0), 0);
+    const cost = sum('원가_수강료(계)'), ppl = sum('청구인원');
+    const pay = CORR_PAYERS.filter(([k]) => sum(k)).map(([k, l]) => `${l} ${signW(sum(k))}원`);
+    const pplTxt = ppl ? `청구인원 ${ppl > 0 ? '+' : ''}${ppl}명, ` : '';
+    if (cost || pay.length) {
+        const head = cost ? `수강료 원가 ${signW(cost)}원` : '수강료 원가는 그대로';
+        // 원가 증감이 자부담 한 곳에서만 났으면(같은 금액) 괄호는 군말이다
+        const onlySelf = cost && pay.length === 1 && sum('자부담_최종청구(계)') === cost;
+        return pplTxt + head + (pay.length && !onlySelf ? `(${pay.join(' · ')})` : '');
+    }
+    const moved = cs.some(c => CORR_SUMS.some(k => c.delta[vIdx(k)]));
+    if (moved) return `${pplTxt}부서끼리 늘고 준 금액이 같아 합계는 0원 — 부서별 증감은 청구서 파일의 '이전 차수 정정분' 시트에 나옵니다`;
+    return ppl ? `청구인원 ${ppl > 0 ? '+' : ''}${ppl}명(금액은 그대로)` : '강사료·수용비 나눔만 바뀜(합계 금액은 그대로)';
+};
+// 💡 [2026-12-17 사용자 요청] "부서 2곳"이 아니라 바뀐 부서를 바로, 부서마다 무엇이 바뀌었는지 한 줄씩 적는다.
+//    줄 = 차수·부서 하나(pendingInvoiceCorrections의 한 건). 차수가 하나뿐이면 부르는 쪽 머리말이 말하므로 줄에선 뺀다.
+//    많으면 앞의 max줄만 두고 나머지는 청구서 파일의 시트를 가리킨다(파일에는 다 나온다).
+window.invoiceCorrLines = function(cs, { always = false, max = 6 } = {}) {
+    const many = always || new Set(cs.map(c => `${c.q}|${c.s}`)).size > 1;
+    const lines = cs.slice(0, cs.length > max ? max - 1 : max)
+        .map(c => `${many ? `${c.q}분기 ${c.s}차수 ` : ''}${c.dept}: ${window.invoiceCorrWhat([c])}`);
+    if (cs.length > lines.length) lines.push(`외 ${cs.length - lines.length}건 — 청구서 파일의 '이전 차수 정정분' 시트에 모두 나옵니다`);
+    return lines;
+};
+// 차수 이름: "4분기 1차수", 여러 차수면 "4분기 1·2차수", 여러 분기면 "3분기 2차수·4분기 1차수"
+const corrWhere = cs => {
+    const byQ = new Map();
+    cs.forEach(c => { if (!byQ.has(c.q)) byQ.set(c.q, new Set()); byQ.get(c.q).add(c.s); });
+    return [...byQ].sort((a, b) => a[0] - b[0]).map(([q, ss]) => `${q}분기 ${[...ss].sort((a, b) => a - b).join('·')}차수`).join('·');
+};
+window.invoiceCorrWhere = corrWhere;
+
+// 💡 [2026-12-17] 잠금을 풀기 전에, 풀기만 해도 청구한 금액과 달라지는 부서를 미리 구한다(가상 실행 — 저장 안 함).
+//   [왜] 잠긴 차수는 잠글 때의 금액을 그대로 재생한다. 그동안 계산 방식이 업데이트됐거나(예: 2026-12-10 초3→자유 순서를
+//        규칙대로 고침, 커밋 61a90a4) 잠긴 차수에 반영되지 않는 변경(지원금액 변경 등)이 있었으면, 풀자마자 그 차수가
+//        지금 방식으로 다시 계산되어 정정분이 생긴다. 예전에는 말없이 생겨서, 풀고 나서 한 일(빈 강좌 폐강)이
+//        원인처럼 보였다(사용자 사례: 4분기 1차수 영어·컴퓨터, 12-10 잠금 풀기).
+//   [어떻게] 조정·환불 미리보기와 같다: 잠금을 잠깐 빼고 계산 → 정정분 비교 → 잠금·동결 상태를 되돌리고 다시 계산.
+//   돌려주는 값: pendingInvoiceCorrections 모양, delta = (풀었을 때 정정분) − (지금 정정분). 청구한 차수만 본다.
+window.previewUnlockChanges = function(q, from) {
+    const closed = window.SysSet && window.SysSet.closedSess;
+    if (!closed) return [];
+    const keys = Object.keys(closed).filter(k => k.startsWith(q + '_') && Number(k.split('_')[1]) >= from);
+    if (!keys.length) return [];
+    const billed = window.invoiceLedger().billed;
+    if (!Object.keys(billed).length) return [];
+    const before = window.pendingInvoiceCorrections(4, billed);
+    const frozen = window.snapshotFrozenState();
+    let after = before;
+    try {
+        window.SysSet.closedSess = Object.fromEntries(Object.entries(closed).filter(([k]) => !keys.includes(k)));
+        window.recomputeAll();
+        after = window.pendingInvoiceCorrections(4, billed);
+    } finally {
+        window.SysSet.closedSess = closed;
+        window.restoreFrozenState(frozen);
+        window.recomputeAll();
+    }
+    const key = c => `${c.q}|${c.s}|${c.dept}`;
+    const left = new Map(before.map(c => [key(c), c]));
+    const out = [];
+    after.forEach(a => {
+        const b = left.get(key(a)); left.delete(key(a));
+        const delta = a.delta.map((x, i) => x - (b ? b.delta[i] : 0));
+        if (delta.some(x => x !== 0)) out.push({ q: a.q, s: a.s, dept: a.dept, delta });
+    });
+    left.forEach(b => out.push({ q: b.q, s: b.s, dept: b.dept, delta: b.delta.map(x => -x) }));
+    return out.sort((a, b) => a.q - b.q || a.s - b.s || a.dept.localeCompare(b.dept));
+};
 const laterQuarterHasSess = q => { for (let x = q + 1; x <= 4; x++) if (window.invoiceSessionNos(x).length) return true; return false; };
 
 // [이전 차수 정정분] 시트
@@ -920,7 +995,7 @@ window.issueInvoice = async function() {
     if (!N && !plan.canCorrOnly) {
         const last = (window.issueLog || []).filter(r => r.q === q && r.form === 'INV' && r.docs && r.docs.INVOICE).pop();
         return window.showAlert(!plan.nos.length ? `${q}분기에 청구할 내역이 없습니다.`
-            : corr.length ? `${q}분기는 모든 차수를 청구했습니다.\n\n청구한 뒤 바뀐 금액(정정분 ${corr.length}건, 원가 ${signW(corrCost(corr))}원)은 다음 분기 첫 청구서에 "이전 차수 정정분"으로 실립니다.`
+            : corr.length ? `${q}분기는 모든 차수를 청구했습니다.\n\n청구한 뒤 ${corrWhere(corr)}에서 바뀐 금액은 다음 분기 첫 청구서에 "이전 차수 정정분"으로 실립니다.\n\n${window.invoiceCorrLines(corr).map(l => `· ${l}`).join('\n')}`
             : `${q}분기는 모든 차수를 청구했고, 청구한 뒤 바뀐 금액도 없습니다.${last ? '\n\n그때 받은 파일은 [발행 이력]에서 다시 받을 수 있습니다.' : ''}`);
     }
     const model = window.invoiceIssueModel(q, N, corr, billed, when);
@@ -939,7 +1014,7 @@ window.issueInvoice = async function() {
     const ans = await window.showChoice(
         `${what}를 발행합니다.\n` +
         (N && !window.invoiceDeptRows(q, N).length ? `· ${N}차수는 청구할 내역이 없어 "청구 내역 없음"으로 나갑니다. 휴강이나 환불 때문이 아니라면 1스텝의 차수별시수를 확인해 주세요.\n` : '') +
-        (corr.length ? `· 이전 차수 정정분 ${corr.length}건(원가 ${signW(corrCost(corr))}원)을 함께 싣습니다.\n` : '') +
+        (corr.length ? `· ${corrWhere(corr)}에서 바뀐 금액을 "이전 차수 정정분"으로 함께 싣습니다.\n${window.invoiceCorrLines(corr).map(l => `   - ${l}\n`).join('')}` : '') +
         (lockText.length ? `· 발행하면 ${lockText.join(', ')}가 잠깁니다. 잠긴 차수를 고치려 하면 풀지 묻습니다.\n` : '') +
         `\n[청구서 발행]\n파일을 받고 발행을 기록합니다.\n\n[확인만 할게요]\n지금 숫자로 파일만 받아 봅니다. 기록하지 않고 잠그지도 않습니다.`,
         { ok: '청구서 발행', alt: '확인만 할게요' });
@@ -1169,9 +1244,10 @@ const invoiceStatusParts = q => {
     const lastS = billedNos[billedNos.length - 1];
     const last = lastS ? `${lastS}차수 · ${issEsc(p.when[sessKey(q, lastS)] || '')}` : '-';
     const others = p.corrAll.filter(c => c.q > q);
-    // 💡 [2026-12-14] 어느 차수에서 바뀐 금액인지 먼저 말한다("4분기 1차에서 바뀐 금액"). '이전 차수 정정분'은 청구서 파일의 시트 이름이라 괄호로 함께 둔다.
-    const corrWhere = [...new Set(p.corr.map(c => `${c.q}분기 ${c.s}차`))].join('·');
-    const corrTxt = p.corr.length ? `<div class="text-danger fw-bold mt-1">${corrWhere}에서 바뀐 금액(이전 차수 정정분) ${p.corr.length}건, 원가 ${signW(corrCost(p.corr))}원 — ${p.N ? `${p.N}차수 청구서에 함께 실립니다` : p.canCorrOnly ? '[정정 청구서 발행]으로 냅니다' : '다음 분기 첫 청구서에 실립니다'}</div>` : '';
+    // 💡 [2026-12-14] 어느 차수에서 바뀐 금액인지 먼저 말한다("4분기 1차수에서 바뀐 금액"). '이전 차수 정정분'은 청구서 파일의 시트 이름이라 괄호로 함께 둔다.
+    // 💡 [2026-12-17] 그 아래에 바뀐 부서와 부서마다 바뀐 내용을 한 줄씩(invoiceCorrLines).
+    const corrTxt = p.corr.length ? `<div class="text-danger fw-bold mt-1">${corrWhere(p.corr)}에서 바뀐 금액(이전 차수 정정분) — ${p.N ? `${p.N}차수 청구서에 함께 실립니다` : p.canCorrOnly ? '[정정 청구서 발행]으로 냅니다' : '다음 분기 첫 청구서에 실립니다'}</div>`
+        + `<ul class="text-danger small mb-0 ps-3">${window.invoiceCorrLines(p.corr).map(l => `<li>${issEsc(l)}</li>`).join('')}</ul>` : '';
     const otherTxt = others.length ? `<div class="text-danger mt-1">${[...new Set(others.map(c => c.q))].join('·')}분기에도 정정분이 있습니다</div>` : '';
     const todo = p.N ? `${issBtnName(`${p.N}차수 청구서 발행`)}${p.corr.length ? ' (정정분 포함)' : ''}` : p.canCorrOnly ? issBtnName('정정 청구서 발행') : '-';
     const allDone = !p.N && !p.corr.length && billedNos.length === p.nos.length;
@@ -1189,7 +1265,7 @@ window.renderIssueLog = function() {
         + `<td colspan="2" class="text-start small">${p.q === window.gQ ? '위쪽 버튼으로 냅니다' : `<button class="btn btn-sm btn-outline-danger py-0" onclick="setQTab(${p.q})">${p.q}분기로 바꾸기</button>`}</td></tr>`).join('');
     const pc = window.pendingInvoiceCorrections(4);
     const pcRow = pc.length ? `<tr class="table-warning"><td>${[...new Set(pc.map(c => c.q))].join('·')}분기</td><td><span class="badge bg-warning text-dark">청구 정정분 대기</span></td><td>-</td>`
-        + `<td class="text-start" style="white-space:normal; min-width:260px;">${issEsc(corrText(pc))}</td><td colspan="2" class="text-start small">다음 [청구서 발행] 때 "이전 차수 정정분"으로 실립니다</td></tr>` : '';
+        + `<td class="text-start" style="white-space:normal; min-width:260px;">${corrText(pc)}</td><td colspan="2" class="text-start small">다음 [청구서 발행] 때 "이전 차수 정정분"으로 실립니다</td></tr>` : '';
     if (!log.length) { body.innerHTML = `<tr><td colspan="6" class="py-5 text-muted bg-light">아직 발행 기록이 없습니다. [수납요구서 발행]·[환불 명단 발행]·[청구서 발행]을 누르면 여기에 쌓입니다.</td></tr>`; return; }
     body.innerHTML = pendRows + pcRow + log.map(r => {
         const base = r.baseId ? findRec(r.baseId) : null;
@@ -1199,7 +1275,7 @@ window.renderIssueLog = function() {
                 : r.sess ? `<span class="badge bg-info text-dark">${r.sess}차수 청구서</span>` : '<span class="badge bg-danger">정정 청구서</span>';
             const cs = [];
             Object.entries(r.corr || {}).forEach(([k, m]) => { const [cq, cs2] = k.split('|'); Object.entries(m).forEach(([dept, v]) => cs.push({ q: +cq, s: +cs2, dept, delta: v })); });
-            reason = cs.length ? issEsc('이전 차수 정정분 ' + corrText(cs)) : r.manual ? '<span class="text-muted">이미 낸 청구서의 숫자를 청구한 금액으로 등록</span>' : '<span class="text-muted">-</span>';
+            reason = cs.length ? '이전 차수 정정분<br>' + corrText(cs) : r.manual ? '<span class="text-muted">이미 낸 청구서의 숫자를 청구한 금액으로 등록</span>' : '<span class="text-muted">-</span>';
         } else if (r.form === 'SET' && r.part === 'ENR') {
             what = r.manual ? '<span class="badge bg-light text-secondary border" title="파일 없이 기록만 남긴 것">기존 수납요구서 등록</span>'
                 : !base ? '<span class="badge bg-primary">수납요구서</span>'
@@ -1243,8 +1319,8 @@ window.renderIssueLog = function() {
     }).join('');
 };
 const SET_DOCS = [['CHG', '수강 변동 명단'], ['EDU', '수납요구서'], ['ENROLL', '수강현황 종합'], ['INVOICE', '교육비 청구서'], ['REFUND', '환불 이력서']];
-// "2건(4분기 1차수 과학실험 원가 −100,000 외 1건)"
-const corrText = cs => `${cs.length}건(${cs[0].q}분기 ${cs[0].s}차수 ${cs[0].dept} 원가 ${signW(cs[0].delta[1])}원${cs.length > 1 ? ` 외 ${cs.length - 1}건` : ''}) · 합계 원가 ${signW(corrCost(cs))}원`;
+// 줄마다 "4분기 1차수 영어: 수강료 원가는 그대로(초3 지원금 +38,000원 · 자유수강권 -38,000원)" (화면에 넣을 HTML)
+const corrText = cs => window.invoiceCorrLines(cs, { always: true }).map(issEsc).join('<br>');
 
 // 그 분기의 가장 최근 기록(상태와 무관)일 때만 취소할 수 있다.
 // 💡 [2026-12-15] 수납요구서 쪽·환불 쪽은 따로 센다: 그 쪽의 가장 최근 기록이면 취소할 수 있다(예전 기록은 두 쪽 모두 가장 최근이어야).

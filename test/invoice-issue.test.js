@@ -117,7 +117,7 @@ test('[V3] 잠금을 풀고 1차수를 환불하면 2차수 청구서에 1차수
     assert.ok(pc.length >= 1 && pc.every(c => c.q === 4 && c.s === 1));
     const { rec, file } = await issueInv(w);
     assert.equal(rec.sess, 2);
-    assert.match(w.choices[w.choices.length - 1], /이전 차수 정정분 \d+건/);
+    assert.match(w.choices[w.choices.length - 1], /4분기 1차수에서 바뀐 금액을 "이전 차수 정정분"으로 함께 싣습니다\.\n   - 과학실험: 수강료 원가 -[\d,]+원\n/);
     const cs = sheet(file, '이전 차수 정정분').rows.find(r => r['부서명'] === '과학실험');
     assert.equal(cs['원가_b'], billed1); assert.equal(cs['원가_a'], now1); assert.equal(cs['원가_d'], now1 - billed1);
     assert.equal(cs['원가_i'] + cs['원가_m'], cs['원가_d']);
@@ -309,4 +309,82 @@ test('[V9] 청구 기록은 백업 → 복구 → 새로고침 뒤에도 그대�
         await w2.redownloadIssue(rec.id, 'INVOICE');
         assert.equal(JSON.stringify(w2.downloads[0].model.sheets), JSON.stringify(f.model.sheets));
     }
+});
+
+// [2026-12-17] 정정분 요약 문구: '원가 0원'만 적으면 지원금 조정처럼 누가 내는지만 바뀐 정정분이 "안 바뀐 것"으로 읽혔다(사용자 지적).
+//   화면 말(수강료 원가·초3 지원금·자유수강권·자부담)로 무엇이 바뀌었는지 적는다.
+test('[V11] 정정분 요약: 원가가 그대로여도 누가 내는지 바뀐 것을 말한다', () => {
+    const w = caseWorld();
+    const K = w.INV_KEYS;
+    const d = (dept, o) => ({ q: 4, s: 1, dept, delta: K.map(k => o[k] || 0) });
+    const WHAT = w.invoiceCorrWhat;
+    // 지원금 조정: 원가 그대로, 초3 −1만 · 자부담 +1만
+    assert.equal(WHAT([d('A', { '초3공제_수강료(계)': -10000, '자부담_최종청구(계)': 10000 })]),
+        '수강료 원가는 그대로(초3 지원금 -10,000원 · 자부담 +10,000원)');
+    // 환불: 원가·자부담이 같이 줄면 괄호 없이
+    assert.equal(WHAT([d('A', { '청구인원': -1, '원가_수강료(계)': -30000, '자부담_최종청구(계)': -30000 })]),
+        '청구인원 -1명, 수강료 원가 -30,000원');
+    // 원가 감소가 지원금에서 나면 나눠서
+    assert.equal(WHAT([d('A', { '원가_수강료(계)': -30000, '자유공제_수강료(계)': -30000 })]),
+        '수강료 원가 -30,000원(자유수강권 -30,000원)');
+    // 두 부서가 상쇄
+    const off = WHAT([d('A', { '원가_수강료(계)': 10000, '자부담_최종청구(계)': 10000 }), d('B', { '원가_수강료(계)': -10000, '자부담_최종청구(계)': -10000 })]);
+    assert.match(off, /합계는 0원/); assert.match(off, /이전 차수 정정분/);
+    // 강사료·수용비 나눔만
+    assert.match(WHAT([d('A', { '원가_강사료': 1000, '원가_수용비': -1000 })]), /강사료·수용비 나눔만/);
+    // 어떤 경우에도 '원가 0원'이라고 쓰지 않는다
+    for (const cs of [[d('A', { '초3공제_수강료(계)': -1, '자유공제_수강료(계)': 1 })], [d('A', { '청구인원': 1 })]])
+        assert.doesNotMatch(WHAT(cs), /원가 0원/);
+});
+
+// [2026-12-17] 정정분을 부서마다 한 줄로(사용자: "부서 2곳이 아니라 바뀐 부서를 바로, 부서별로 뭐가 바뀌었는지")
+test('[V12] 정정분 줄: 부서마다 무엇이 바뀌었는지, 차수가 여럿이면 차수도', () => {
+    const w = caseWorld();
+    const K = w.INV_KEYS;
+    const d = (s, dept, o) => ({ q: 4, s, dept, delta: K.map(k => o[k] || 0) });
+    const swap = n => ({ '초3공제_수강료(계)': n, '자유공제_수강료(계)': -n });
+    assert.deepEqual([...w.invoiceCorrLines([d(1, '영어', swap(38000)), d(1, '컴퓨터', swap(19250))])], [
+        '영어: 수강료 원가는 그대로(초3 지원금 +38,000원 · 자유수강권 -38,000원)',
+        '컴퓨터: 수강료 원가는 그대로(초3 지원금 +19,250원 · 자유수강권 -19,250원)']);
+    assert.equal(w.invoiceCorrWhere([d(1, '영어', swap(1)), d(1, '컴퓨터', swap(1))]), '4분기 1차수');
+    const two = [d(1, '영어', swap(1)), d(2, '영어', swap(-1))];
+    assert.equal(w.invoiceCorrWhere(two), '4분기 1·2차수');
+    assert.match(w.invoiceCorrLines(two)[1], /^4분기 2차수 영어: /);
+    const many = Array.from({ length: 9 }, (_, i) => d(1, `부서${i}`, swap(100)));
+    const ls = w.invoiceCorrLines(many);
+    assert.equal(ls.length, 6); assert.match(ls[5], /^외 4건 — .*'이전 차수 정정분' 시트/);
+});
+
+// [2026-12-17] 잠금 풀기 미리보기: 풀기만 해도 달라지는 금액을 묻기 전에 보여 준다.
+//   사용자 사례(12-10): 잠긴 동안 계산 방식이 바뀌어(초3→자유 순서), 풀자마자 1차수 영어·컴퓨터에 정정분이 생겼는데
+//   창에는 아무 말이 없어 바로 뒤에 한 폐강이 원인처럼 보였다. 여기서는 '잠긴 채로 지원금액을 바꾼' 경우로 같은 상황을 만든다.
+test('[V13] 잠금 풀기 미리보기: 풀면 생길 정정분과 같고, 장부·금액에 흔적을 남기지 않는다', async () => {
+    const w = caseWorld();
+    await issueInv(w);                                                   // 1차수 청구·잠금
+    assert.equal(w.previewUnlockChanges(4, 0).length, 0, '미뤄진 변경이 없으면 미리보기도 비어야 한다');
+    w.commitState(() => { w.F[0].transFreeAmt = 0; });                  // 잠긴 채로 자유수강권 0원
+    assert.equal(w.pendingInvoiceCorrections(4).length, 0, '전제: 잠긴 동안은 정정분이 없다');
+    const snap = JSON.stringify({ C: w.C, M: w.M, F: w.F, E: w.E, SysSet: w.SysSet }), m0 = money(w);
+    const pv = w.previewUnlockChanges(4, 0);
+    assert.ok(pv.length > 0, '풀면 달라지는 부서가 보여야 한다');
+    assert.equal(JSON.stringify({ C: w.C, M: w.M, F: w.F, E: w.E, SysSet: w.SysSet }), snap, '미리보기가 장부를 바꿨다');
+    assert.equal(money(w), m0, '미리보기가 금액을 바꿨다');
+    assert.equal(w.pendingInvoiceCorrections(4).length, 0);
+    // 창에 보이고, 실제로 풀면 같은 정정분이 생긴다
+    w.answer = 'ok';
+    await w.askUnlock(4, 0, '4스텝에서 잠금 풀기');
+    const msg = w.choices[w.choices.length - 1];
+    assert.match(msg, /풀기만 해도 청구한 금액과 달라지는 부서가 있습니다/);
+    assert.match(msg, /4분기 1차수 [^:\n]+: 수강료 원가는 그대로\(자유수강권 -[\d,]+원 · 자부담 \+[\d,]+원\)/);
+    const real = w.pendingInvoiceCorrections(4).map(c => [c.q, c.s, c.dept, c.delta.join()]);
+    assert.deepEqual(pv.map(c => [c.q, c.s, c.dept, c.delta.join()]), real);
+});
+
+test('[V13] 잠금 풀기 창: 미뤄진 변경이 없으면 경고를 띄우지 않는다', async () => {
+    const w = caseWorld();
+    await issueInv(w);
+    w.answer = 'ok';
+    await w.askUnlock(4, 0, '4스텝에서 잠금 풀기');
+    assert.doesNotMatch(w.choices[w.choices.length - 1], /풀기만 해도/);
+    assert.equal(w.pendingInvoiceCorrections(4).length, 0);
 });
