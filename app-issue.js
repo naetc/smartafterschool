@@ -1019,6 +1019,7 @@ window.issueInvoice = async function() {
         `\n[청구서 발행]\n파일을 받고 발행을 기록합니다.\n\n[확인만 할게요]\n지금 숫자로 파일만 받아 봅니다. 기록하지 않고 잠그지도 않습니다.`,
         { ok: '청구서 발행', alt: '확인만 할게요' });
     if (!ans) return null;
+    window.track('issue_doc', { doc: 'invoice', how: ans === 'ok' ? 'submit' : 'check', quarter: String(q), correction: corr.length ? 'yes' : 'no' });
     let file = window.invoiceIssueFileName(q, N);
     let rec = null;
     if (ans === 'ok') {
@@ -1095,6 +1096,7 @@ window.issueRefund = async function() {
 };
 
 const finishIssue = async (set, mode, rebuildForCheck) => {
+    window.track('issue_doc', { doc: set.part === 'RFD' ? 'refund' : 'enroll', how: mode, quarter: String(set.q), correction: set.corr ? 'yes' : 'no' });
     if (mode === 'check') {
         set = rebuildForCheck();
         set.files.forEach(f => f.sheets.forEach(sh => { sh.title = `(확인용 — 제출 기록 없음) ${sh.title || ''}`; }));
@@ -1349,6 +1351,7 @@ window.cancelIssueNow = function(r) {
     const isInv = r.form === 'INV';
     const lockKeys = isInv ? (r.locked || []).filter(k => window.SysSet && window.SysSet.closedSess && window.SysSet.closedSess[k]) : [];
     window.issueLog = (window.issueLog || []).filter(x => x !== r);
+    window.track('issue_cancel', { doc: isInv ? 'invoice' : r.part === 'RFD' ? 'refund' : r.part === 'ENR' ? 'enroll' : 'other', quarter: String(r.q) });
     unpackCache.clear();
     if (lockKeys.length) window.commitState(() => { lockKeys.forEach(k => { delete window.SysSet.closedSess[k]; }); }, null, `청구서 발행 취소로 잠금 풀기(${r.q}분기)`);
     if (typeof window.logActivity === 'function') window.logActivity(`발행 취소: ${r.q}분기 ${issTime(r.at[0])} 발행`);
@@ -1421,6 +1424,7 @@ window.recordCurrentAsIssued = async function() {
         `· 청구서로 등록한 차수는 잠깁니다(발행 = 마감).\n\n` +
         `⚠ 이 분기 서류를 낸 뒤에 조정·환불·요금 수정을 한 적이 있다면 지금 숫자는 그때 낸 숫자와 다릅니다. 그런 경우에는 등록하지 마세요.\n\n등록할까요?`);
     if (!ok) return;
+    window.track('issue_register_past', { quarter: String(q) });
     if (typeof window.buildEduTabs === 'function') window.buildEduTabs();
     const before = (window.issueLog || []).length;
     // 등록은 그때 낸 숫자를 적어 두는 것뿐이라 수강 변동 명단·환불 정정은 만들지 않는다.

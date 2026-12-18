@@ -104,6 +104,7 @@ window.leaveWelcome = function() {
 // ── 시스템 둘러보기 ────────────────────────────────────────────────────
 // 같은 앱을 주소 뒤에 ?tour를 붙여 다시 연다. 이때는 저장소 함수를 메모리로 바꿔 끼우므로 실무 장부에 닿을 길이 없다.
 window.startTour = function() {
+    window.track('tour_start');
     window.markWelcomeSeen();
     window.leavingForTour = true;              // 장부는 이미 저장돼 있다 — '백업하셨나요?'로 붙잡지 않는다(app-db.js)
     location.href = location.pathname + '?tour';

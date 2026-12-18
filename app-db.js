@@ -281,6 +281,7 @@ window.sysBackup = async function() {
     } else if (typeof window.showToast === 'function') {
         window.showToast(`💾 백업 폴더(${window.backupDir.name})에 저장했습니다: ${savedTo}`);
     }
+    if (typeof window.track === 'function') window.track('backup', { to: savedTo ? 'folder' : 'download' });
     // 이 시점의 파일이 최신이므로 종료 경고를 끈다. 이후 편집이 생기면 commitState가 다시 켠다.
     window.dirtySinceBackup = false;
     // [홈] 마지막 백업 알림용 시각(튜토리얼 백업은 기록하지 않는다). 저장 실패는 백업 자체와 무관하니 조용히 넘긴다.

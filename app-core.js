@@ -11,6 +11,31 @@ window.num = v  => parseInt(String(v).replace(/,/g,'')) || 0;
 window.fmt = n  => Number(n||0).toLocaleString();
 window.uid = (g,b,n,nm) => `${+g||0}-${+b||0}-${+n||0}-${String(nm||'').replace(/\s+/g, '')}`;
 window.dsp = (g,b,n)    => `${+g||0}-${+b||0}-${+n||0}`;
+
+// 💡 [2026-12-18] 이용 통계(구글 애널리틱스 맞춤 이벤트). 어느 기능을 얼마나 쓰는지, 어디서 막히는지 보려고 붙였다.
+//    [지킬 것] 이벤트에는 동작 이름과 정해진 범주 값만 담는다 — 학생 이름·학적·강좌명·금액·파일명·화면 문구는 절대 넣지 않는다.
+//    장부와 계산에는 손대지 않는다. 집계가 실패해도 업무가 막히면 안 되므로 모든 오류를 삼킨다.
+//    로컬(localhost 등)에서는 index.html이 GA를 불러오지 않아 gtag가 없으니 아무 일도 하지 않는다.
+//    mode: 실무 장부(real) / 튜토리얼 가상 데이터(tutorial) / 둘러보기(tour) — 연습 사용을 실사용과 나눠 보려고.
+window.track = function(name, params) {
+    try {
+        if (typeof window.gtag !== 'function') return;
+        const mode = /[?&]tour\b/.test(location.search) ? 'tour' : (window.SysSet && window.SysSet.isSandbox) ? 'tutorial' : 'real';
+        window.gtag('event', name, Object.assign({ mode }, params || {}));
+    } catch (e) { /* 통계 실패는 무시한다 */ }
+};
+// 프로그램 오류(버그)가 사용자 화면에서 났는지. 오류 문구는 영문·숫자만 남긴다 — 드물게 문구에 데이터(이름 등)가 섞여도 한글은 나가지 않게.
+(function() {
+    const clean = s => String(s || '').replace(/[^\x20-\x7E]/g, '?').slice(0, 100);
+    const src = s => String(s || '').split(/[?#]/)[0].split('/').pop().slice(0, 40);
+    window.addEventListener('error', ev => {
+        window.track('js_error', { message: clean(ev.message), where: `${src(ev.filename)}:${ev.lineno || 0}` });
+    });
+    window.addEventListener('unhandledrejection', ev => {
+        const r = ev.reason;
+        window.track('js_error', { message: clean(r && r.message ? r.message : r), where: 'promise' });
+    });
+})();
 // 💡 [2026-12-09] 동명이인 뱃지(사용자 요청: "동명이인이라면 항시 그 학생 이름 옆에").
 //    장부 전체(모든 분기 수강 명단 + 자유수강권 명단)에서 이름이 같은데 학적(학년-반-번호)이 다른 학생이면
 //    화면의 이름 옆에 [동] 뱃지를 붙인다(12-09 사용자 요청으로 한 글자). 마우스를 올리면 "동명이인"과 같은 이름의 학적이 모두 보인다.
@@ -690,6 +715,7 @@ document.addEventListener('shown.bs.tab', ev => {
     const t = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-bs-target');
     const from = ev.relatedTarget && ev.relatedTarget.getAttribute && ev.relatedTarget.getAttribute('data-bs-target');   // 떠나온 탭
     if (ev.target && ev.target.closest && ev.target.closest('#myTab') && from === '#homePane' && window.QUARTER_STEPS.includes(t)) window.flashQuarter();
+    if (ev.target && ev.target.closest && ev.target.closest('#myTab') && t) window.track('step_view', { step: t.replace('#', '') });
 });
 
 // 9. 환경설정 및 회계 유형 제어
@@ -975,6 +1001,7 @@ window.unlockSessionsFrom = function(q, from, label) {
     const del = Object.keys(closed).filter(k => k.startsWith(q + '_') && Number(k.split('_')[1]) >= from);
     if (!del.length) return [];
     window.commitState(() => { del.forEach(k => { delete window.SysSet.closedSess[k]; }); }, null, label || `${q}분기 ${from + 1}차수부터 잠금 풀기`);
+    window.track('unlock_sessions', { quarter: String(q), count: del.length });
     return del;
 };
 // 잠긴 차수를 바꾸려 할 때 묻는다. 풀었거나 원래 안 잠겨 있으면 true, 그만두면 false.
@@ -1170,8 +1197,9 @@ window.addEventListener('DOMContentLoaded', () => {
                 window.loadFailed = false;   // 부팅 때 장부를 못 읽었어도 [복구]는 저장해야 한다(app-db.js save 주석)
                 if (typeof window.logActivity === 'function') window.logActivity(`백업 파일로 복구: ${file.name}`);
                 if (typeof window.save === 'function') await window.save();
+                window.track('restore_backup', { keep_issue_log: keepLog ? 'yes' : 'no' });
                 window.showAlert('✅ 백업 데이터 복구가 성공적으로 완료되었습니다.'); location.reload();
-            } catch(err) { window.showAlert('❌ 백업 파일이 손상되었거나 형식이 올바르지 않습니다.'); console.error(err); } finally { this.value = ''; }
+            } catch(err) { window.track('restore_failed'); window.showAlert('❌ 백업 파일이 손상되었거나 형식이 올바르지 않습니다.'); console.error(err); } finally { this.value = ''; }
         });
     }
 });

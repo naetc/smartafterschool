@@ -67,6 +67,11 @@ function __resolveDialog(value) {
 }
 
 window.showAlert = function (message) {
+    // 이용 통계: ❌·🚨·⚠로 시작하는 안내(막힘·오류)만 센다. 문구에는 학생·강좌 이름이 들어가므로 보내지 않는다.
+    if (/^\s*(❌|🚨|⚠)/u.test(String(message)) && typeof window.track === 'function') {
+        const tab = document.querySelector('#myTab .nav-link.active');
+        window.track('warning_shown', { step: ((tab && tab.getAttribute('data-bs-target')) || '').replace('#', '') });
+    }
     return new Promise(resolve => {
         __dlgResolve = resolve;
         __setupDialog(message, { showCancel: false, showInput: false });
