@@ -6,7 +6,7 @@
      2 수강생        : 수강 명단 등록 · 강좌 배정(미배정) · 수강생 없는 강좌 · 연락처·귀가방법(선택 항목 — 상태 없이 수만) · 동명이인(뱃지)
      3 자유수강권·초3 : 명단 등록(0명도 정상) · 명단 맞추기(학적·이름 어긋남만 — 이번 분기에 수강 안 하는 대상은 정상) · 중복 등록 · 초3(수만)
      4 정산·환불     : 지원금 한도 · 환불(아직 입력 안 한 게 있는지는 시스템이 모른다 → 수만). 요금 조정 수는 2스텝(2026-12-15)
-     5 서류 발행     : 수납요구서(발행/미발행/변동있음) · 환불 명단(환불이 있을 때) · 청구서 발행(차수)
+     5 서류 발행     : 수납요구서(발행/미발행/변동있음) · 환불 명단(환불이 있을 때) · 청구서 발행(차수) · 청구서 정정분(있을 때)
    판단할 수 없는 것(이월을 '고른' 것인지, 6스텝 출력)은 넣지 않는다 — 영영 안 지워지는 경고는 거짓 경보다.
 
    ⚠ 발행 기록은 앱의 진짜 함수([기존에 낸 서류 등록] recordCurrentAsIssued)로 만들고, 엔진도 진짜로 돌린다.
@@ -21,8 +21,9 @@ const FEE = { t: 120000, b: 0, m: 0, mh: '4,4,4', instTot: 120000, mgmtTot: 0 };
 function world() {
     const w = freshUi({}, ['app-db.js', 'app-ui-export.js', 'app-xlsx.js', 'app-issue.js', 'app-ui-home.js']);
     w.save = () => {}; w.logActivity = () => {}; w.showAlert = () => {}; w.showToast = () => {};
-    w.showConfirm = async () => true;
+    w.showConfirm = async () => true; w.showChoice = async () => 'ok';
     w.XL.download = () => Promise.resolve();
+    w.__realRenderIssueStatus = w.renderIssueStatus;
     w.renderIssueStatus = () => {}; w.renderIssueLog = () => {};   // 5스텝 화면 다시 그리기(하네스 DOM에 dataset이 없다) — 기록은 진짜 함수가 남긴다
     w.val = () => '';
     // 실제 앱처럼 1~4분기 설정이 다 있다(부서 등록이 4개 분기를 함께 만든다) — 4분기에만 있으면 '신규 개설'로 보인다
@@ -215,4 +216,77 @@ test('[작업 현황] 화면: 스텝마다 카드 한 장(가로), 누르면 그
     assert.ok(html.includes('외 2건 — 2스텝에서 보기'));
     assert.ok(!html.includes('2명</') && !/자유 \d+명/.test(html), '강좌별 인원·자유/초3 수를 옮겨 놓지 않는다');
     assert.ok(!html.includes('<table'));
+});
+
+// ── 청구서 정정분: 홈 카드와 5스텝 현황판이 같은 말을 해야 한다 (2026-12-21) ──────────────
+//   전에는 현황판이 '정정분 발행 필요'인데 홈 카드는 정정분을 몰라, 다 청구한 분기는 '발행'(완료)으로 보였다.
+//   누를 버튼이 있을 때만 경고한다 — 뒤 분기 청구서에 실릴 것은 지금 할 일이 없으니 알림만.
+function corrWorld(qs) {
+    const w = world();
+    qs.forEach(q => w.E.push({ ...enroll('가', '바둑'), q, refunds: [], adjusts: [] }, { ...enroll('나', '미술', 5, 2), q, refunds: [], adjusts: [] }));
+    w.commitState(() => {});
+    return w;
+}
+const bill = (w, q, n) => { for (let i = 0; i < n; i++) w.recordInvoiceIssue(q, w.nextInvoiceSess(q), [], null, '', { manual: true }); };
+// 잠금을 풀고 1차수에 2시수만 듣고 그만둔 환불을 넣는다(이미 청구한 뒤 차수도 함께 바뀐다)
+const lateRefund = async (w, q) => {
+    assert.equal(await w.askUnlock(q, 0, '환불'), true);
+    w.commitState(() => {
+        const e = w.E.find(x => x.q === q && x.course === '바둑');
+        w.captureEnrollmentBaseline(e);
+        e.refunds.push({ sessIdx: 0, ty: 'STUDENT', ah: 2, bkRefTy: 'NONE', bkRefAmt: 0, bkRefAmtM: 0, rt: 0, rb: 0, rm: 0 });
+        w.updateFrozenSplit(e);
+    });
+    assert.ok(w.pendingInvoiceCorrections(4).length, '전제: 정정분이 있어야 한다');
+};
+const corrAct = (w, q) => { const s = w.homeStepStatus(q).find(x => x.step === 5), a = s.acts.find(x => x.key === 'invcorr'); return { badge: s.badge, act: a && [a.state, a.text] }; };
+
+test('[작업 현황] 5스텝 정정분: 없으면 줄이 없고, 남은 차수가 있으면 그 청구서 버튼을 알려 준다', async () => {
+    const w = corrWorld([4]);
+    bill(w, 4, 1);
+    assert.equal(corrAct(w, 4).act, undefined, '정정분이 없는데 안내했다');
+    await lateRefund(w, 4);
+    w.recordIssueSet(w.buildRefundSet(4));      // 환불 명단은 낸 상태 — 배지가 정정분을 말하는지 본다
+    const r = corrAct(w, 4);
+    assert.equal(r.badge, '정정분 있음');
+    assert.deepEqual(r.act, ['warn', '4분기 1차수에서 청구한 뒤 바뀐 금액 — [2차수 청구서 발행]에 함께 실립니다']);
+});
+
+test('[작업 현황] 5스텝 정정분: 모든 차수를 청구했고 뒤 분기도 없으면 [정정 청구서 발행]', async () => {
+    const w = corrWorld([4]);
+    bill(w, 4, 3);
+    await lateRefund(w, 4);
+    w.recordIssueSet(w.buildRefundSet(4));
+    const r = corrAct(w, 4);
+    assert.equal(r.badge, '정정분 있음', '다 낸 것처럼 보인다');
+    assert.deepEqual(r.act, ['warn', '4분기 1·2·3차수에서 청구한 뒤 바뀐 금액 — [정정 청구서 발행]으로 냅니다']);
+});
+
+test('[작업 현황] 5스텝 정정분: 뒤 분기 청구서에 실릴 것은 경고하지 않고 어디에 실리는지만 알린다', async () => {
+    const w = corrWorld([3, 4]);
+    bill(w, 3, 3); bill(w, 4, 1);
+    await lateRefund(w, 3);
+    w.recordIssueSet(w.buildRefundSet(3));
+    const r3 = corrAct(w, 3);
+    assert.notEqual(r3.badge, '정정분 있음');
+    assert.deepEqual(r3.act, ['info', '3분기 1·2·3차수에서 청구한 뒤 바뀐 금액 — 4분기 2차수 청구서에 실립니다']);
+    // 실제로 싣게 될 4분기에서는 할 일로 보인다
+    const r4 = corrAct(w, 4);
+    assert.equal(r4.act[0], 'warn');
+    assert.match(r4.act[1], /^3분기 1·2·3차수에서 .*\[2차수 청구서 발행\]/);
+});
+
+test('[5스텝 현황판] 정정분 배지가 홈 카드와 같은 기준이다', async () => {
+    const w = corrWorld([3, 4]);
+    w.renderIssueStatus = w.__realRenderIssueStatus;
+    bill(w, 3, 3); bill(w, 4, 1);
+    await lateRefund(w, 3);
+    const box = { innerHTML: '' }, $ = w.$;
+    w.$ = id => id === 'issStatus' ? box : null;
+    const html = q => { w.gQ = q; w.renderIssueStatus(); return box.innerHTML; };
+    const h3 = html(3), h4 = html(4);
+    w.$ = $;
+    assert.match(h3, /뒤 분기에 정정 예정/); assert.doesNotMatch(h3, /정정분 발행 필요/);
+    assert.match(h3, /4분기 2차수 청구서에 실립니다/);
+    assert.match(h4, /정정분 발행 필요/); assert.match(h4, /\[2차수 청구서 발행\]에 함께 실립니다/);
 });

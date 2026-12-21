@@ -954,6 +954,23 @@ window.invoiceIssuePlan = function(q) {
     return { q, N, corr, corrAll, billed, when, canCorrOnly, nos: window.invoiceSessionNos(q) };
 };
 
+// 💡 [2026-12-21] 청구한 뒤 바뀐 금액(정정분)을 어디서 내는지 — [홈] 5스텝 카드와 5스텝 현황판이 이 하나를 같이 쓴다.
+//    예전에는 현황판만 '정정분 발행 필요'라고 하고 홈 카드는 정정분을 몰라 다 낸 것처럼 보였다(사용자 지적).
+//    now: 이 분기에서 지금 누를 버튼이 있다. false면 이 분기는 다 청구해서 뒤 분기 청구서에 실린다(누를 것이 없으니 경고하지 않는다).
+//    정정분이 없으면 null.
+window.invoiceCorrGuide = function(p) {
+    if (!p.corr.length) return null;
+    const where = corrWhere(p.corr);
+    if (p.N) return { now: true, where, text: `[${p.N}차수 청구서 발행]에 함께 실립니다` };
+    if (p.canCorrOnly) return { now: true, where, text: '[정정 청구서 발행]으로 냅니다' };
+    for (let x = p.q + 1; x <= 4; x++) {
+        const l = window.invoiceIssuePlan(x);
+        if (l.N) return { now: false, where, text: `${x}분기 ${l.N}차수 청구서에 실립니다` };
+        if (l.canCorrOnly) return { now: false, where, text: `${x}분기에서 [정정 청구서 발행]으로 냅니다` };
+    }
+    return { now: false, where, text: '다음 분기 청구서에 실립니다' };
+};
+
 // 청구 기록을 남기고, 청구한 차수를 잠근다(이번 분기까지, 분기마다 청구한 마지막 차수까지).
 window.recordInvoiceIssue = function(q, N, corr, model, file, { manual = false } = {}) {
     window.issueLog = window.issueLog || [];
@@ -1248,12 +1265,13 @@ const invoiceStatusParts = q => {
     const others = p.corrAll.filter(c => c.q > q);
     // 💡 [2026-12-14] 어느 차수에서 바뀐 금액인지 먼저 말한다("4분기 1차수에서 바뀐 금액"). '이전 차수 정정분'은 청구서 파일의 시트 이름이라 괄호로 함께 둔다.
     // 💡 [2026-12-17] 그 아래에 바뀐 부서와 부서마다 바뀐 내용을 한 줄씩(invoiceCorrLines).
-    const corrTxt = p.corr.length ? `<div class="text-danger fw-bold mt-1">${corrWhere(p.corr)}에서 바뀐 금액(이전 차수 정정분) — ${p.N ? `${p.N}차수 청구서에 함께 실립니다` : p.canCorrOnly ? '[정정 청구서 발행]으로 냅니다' : '다음 분기 첫 청구서에 실립니다'}</div>`
+    const guide = window.invoiceCorrGuide(p);
+    const corrTxt = guide ? `<div class="text-danger fw-bold mt-1">${guide.where}에서 바뀐 금액(이전 차수 정정분) — ${guide.text}</div>`
         + `<ul class="text-danger small mb-0 ps-3">${window.invoiceCorrLines(p.corr).map(l => `<li>${issEsc(l)}</li>`).join('')}</ul>` : '';
     const otherTxt = others.length ? `<div class="text-danger mt-1">${[...new Set(others.map(c => c.q))].join('·')}분기에도 정정분이 있습니다</div>` : '';
     const todo = p.N ? `${issBtnName(`${p.N}차수 청구서 발행`)}${p.corr.length ? ' (정정분 포함)' : ''}` : p.canCorrOnly ? issBtnName('정정 청구서 발행') : '-';
     const allDone = !p.N && !p.corr.length && billedNos.length === p.nos.length;
-    return { last, state: [lastS ? ST.done(allDone ? '전 차수 발행' : `${lastS}차수까지 발행`) : ST.wait('미발행'), p.corr.length ? ST.todo('정정분 발행 필요') : ''].filter(Boolean).join(' '), detail: `<div class="mt-1">${chips}</div>${corrTxt}${otherTxt}`, todo, hot: p.corr.length > 0 };
+    return { last, state: [lastS ? ST.done(allDone ? '전 차수 발행' : `${lastS}차수까지 발행`) : ST.wait('미발행'), guide ? (guide.now ? ST.todo('정정분 발행 필요') : ST.wait('뒤 분기에 정정 예정')) : ''].filter(Boolean).join(' '), detail: `<div class="mt-1">${chips}</div>${corrTxt}${otherTxt}`, todo, hot: !!(guide && guide.now) };
 };
 
 // ── 화면: [발행 이력] 탭 ────────────────────────────────────────────────────

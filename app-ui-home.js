@@ -178,9 +178,13 @@ window.homeStepStatus = function(q) {
         ? act('invoice', '청구서 발행', left.length ? 'todo' : 'done',
             [done.length ? `${done.join('·')}차수 발행` : '', left.length ? `${left.join('·')}차수 미발행` : ''].filter(Boolean).join(' · '))
         : act('invoice', '청구서 발행', 'todo', '청구할 차수가 없습니다'));
+    // 💡 [2026-12-21] 청구한 뒤 바뀐 금액(정정분) — 5스텝 현황판과 같은 기준(app-issue.js invoiceCorrGuide)
+    const corr = typeof window.invoiceCorrGuide === 'function' ? window.invoiceCorrGuide(window.invoiceIssuePlan(q)) : null;
+    if (corr) acts5.push(act('invcorr', '청구서 정정분', corr.now ? 'warn' : 'info',
+        `${corr.where}에서 청구한 뒤 바뀐 금액 — ${corr.text}`));
     const nB = done.length;
     push(5, '서류 발행', acts5, {
-        badge: enrPend ? '변동있음' : rfPend ? '환불대기' : (sess.length && !left.length && rec) ? '발행' : (!nB && !rec) ? '미발행' : '일부발행' });
+        badge: enrPend ? '변동있음' : rfPend ? '환불대기' : (corr && corr.now) ? '정정분 있음' : (sess.length && !left.length && rec) ? '발행' : (!nB && !rec) ? '미발행' : '일부발행' });
     return out;
 };
 
@@ -281,11 +285,12 @@ window.renderHome = function() {
                 <strong>다른 분기에도 아직 안 낸 서류가 있습니다:</strong> ${pend.map(p => `${p.q}분기(학생 ${p.d.students}명) <button class="btn btn-sm btn-outline-danger py-0" onclick="setQTab(${p.q})">${p.q}분기 보기</button>`).join(' ')}
                 — 그 분기의 5스텝에서 [수납요구서 발행]·[환불 명단 발행]으로 냅니다.</div>`;
         }
-        // 💡 [2026-12-02] 청구한 뒤 금액이 바뀐 차수 — 다음 청구서에 '이전 차수 정정분'으로 실린다(app-issue.js). 할 일이 아니라 알림.
+        // 💡 [2026-12-02, 2026-12-21] 청구한 뒤 금액이 바뀐 차수 — 이 분기까지의 것은 5스텝 카드가 알려 주므로, 뒤 분기에 있는 것만 알린다.
         if (!sandbox && typeof window.pendingInvoiceCorrections === 'function') {
-            const pc = window.pendingInvoiceCorrections(4);
-            if (pc.length) sh += `<div class="small text-muted mt-2"><i class="bi bi-receipt"></i> 청구한 뒤 금액이 바뀐 차수: ${[...new Set(pc.map(c => `${c.q}분기 ${c.s}차수`))].join(', ')}
-                — 다음 [청구서 발행] 때 "이전 차수 정정분"으로 함께 실립니다.</div>`;
+            const pc = window.pendingInvoiceCorrections(4).filter(c => c.q > q);
+            if (pc.length) sh += `<div class="alert alert-warning py-2 mt-2 mb-0 small"><i class="bi bi-receipt"></i>
+                <strong>다른 분기에 청구서 정정분이 있습니다:</strong> ${[...new Set(pc.map(c => c.q))].map(x => `${x}분기 ${[...new Set(pc.filter(c => c.q === x).map(c => c.s))].join('·')}차수 <button class="btn btn-sm btn-outline-dark py-0" onclick="setQTab(${x})">${x}분기 보기</button>`).join(' ')}
+                — 청구한 뒤 금액이 바뀌었습니다. 어디서 내는지는 그 분기의 5스텝 카드에 나옵니다.</div>`;
         }
     }
     if ($('homeSteps')) $('homeSteps').innerHTML = sh;
