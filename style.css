@@ -255,6 +255,8 @@ tr.total-row .text-warning {
 .report-section h5 { border-bottom: 2px solid #212529; padding-bottom: 6px; }
 .report-bar-track { background: #e9ecef; border: 1px solid #ced4da; border-radius: 4px; overflow: hidden; }
 .report-bar-fill { background: #0d6efd; }
+/* 💡 [2026-12-22] 막대는 배경색으로 그려서, 브라우저 인쇄 기본값("배경 그래픽" 꺼짐)에서는 빈 칸으로 나왔다. 막대만은 색을 그대로 찍게 한다 */
+.report-bar-track, .report-bar-fill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
 /* 💡 [2026-12-09] 홈 작업 현황: 스텝 카드를 가로로 나란히(머리 = 스텝·상태, 아래 = 업무 행위 체크리스트). 카드를 누르면 그 스텝으로 간다 */
 .home-check { font-size: .85rem; }
