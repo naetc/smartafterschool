@@ -242,10 +242,13 @@ tr.total-row .text-warning {
     #reportPrintArea, #reportPrintArea * { visibility: visible; }
     #reportPrintArea { position: absolute; left: 0; top: 0; width: 100%; }
     .no-print { display: none !important; }
-    @page { size: A4; margin: 14mm 12mm; }
-    .report-section { page-break-after: always; }
-    .report-section:last-child { page-break-after: auto; }
-    .report-section tr { page-break-inside: avoid; }
+    @page { size: A4; margin: 14mm 12mm; }   /* 가로/세로는 app-report.js printReport가 인쇄 순간에만 덮어쓴다 */
+    /* 💡 [2026-12-22] 항목마다 새 페이지로 넘기던 것을 이어 붙이기로 바꿨다(짧은 표가 한 장을 혼자 써서 아래가 텅 비었다).
+       한 장에 들어가는 항목은 쪼개지 않고 통째로 다음 장으로 넘기고, 한 장보다 긴 항목만 줄 단위로 나뉜다. */
+    .report-section { break-inside: avoid; page-break-inside: avoid; }
+    .report-section h5, .report-section > div:first-child { break-after: avoid; page-break-after: avoid; }
+    .report-section tr { break-inside: avoid; page-break-inside: avoid; }
+    .report-section thead { display: table-header-group; }   /* 다음 장으로 넘어간 표에도 머리줄을 다시 찍는다 */
 }
 
 .report-section h5 { border-bottom: 2px solid #212529; padding-bottom: 6px; }

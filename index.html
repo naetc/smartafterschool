@@ -739,7 +739,13 @@
                                         <input type="text" id="reportTitleInput" class="form-control" placeholder="방과후학교 운영 보고서" oninput="window.renderReport()">
                                     </div>
                                 </div>
-                                <button class="btn btn-primary fw-bold shadow-sm" onclick="window.printReport()"><i class="bi bi-printer"></i> 인쇄하기</button>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="btn-group btn-group-sm" role="group" aria-label="용지 방향">
+                                        <button type="button" class="btn btn-outline-secondary" id="rptOrient_portrait" onclick="window.setReportOrient('portrait')"><i class="bi bi-file-earmark"></i> 세로</button>
+                                        <button type="button" class="btn btn-outline-secondary" id="rptOrient_landscape" onclick="window.setReportOrient('landscape')"><i class="bi bi-file-earmark" style="display:inline-block; transform:rotate(90deg);"></i> 가로</button>
+                                    </div>
+                                    <button class="btn btn-primary fw-bold shadow-sm" onclick="window.printReport()"><i class="bi bi-printer"></i> 인쇄하기</button>
+                                </div>
                             </div>
 
                             <div id="reportSectionToggles" class="d-flex flex-wrap gap-3 mb-3 p-2 bg-light border rounded no-print small"></div>

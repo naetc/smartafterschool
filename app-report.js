@@ -29,6 +29,7 @@ window.REPORT_SECTIONS_META = [
 window.initStep5Report = function() {
     if (typeof window.autoRunSet === 'function') window.autoRunSet(true);
     window.renderReportToggles();
+    window.renderReportOrient();
     window.renderReport();
 };
 
@@ -42,7 +43,35 @@ window.renderReportToggles = function() {
         </div>`).join('');
 };
 
-window.printReport = function() { window.print(); };
+// 💡 [2026-12-22] 용지 방향(세로/가로). style.css의 @page는 A4 세로 고정이라 크롬 인쇄 창에서 방향을 못 고른다.
+// 그래서 화면의 [세로]·[가로] 버튼으로 고르게 하고, 인쇄하는 순간에만 @page를 덮어쓴다(다른 인쇄에는 영향 없음).
+window.REPORT_ORIENT_KEY = 'reportOrient';
+window.getReportOrient = function() {
+    try { return localStorage.getItem(window.REPORT_ORIENT_KEY) === 'landscape' ? 'landscape' : 'portrait'; }
+    catch (e) { return 'portrait'; }
+};
+window.setReportOrient = function(o) {
+    try { localStorage.setItem(window.REPORT_ORIENT_KEY, o === 'landscape' ? 'landscape' : 'portrait'); } catch (e) { /* 저장 못 해도 이번 인쇄엔 상관없다 */ }
+    window.renderReportOrient();
+};
+window.renderReportOrient = function() {
+    const o = window.getReportOrient();
+    ['portrait', 'landscape'].forEach(k => {
+        const b = window.$('rptOrient_' + k);
+        if (b) b.classList.toggle('active', k === o);
+    });
+};
+
+window.printReport = function() {
+    const o = window.getReportOrient();
+    let st = document.getElementById('reportPageStyle');
+    // index.html 맨 끝(</body> 앞)에서 style.css를 한 번 더 읽으므로, 그보다 뒤인 body 끝에 붙이고 !important로 이긴다.
+    if (!st) { st = document.createElement('style'); st.id = 'reportPageStyle'; document.body.appendChild(st); }
+    st.textContent = `@media print { @page { size: A4 ${o} !important; margin: ${o === 'landscape' ? '12mm 14mm' : '14mm 12mm'} !important; } }`;
+    const cleanup = () => { st.textContent = ''; window.removeEventListener('afterprint', cleanup); };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+};
 
 // --------------------------------------------------------------------------
 // 공용 유틸
