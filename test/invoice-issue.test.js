@@ -388,3 +388,44 @@ test('[V13] 잠금 풀기 창: 미뤄진 변경이 없으면 경고를 띄우지
     assert.doesNotMatch(w.choices[w.choices.length - 1], /풀기만 해도/);
     assert.equal(w.pendingInvoiceCorrections(4).length, 0);
 });
+
+// [2026-12-22 사용자 지적] 예전 방식 기록은 발행 이력에 "청구했다"는 말이 없어, 차수 청구 기록이 없는데 '청구함'으로 보였다.
+//   또 정정 청구서의 차수 시트가 지금(정정 반영) 금액인데 제목은 '청구함 · 처음 청구 시각'이라 그때 낸 금액으로 읽혔다.
+//   결정(A안): 저장된 기록은 그대로 두고 화면에서만 지금 구조(수납요구서 · 차수 청구서 · 정정분)로 풀어 보여 준다.
+test('[V14] 예전 방식 기록은 발행 이력에서 차수 청구서·정정분 줄로 풀리고, 청구 시각은 처음 청구한 발행이다', async () => {
+    const w = caseWorld();
+    const legacy = (base, corr, at) => {
+        const r = w.recordIssueSet({ q: 4, cur: w.issueSnapshot(4), base, corr, files: [
+            { doc: 'EDU', file: 'e.xlsx', sheets: w.eduModel(4).sheets },
+            { doc: 'INVOICE', file: 'x.xlsx', sheets: w.invoiceModel(4).sheets }] });
+        r.at = [at];
+        return r;
+    };
+    const r1 = legacy(null, null, '2026-12-01T06:57:00.000Z');
+    sessRefund(w, '과학실험(A)', 0, 2);
+    const r2 = legacy(r1, {}, '2026-12-01T06:58:00.000Z');
+    assert.notEqual(r1, r2);
+    // 청구한 금액 = 가장 최근 발행(정정분 없음), 청구 시각 = 처음 청구한 발행
+    assert.equal(w.pendingInvoiceCorrections(4).length, 0);
+    const { when } = w.invoiceLedger();
+    assert.equal(when['4|1'], w.issTimeText(r1.at[0]));
+    // 발행 이력: 발행 한 건이 두 줄(서류 · 청구서), 청구서 단추는 청구서 줄에만
+    const el = { innerHTML: '' };
+    w.$ = id => (id === 'prev_iss' ? el : null);
+    w.renderIssueLog();
+    const html = el.innerHTML;
+    assert.equal((html.match(/1·2·3차수 청구서</g) || []).length, 1, html);
+    assert.equal((html.match(/1·2·3차수 정정분</g) || []).length, 1);
+    assert.match(html, /에 청구한 금액에서 바뀐 것<br>4분기 1차수 과학실험: /);
+    assert.equal((html.match(/'INVOICE'\)\)/g) || []).length, 2, '청구서 단추가 발행마다 하나');
+    assert.equal((html.match(/rowspan="2"/g) || []).length, 6, '분기·시각·취소 칸을 묶는다');
+    // 정정 청구서: 바뀐 차수는 '정정 반영 금액', 그대로인 차수는 '금액 그대로'
+    sessRefund(w, '로봇과학(A)', 1, 2);
+    const { rec, file } = await issueInv(w);
+    assert.equal(rec.sess, 0);
+    const s2 = sheet(file, '청구서(2차수)'), s1 = sheet(file, '청구서(1차수)');
+    assert.match(s2.title, new RegExp(`【정정 반영 금액 · 처음 청구 ${w.issTimeText(r1.at[0])}】`));
+    assert.match(s2.notes[0], /'이전 차수 정정분' 시트/);
+    assert.match(s1.title, /【청구함 · .+ · 금액 그대로】/);
+    assert.doesNotMatch(s1.notes.join(), /정정분을 반영한/);
+});
