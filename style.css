@@ -245,7 +245,8 @@ tr.total-row .text-warning {
     @page { size: A4; margin: 14mm 12mm; }   /* 가로/세로는 app-report.js printReport가 인쇄 순간에만 덮어쓴다 */
     /* 💡 [2026-12-22] 항목마다 새 페이지로 넘기던 것을 이어 붙이기로 바꿨다(짧은 표가 한 장을 혼자 써서 아래가 텅 비었다).
        한 장에 들어가는 항목은 쪼개지 않고 통째로 다음 장으로 넘기고, 한 장보다 긴 항목만 줄 단위로 나뉜다. */
-    .report-section { break-inside: avoid; page-break-inside: avoid; }
+    /* page-break-after: auto를 굳이 적는 이유: 브라우저에 남은 옛 style.css(?v= 없이 읽던 것)의 always를 확실히 꺾기 위해서 */
+    .report-section { break-inside: avoid; page-break-inside: avoid; break-after: auto; page-break-after: auto; }
     .report-section h5, .report-section > div:first-child { break-after: avoid; page-break-after: avoid; }
     .report-section tr { break-inside: avoid; page-break-inside: avoid; }
     .report-section thead { display: table-header-group; }   /* 다음 장으로 넘어간 표에도 머리줄을 다시 찍는다 */
