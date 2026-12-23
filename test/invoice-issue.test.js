@@ -426,6 +426,28 @@ test('[V14] 예전 방식 기록은 발행 이력에서 차수 청구서·정정
     const s2 = sheet(file, '청구서(2차수)'), s1 = sheet(file, '청구서(1차수)');
     assert.match(s2.title, new RegExp(`【정정 반영 금액 · 처음 청구 ${w.issTimeText(r1.at[0])}】`));
     assert.match(s2.notes[0], /'이전 차수 정정분' 시트/);
-    assert.match(s1.title, /【청구함 · .+ · 금액 그대로】/);
-    assert.doesNotMatch(s1.notes.join(), /정정분을 반영한/);
+    // 1차수는 r2(예전 방식의 다시 낸 발행)에서 이미 정정됐다 → '금액 그대로'가 아니라 그 정정을 반영한 금액이라고 적는다(V15)
+    assert.match(s1.title, new RegExp(`【청구함 · 처음 청구 ${w.issTimeText(r1.at[0])} · ${w.issTimeText(r2.at[0])} 정정 반영】`));
+    assert.doesNotMatch(s1.notes.join(), /정정분을 반영한 지금 금액/);
+});
+
+// [2026-12-23 사용자 지적] 정정분을 이미 낸 차수가 뒤 청구서 파일에서 '청구함 · 처음 청구 시각 · 금액 그대로'로 나와,
+//   정정이 반영된 숫자를 처음 청구한 금액으로 읽게 했다. 정정분을 낸 시각을 제목에 함께 적는다.
+test('[V15] 정정분을 낸 뒤의 청구서: 그 차수 시트는 처음 청구 시각과 정정 반영 시각을 함께 적는다', async () => {
+    const w = caseWorld();
+    const { rec: r1 } = await issueInv(w);                // 1차수 청구
+    assert.equal(await w.askUnlock(4, 0, '환불'), true);
+    sessRefund(w, '과학실험(A)', 0, 2);                    // 1차수 금액이 바뀜
+    const { rec: r2 } = await issueInv(w);                // 2차수 청구 + 1차수 정정분
+    assert.equal(r2.sess, 2);
+    assert.equal(w.invoiceLedger().fixed['4|1'], w.issTimeText(r2.at[0]));
+    assert.equal(w.invoiceLedger().fixed['4|2'], undefined);
+    const { rec: r3, file } = await issueInv(w);          // 3차수 청구(정정분 없음)
+    assert.equal(r3.sess, 3);
+    const s1 = sheet(file, '청구서(1차수)'), s2 = sheet(file, '청구서(2차수)');
+    assert.match(s1.title, new RegExp(`【청구함 · 처음 청구 ${w.issTimeText(r1.at[0])} · ${w.issTimeText(r2.at[0])} 정정 반영】`));
+    assert.match(s1.notes[0], new RegExp(`${w.issTimeText(r2.at[0])}에 낸 정정분까지 반영한 금액`));
+    assert.doesNotMatch(s1.title, /금액 그대로/);
+    assert.match(s2.title, /【청구함 · .+ · 금액 그대로】/);
+    assert.deepEqual(Object.keys(w.invoiceLedger().fixed), ['4|1']);
 });

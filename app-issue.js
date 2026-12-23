@@ -730,21 +730,34 @@ const legacyInvSess = r => {
 };
 const isLegacyInv = r => r && r.form === 'SET' && !r.part && r.docs && r.docs.INVOICE;
 window.invoiceLedger = function() {
-    const billed = {}, when = {};
+    // fixed: 차수마다 마지막으로 정정분을 낸 시각. 💡 [2026-12-23] 정정분을 낸 뒤의 차수 시트가 '청구함 · 처음 청구 시각 · 금액 그대로'로
+    //   나와, 정정이 반영된 숫자를 처음 청구한 금액으로 읽게 했다 → 시트 제목에 정정 반영 시각을 함께 적는 데 쓴다.
+    const billed = {}, when = {}, fixed = {};
     const log = (window.issueLog || []).filter(r => r.status !== '미제출');
     for (let q = 1; q <= 4; q++) {
         // 예전 방식: 가장 최근 발행이 청구한 금액(뒤 발행은 앞 발행을 통째로 바꿔 냈다). 청구 시각은 그 차수를 처음 청구한 발행.
         //   (지금 구조로 보면 처음 발행 = 차수 청구, 뒤 발행 = 정정분 — 더하면 가장 최근 발행과 같다)
         const recs = log.filter(r => r.q === q && isLegacyInv(r));
         if (!recs.length) continue;
-        recs.forEach(r => Object.keys(legacyInvSess(r)).forEach(k => { if (!when[k]) when[k] = issTime(r.at[0]); }));
-        Object.assign(billed, legacyInvSess(recs[recs.length - 1]));
+        let prev = {};
+        recs.forEach(r => {
+            const cur = legacyInvSess(r);
+            Object.keys(cur).forEach(k => {
+                if (!when[k]) when[k] = issTime(r.at[0]);
+                else if (JSON.stringify(cur[k]) !== JSON.stringify(prev[k])) fixed[k] = issTime(r.at[0]);
+            });
+            prev = cur;
+        });
+        Object.assign(billed, prev);
     }
     log.filter(r => r.form === 'INV').forEach(r => {
         Object.entries(r.bill || {}).forEach(([k, m]) => { billed[k] = addMap(billed[k] || {}, m); if (!when[k]) when[k] = issTime(r.at[0]); });
-        Object.entries(r.corr || {}).forEach(([k, m]) => { billed[k] = addMap(billed[k] || {}, m); });
+        Object.entries(r.corr || {}).forEach(([k, m]) => {
+            billed[k] = addMap(billed[k] || {}, m);
+            if (Object.values(m).some(d => d.some(x => x))) fixed[k] = issTime(r.at[0]);
+        });
     });
-    return { billed, when };
+    return { billed, when, fixed };
 };
 window.billedSessions = function(q, billed = window.invoiceLedger().billed) {
     return Object.keys(billed).filter(k => k.startsWith(q + '|')).map(k => +k.split('|')[1]).sort((a, b) => a - b);
@@ -922,6 +935,7 @@ window.invoicePaySheet = function(billRows, corr, label, sub) {
 window.invoiceIssueModel = function(q, N, corr, billed, when = {}) {
     const sheets = [];
     const tag = (pair, text) => { pair.forEach(sh => { sh.title = `${sh.title} 【${text}】`; }); return pair; };
+    const { fixed } = window.invoiceLedger();   // 차수마다 마지막으로 정정분을 낸 시각(발행 전 장부 기준)
     const sub0 = `${q}분기 · ${N ? `${N}차수 청구` : '정정 청구(청구할 차수 없음)'} · 단위: 원`;
     const all = window.invoiceSheets(q, 'ALL');
     if (N) {
@@ -941,11 +955,17 @@ window.invoiceIssueModel = function(q, N, corr, billed, when = {}) {
         // 💡 [2026-12-22 사용자 지적] 시트 숫자는 지금 금액이다. 청구한 뒤 바뀐 차수에 '청구함 · 처음 청구 시각'만 적으면
         //    그때 낸 금액으로 읽힌다 → 바뀐 차수는 "정정 반영 금액"이라고 적고, 바뀐 만큼이 어느 시트에 있는지 알린다.
         const changed = billed[k] && corr.some(c => c.q === q && c.s === s);
+        // 💡 [2026-12-23 사용자 지적] 정정분을 이미 낸 차수도 숫자는 처음 청구한 금액이 아니다 → '금액 그대로' 대신 정정 반영 시각을 적는다
+        const wasFixed = billed[k] && !changed && fixed[k];
         const at = when[k] ? ` · ${when[k]}` : '';
         sheets.push(...tag(b, !billed[k] ? '예정 — 아직 청구하지 않음, 바뀔 수 있음'
-            : changed ? `정정 반영 금액 · 처음 청구 ${when[k] || ''}`.trim() : `청구함${at} · 금액 그대로`));
+            : changed ? `정정 반영 금액 · 처음 청구 ${when[k] || ''}`.trim()
+            : wasFixed ? `청구함${when[k] ? ` · 처음 청구 ${when[k]}` : ''} · ${fixed[k]} 정정 반영`
+            : `청구함${at} · 금액 그대로`));
         if (changed && b[0] && Array.isArray(b[0].notes))
             b[0].notes = [`· 이 시트는 정정분을 반영한 지금 금액입니다. 처음 청구한 금액과 달라진 만큼은 '이전 차수 정정분' 시트에 있습니다.`, ...b[0].notes];
+        if (wasFixed && b[0] && Array.isArray(b[0].notes))
+            b[0].notes = [`· 이 시트는 ${fixed[k]}에 낸 정정분까지 반영한 금액입니다. 처음 청구한 금액과 달라진 만큼은 그때 낸 청구서의 '이전 차수 정정분' 시트에 있습니다.`, ...b[0].notes];
     });
     if (all) {
         const done = nos.filter(s => s === N || billed[sessKey(q, s)]);
